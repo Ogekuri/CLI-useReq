@@ -20,6 +20,8 @@
     (SRS-631..SRS-635)
   - Configured-but-unavailable checker skip semantics and SRS-643 project-local bin fallback
     in per-file and directory dispatch (SRS-427, SRS-428, SRS-429, SRS-645)
+  - Config-file scan capability resolution, project-scoped dispatch, per-file fallback
+    parameters, missing-config-file warning, and dispatch priority (SRS-619, SRS-649..SRS-656)
   - --enable-static-check config persistence (SRS-262)
   - Language name case-insensitivity (SRS-262)
   - fail_only mode suppressing output on pass for each checker class (SRS-247)
@@ -2265,6 +2267,451 @@ class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
 
 
 # ---------------------------------------------------------------------------
+# config-file scan capability resolution tests (SRS-649)
+# ---------------------------------------------------------------------------
+
+
+class TestConfigFileScanResolution(unittest.TestCase):
+    """!
+    @brief Level 0 tests for config-file scan capability resolution (SRS-649).
+    @details Pure-function tests over `entry_config_file_scan_spec` and
+      `entry_config_file_scan_allows`; no subprocess executes.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = TEMP_BASE / "cfg_scan_resolution"
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+        self.tmp.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self) -> None:
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+
+    def test_tsc_resolves_config_file_spec(self) -> None:
+        """!
+        @brief Command `tsc` resolves the tsconfig.json config-file scan spec (SRS-649).
+        expected_output: spec dict with config-file `tsconfig.json`, config-args
+          `(-p, tsconfig.json)`, and file-args starting with `--ignoreConfig`.
+        """
+        from usereq.static_check import entry_config_file_scan_spec
+
+        spec = entry_config_file_scan_spec({"module": "Command", "cmd": "tsc"})
+        assert spec is not None
+        self.assertEqual(spec["config-file"], "tsconfig.json")
+        self.assertEqual(tuple(spec["config-args"]), ("-p", "tsconfig.json"))
+        self.assertEqual(tuple(spec["file-args"])[0], "--ignoreConfig")
+
+    def test_non_capable_entries_resolve_no_spec(self) -> None:
+        """!
+        @brief Non-Command modules and unknown cmd values resolve no spec (SRS-649).
+        expected_output: `None` for Pylance, Dummy, and Command `eslint`/`node`/`cargo`.
+        """
+        from usereq.static_check import entry_config_file_scan_spec
+
+        self.assertIsNone(entry_config_file_scan_spec({"module": "Pylance"}))
+        self.assertIsNone(entry_config_file_scan_spec({"module": "Dummy"}))
+        self.assertIsNone(
+            entry_config_file_scan_spec({"module": "Command", "cmd": "eslint"})
+        )
+        self.assertIsNone(
+            entry_config_file_scan_spec({"module": "Command", "cmd": "node"})
+        )
+        self.assertIsNone(
+            entry_config_file_scan_spec({"module": "Command", "cmd": "cargo"})
+        )
+
+    def test_allows_true_only_when_config_file_exists(self) -> None:
+        """!
+        @brief Capability resolves allowed exactly when tsconfig.json exists (SRS-650, SRS-653).
+        expected_output: True with the project-managed file present; False when missing or
+          when the project base is None.
+        """
+        from usereq.static_check import entry_config_file_scan_allows
+
+        cfg = {"module": "Command", "cmd": "tsc"}
+        self.assertIs(entry_config_file_scan_allows(cfg, self.tmp), False)
+        (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
+        self.assertIs(entry_config_file_scan_allows(cfg, self.tmp), True)
+        self.assertIs(entry_config_file_scan_allows(cfg, None), False)
+
+
+# ---------------------------------------------------------------------------
+# config-file scan dispatch tests (SRS-650, SRS-652, SRS-653, SRS-654)
+# ---------------------------------------------------------------------------
+
+
+class TestConfigFileScanCommand(unittest.TestCase):
+    """!
+    @brief Level 1 tests for config-file scan dispatch composition (SRS-650, SRS-652..SRS-654).
+    @details Mocks `subprocess.run` and `shutil.which`; no real checker subprocess executes.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = TEMP_BASE / "cfg_scan_command"
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+
+    @staticmethod
+    def _make_proc_result(rc: int, stdout: str = "") -> MagicMock:
+        m = MagicMock()
+        m.returncode = rc
+        m.stdout = stdout
+        m.stderr = ""
+        return m
+
+    def test_run_config_file_composes_command_and_cwd(self) -> None:
+        """!
+        @brief Config-file scan runs once with params, config args, and prj-base cwd
+          (SRS-650, SRS-652).
+        expected_output: `tsc --noEmit -p tsconfig.json` argv with cwd equal to the project
+          base, and a header block rendering the configuration file path.
+        """
+        from usereq.static_check import StaticCheckCommand
+
+        checker = StaticCheckCommand(
+            cmd="tsc",
+            inputs=[],
+            extra_args=["--noEmit"],
+            project_base=self.tmp,
+        )
+        with patch("shutil.which", return_value="/usr/bin/tsc"):
+            with patch(
+                "subprocess.run", return_value=self._make_proc_result(0)
+            ) as mock_run:
+                with patch("builtins.print") as mock_print:
+                    rc = checker.run_config_file(
+                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+                    )
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args[0][0],
+            ["tsc", "--noEmit", "-p", "tsconfig.json"],
+        )
+        self.assertEqual(mock_run.call_args[1].get("cwd"), str(self.tmp))
+        lines = [call.args[0] for call in mock_print.call_args_list]
+        self.assertEqual(
+            lines,
+            [
+                f"# Static-Check(Command[tsc]): {self.tmp / 'tsconfig.json'} [--noEmit]",
+                "Result: OK",
+                "",
+            ],
+        )
+
+    def test_run_config_file_fail_emits_evidence(self) -> None:
+        """!
+        @brief Failing config-file scan renders FAIL with evidence (SRS-652).
+        expected_output: return code 1, header with the configuration file path,
+          `Result: FAIL`, and the checker stdout as evidence.
+        """
+        from usereq.static_check import StaticCheckCommand
+
+        checker = StaticCheckCommand(
+            cmd="tsc", inputs=[], extra_args=["--noEmit"], project_base=self.tmp
+        )
+        with patch("shutil.which", return_value="/usr/bin/tsc"):
+            with patch(
+                "subprocess.run",
+                return_value=self._make_proc_result(1, "error TS18003: no inputs"),
+            ):
+                with patch("builtins.print") as mock_print:
+                    rc = checker.run_config_file(
+                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+                    )
+        self.assertEqual(rc, 1)
+        lines = [call.args[0] for call in mock_print.call_args_list]
+        self.assertEqual(lines[0], f"# Static-Check(Command[tsc]): {self.tmp / 'tsconfig.json'} [--noEmit]")
+        self.assertEqual(lines[1], "Result: FAIL")
+        self.assertIn("error TS18003", "\n".join(lines))
+
+    def test_run_config_file_fail_only_pass_is_silent(self) -> None:
+        """!
+        @brief Passing config-file scan produces no output in fail_only mode (SRS-650).
+        expected_output: return code 0 and no emitted lines.
+        """
+        from usereq.static_check import StaticCheckCommand
+
+        checker = StaticCheckCommand(
+            cmd="tsc",
+            inputs=[],
+            extra_args=["--noEmit"],
+            fail_only=True,
+            project_base=self.tmp,
+        )
+        with patch("shutil.which", return_value="/usr/bin/tsc"):
+            with patch("subprocess.run", return_value=self._make_proc_result(0)):
+                with patch("builtins.print") as mock_print:
+                    rc = checker.run_config_file(
+                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+                    )
+        self.assertEqual(rc, 0)
+        mock_print.assert_not_called()
+
+    def test_run_config_file_unavailable_skips_silently(self) -> None:
+        """!
+        @brief Unavailable checker skips the config-file scan silently (SRS-427, SRS-428).
+        expected_output: return code 0, no subprocess execution, no output.
+        """
+        from usereq.static_check import StaticCheckCommand
+
+        checker = StaticCheckCommand(cmd="missing-tsc", inputs=[])
+        with patch("shutil.which", return_value=None):
+            with patch("subprocess.run") as mock_run:
+                with patch("builtins.print") as mock_print:
+                    rc = checker.run_config_file(
+                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+                    )
+        self.assertEqual(rc, 0)
+        mock_run.assert_not_called()
+        mock_print.assert_not_called()
+
+    def test_per_file_tsc_dispatch_appends_fallback_params(self) -> None:
+        """!
+        @brief Per-file `tsc` dispatch appends the SRS-654 fallback parameters (SRS-654).
+        expected_output: argv `tsc --noEmit --ignoreConfig --types node --module nodenext
+          --moduleResolution nodenext --target es2022 --skipLibCheck <file>`.
+        """
+        f = _make_temp_file(self.tmp, "app.ts", "export const x = 1;\n")
+        cfg = {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}
+        with patch("shutil.which", return_value="/usr/bin/tsc"):
+            with patch(
+                "subprocess.run", return_value=self._make_proc_result(0)
+            ) as mock_run:
+                with patch("builtins.print"):
+                    rc = dispatch_static_check_for_file(str(f), cfg)
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args[0][0],
+            [
+                "tsc",
+                "--noEmit",
+                "--ignoreConfig",
+                "--types",
+                "node",
+                "--module",
+                "nodenext",
+                "--moduleResolution",
+                "nodenext",
+                "--target",
+                "es2022",
+                "--skipLibCheck",
+                str(f.resolve()),
+            ],
+        )
+
+    def test_per_file_non_capable_cmd_keeps_params(self) -> None:
+        """!
+        @brief Per-file dispatch of a non-capable cmd keeps stored params unchanged (SRS-649).
+        expected_output: argv `node --check <file>` without fallback parameters.
+        """
+        f = _make_temp_file(self.tmp, "app.js", "console.log(1);\n")
+        cfg = {"module": "Command", "cmd": "node", "params": ["--check"]}
+        with patch("shutil.which", return_value="/usr/bin/node"):
+            with patch(
+                "subprocess.run", return_value=self._make_proc_result(0)
+            ) as mock_run:
+                with patch("builtins.print"):
+                    rc = dispatch_static_check_for_file(str(f), cfg)
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args[0][0], ["node", "--check", str(f.resolve())]
+        )
+
+    def test_dispatch_config_file_requires_capable_entry(self) -> None:
+        """!
+        @brief Config-file dispatch rejects a non-capable entry (SRS-649).
+        expected_exception: ReqError.
+        """
+        from usereq.static_check import dispatch_static_check_config_file
+
+        with self.assertRaises(ReqError):
+            dispatch_static_check_config_file(
+                {"module": "Command", "cmd": "eslint"}, project_base=self.tmp
+            )
+
+
+# ---------------------------------------------------------------------------
+# config-file scan project-scan dispatch tests (SRS-650, SRS-651, SRS-653, SRS-655)
+# ---------------------------------------------------------------------------
+
+
+class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
+    """!
+    @brief Level 2 tests for config-file scan priority in the project-scan command
+      (SRS-650, SRS-651, SRS-653, SRS-655).
+    @details Uses disposable git repositories and patches all dispatch entry points plus
+      the startup release-check; no real checker subprocess is executed.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tmp = TEMP_BASE / "project_cfg_scan"
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)
+        (self.tmp / "src").mkdir()
+        (self.tmp / "tests").mkdir()
+
+    def tearDown(self) -> None:
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+
+    def _write_config(self, sc_config: dict) -> None:
+        payload = {
+            "docs-dir": "docs",
+            "tests-dir": "tests",
+            "src-dir": ["src"],
+            "static-check": sc_config,
+        }
+        self.write_global_config(payload)
+
+    def test_config_file_entry_dispatches_once_project_scoped(self) -> None:
+        """!
+        @brief A capable entry dispatches one config-file scan and no per-file/root dispatch
+          (SRS-650, SRS-651).
+        expected_output: exit 0, exactly one config-file dispatch carrying the entry, and no
+          per-file or directory dispatch for that entry.
+        """
+        from usereq import cli
+
+        _make_temp_file(self.tmp / "src", "main.ts", "export const x = 1;\n")
+        _make_temp_file(self.tmp / "tests", "util.ts", "export const y = 2;\n")
+        (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
+        self._write_config(
+            {"TypeScript": [{"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}]}
+        )
+        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
+            with (
+                patch(
+                    "usereq.static_check.dispatch_static_check_config_file",
+                    return_value=0,
+                ) as mock_cfg,
+                patch(
+                    "usereq.static_check.dispatch_static_check_for_directory",
+                    return_value=0,
+                ) as mock_dir,
+                patch(
+                    "usereq.static_check.dispatch_static_check_for_file",
+                    return_value=0,
+                ) as mock_file,
+                patch("builtins.print"),
+            ):
+                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(mock_cfg.call_count, 1)
+        self.assertEqual(mock_cfg.call_args_list[0].args[0], {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]})
+        self.assertEqual(mock_cfg.call_args_list[0].kwargs.get("project_base"), self.tmp.resolve())
+        mock_file.assert_not_called()
+        mock_dir.assert_not_called()
+
+    def test_missing_config_file_warns_and_falls_back_per_file(self) -> None:
+        """!
+        @brief Missing tsconfig.json warns on stderr and falls back to per-file dispatch
+          (SRS-653, SRS-654).
+        expected_output: exit 0, one English stderr warning naming tsconfig.json, one
+          per-file dispatch per selected .ts file, and no config-file or directory dispatch.
+        """
+        from usereq import cli
+
+        _make_temp_file(self.tmp / "src", "main.ts", "export const x = 1;\n")
+        _make_temp_file(self.tmp / "tests", "util.ts", "export const y = 2;\n")
+        self._write_config(
+            {"TypeScript": [{"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}]}
+        )
+        stderr_lines: list[str] = []
+
+        def _capture_print(*args, **kwargs):
+            if kwargs.get("file") is sys.stderr:
+                stderr_lines.append(str(args[0]))
+            return None
+
+        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
+            with (
+                patch(
+                    "usereq.static_check.dispatch_static_check_config_file",
+                    return_value=0,
+                ) as mock_cfg,
+                patch(
+                    "usereq.static_check.dispatch_static_check_for_directory",
+                    return_value=0,
+                ) as mock_dir,
+                patch(
+                    "usereq.static_check.dispatch_static_check_for_file",
+                    return_value=0,
+                ) as mock_file,
+                patch("builtins.print", side_effect=_capture_print),
+            ):
+                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        self.assertEqual(rc, 0)
+        mock_cfg.assert_not_called()
+        mock_dir.assert_not_called()
+        self.assertEqual(mock_file.call_count, 2)
+        self.assertTrue(
+            any("tsconfig.json not found in project base" in line for line in stderr_lines),
+            f"warning missing in stderr lines: {stderr_lines}",
+        )
+
+    def test_config_file_priority_executes_before_fallback_dispatch(self) -> None:
+        """!
+        @brief Config-file dispatch (priority 1) executes before the per-file pass (SRS-655).
+        expected_output: with both a Python Pylance entry and a TypeScript tsconfig-backed
+          entry, the config-file dispatch precedes every per-file dispatch.
+        """
+        from usereq import cli
+
+        _make_temp_file(self.tmp / "src", "main.py")
+        _make_temp_file(self.tmp / "src", "app.ts", "export const x = 1;\n")
+        (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
+        self._write_config(
+            {
+                "Python": [{"module": "Pylance", "scan-by-dir": False}],
+                "TypeScript": [
+                    {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}
+                ],
+            }
+        )
+        call_order: list[str] = []
+
+        def _cfg_side_effect(*args, **kwargs):
+            call_order.append("config")
+            return 0
+
+        def _file_side_effect(*args, **kwargs):
+            call_order.append("file")
+            return 0
+
+        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
+            with (
+                patch(
+                    "usereq.static_check.dispatch_static_check_config_file",
+                    side_effect=_cfg_side_effect,
+                ),
+                patch(
+                    "usereq.static_check.dispatch_static_check_for_directory",
+                    return_value=0,
+                ) as mock_dir,
+                patch(
+                    "usereq.static_check.dispatch_static_check_for_file",
+                    side_effect=_file_side_effect,
+                ),
+                patch("builtins.print"),
+            ):
+                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        self.assertEqual(rc, 0)
+        self.assertGreater(len(call_order), 1)
+        self.assertEqual(call_order[0], "config")
+        mock_dir.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
 # --enable-static-check Command executable validation tests (SRS-250)
 # ---------------------------------------------------------------------------
 
@@ -2696,7 +3143,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             sc["TypeScript"],
             [
                 {"module": "Command", "cmd": "eslint"},
-                {"module": "Command", "cmd": "tsc", "params": ["--noEmit", "--ignoreConfig"]},
+                {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]},
             ],
         )
 

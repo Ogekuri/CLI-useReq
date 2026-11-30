@@ -4372,8 +4372,17 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       Scan roots are ordered and deduplicated: the configured `src-dir` entries followed by
       `tests-dir` (SRS-588). The SRS-256 algorithmic file selection feeds only the SRS-614
       emptiness decision, the SRS-588 directory-scan target selection, per-file entry
-      dispatch, and directory-scan entry collection (SRS-647); it never derives
-      `"scan-by-dir"`-true checker input file lists (SRS-646).
+      dispatch, directory-scan entry collection, and config-file-scan entry collection
+      (SRS-647); it never derives `"scan-by-dir"`-true checker input file lists (SRS-646).
+      Config-file scan execution resolves SRS-649-capable Command entries among the selected
+      languages: an entry whose `<prj-base>/<config-file>` exists dispatches exactly one
+      project-scoped SRS-650 invocation with the working directory set to `--prj-base`
+      before the per-file pass and is excluded from per-file and directory dispatch
+      (SRS-651); an entry whose configuration file is missing emits an English warning to
+      stderr and falls back to SRS-587 per-file dispatch with the cmd-specific fallback
+      parameters (SRS-653, SRS-654). The per-entry dispatch priority is: SRS-650
+      config-file scan first, then the SRS-588 directory scan, then the SRS-587 per-file
+      scan (SRS-655).
       Per selected file, for each scan root and language:
       - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on lowercase extension.
       - Looks up language in the `"static-check"` section of `~/.config/usereq/config.json`;
@@ -4402,12 +4411,15 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-256).
       Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257)
     @throws ReqError Raised when `--prj-base` is absent or a configured directory value is invalid.
-    @see SRS-256, SRS-257, SRS-336, SRS-341, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648
+    @see SRS-256, SRS-257, SRS-336, SRS-341, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
+        dispatch_static_check_config_file,
         dispatch_static_check_for_directory,
         dispatch_static_check_for_file,
+        entry_config_file_scan_allows,
+        entry_config_file_scan_spec,
         entry_directory_scan_allows_root,
         entry_scan_by_dir,
     )
@@ -4492,6 +4504,48 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                 break
 
     overall = 0
+    # SRS-649/SRS-650/SRS-655: config-file scan entries (priority level 1) are collected from
+    # the selected languages, dispatched exactly once per entry before the per-file pass, and
+    # excluded from per-file and directory dispatch (SRS-651); capable entries whose
+    # project-managed configuration file is missing emit an English warning to stderr and fall
+    # back to SRS-587 per-file dispatch with cmd-specific fallback parameters (SRS-653,
+    # SRS-654).
+    config_file_configs: list[dict] = []
+    seen_config_file_ids: set[int] = set()
+    selected_languages = sorted(
+        {
+            lang
+            for lang in (
+                STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower())
+                for filepath in files
+            )
+            if lang
+        }
+    )
+    for lang in selected_languages:
+        for lang_config in sc_config.get(lang, []):
+            spec = entry_config_file_scan_spec(lang_config)
+            if spec is None or id(lang_config) in seen_config_file_ids:
+                continue
+            seen_config_file_ids.add(id(lang_config))
+            if entry_config_file_scan_allows(lang_config, project_base):
+                config_file_configs.append(lang_config)
+                continue
+            config_file = str(spec["config-file"])
+            print(
+                f"  Warning: {config_file} not found in project base "
+                f"'{project_base}'; falling back to per-file dispatch for "
+                f"'{lang_config.get('cmd')}'.",
+                file=sys.stderr,
+            )
+    for lang_config in config_file_configs:
+        rc = dispatch_static_check_config_file(
+            lang_config, fail_only=True, project_base=project_base
+        )
+        if rc != 0:
+            overall = 1
+    config_dispatched_ids = {id(lang_config) for lang_config in config_file_configs}
+
     # SRS-646: `"scan-by-dir"`-true entries are collected here, deduplicated in
     # first-encountered language and checker order, and dispatched exclusively as SRS-588
     # recursive root invocations after the per-file dispatch pass (SRS-587).
@@ -4522,6 +4576,9 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                 if STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower()) == lang
             ]
             for lang_config in lang_configs:
+                if id(lang_config) in config_dispatched_ids:
+                    # SRS-651: the entry already executed its SRS-650 config-file scan.
+                    continue
                 if entry_scan_by_dir(lang_config):
                     # SRS-646: never dispatched per selected file; deferred to the root pass.
                     if id(lang_config) not in seen_dir_entry_ids:

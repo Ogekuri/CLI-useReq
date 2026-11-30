@@ -4,7 +4,8 @@
 @details Provides a class hierarchy for running static analysis tools against resolved file lists.
   Exposes `run_static_check(argv)` as the primary entry point for `--test-static-check` called
   from cli.py. Also exposes `parse_enable_static_check`, `dispatch_static_check_for_file`,
-  `dispatch_static_check_for_directory`, `entry_scan_by_dir`,
+  `dispatch_static_check_for_directory`, `dispatch_static_check_config_file`, `entry_scan_by_dir`,
+  `entry_config_file_scan_spec`, `entry_config_file_scan_allows`,
   `entry_directory_scan_allows_root`, `STATIC_CHECK_LANG_CANONICAL`,
   and `STATIC_CHECK_EXT_TO_LANG` for `--enable-static-check`, `files-static-check`
   and `static-check` subcommand support, and `audit_static_check_installation` for the
@@ -15,6 +16,11 @@
   is expressed via `**` glob syntax (e.g., `src/**/*.py`).
   Directory-scan execution (`scan-by-dir`) dispatches one recursive checker invocation per
   configured root directory instead of one invocation per file (SRS-584..SRS-592).
+  Config-file scan execution dispatches one project-scoped checker invocation driven by a
+  project-managed configuration file (e.g. `tsc -p tsconfig.json`) with the subprocess
+  working directory anchored at the project base, replacing per-file and directory dispatch
+  for the same entry (SRS-649..SRS-655); when the configuration file is missing the entry
+  falls back to per-file dispatch with cmd-specific fallback parameters (SRS-653, SRS-654).
   Command `cargo` entries dispatch crate-level `<cmd> [params...]` invocations with the
   subprocess working directory anchored at the input file's parent directory (per-file)
   or the scan root (scan-by-dir) instead of appending the input path (SRS-632..SRS-634).
@@ -140,6 +146,84 @@ _CRATE_LEVEL_COMMANDS: frozenset[str] = frozenset({"cargo"})
   matched on the lowercased `cmd` token.
 @see SRS-632, SRS-633, SRS-634
 """
+
+_CONFIG_FILE_SCAN_COMMANDS: dict[str, dict[str, object]] = {
+    "tsc": {
+        "config-file": "tsconfig.json",
+        "config-args": ("-p", "tsconfig.json"),
+        "file-args": (
+            "--ignoreConfig",
+            "--types",
+            "node",
+            "--module",
+            "nodenext",
+            "--moduleResolution",
+            "nodenext",
+            "--target",
+            "es2022",
+            "--skipLibCheck",
+        ),
+    },
+}
+"""!
+@brief Maps Command `cmd` binaries to their project-managed config-file scan specification.
+@details Drives the SRS-650 config-file scan dispatch priority level. Each specification
+  carries: `"config-file"`, the project-managed configuration file name resolved against
+  `<prj-base>` (SRS-649); `"config-args"`, the tokens appended after the stored `params`
+  for the single project-scoped invocation (SRS-650, SRS-652); and `"file-args"`, the
+  cmd-specific fallback parameters appended after the stored `params` on every per-file
+  dispatch when the configuration file is missing (SRS-653, SRS-654). Membership is
+  matched on the lowercased `cmd` token; every other `cmd` is not config-file-scan
+  capable (SRS-649).
+@see entry_config_file_scan_spec, entry_config_file_scan_allows,
+  dispatch_static_check_config_file
+@see SRS-649, SRS-650, SRS-652, SRS-653, SRS-654
+"""
+
+
+def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> Optional[dict]:
+    """!
+    @brief Resolve the config-file scan specification of one static-check entry.
+    @param lang_config {Mapping[str, object]} Entry mapping with optional `"module"` and
+      `"cmd"` keys.
+    @return {Optional[dict]} The `_CONFIG_FILE_SCAN_COMMANDS` specification dict when the
+      entry is a Command entry whose lowercased `cmd` is config-file-scan capable;
+      `None` otherwise (SRS-649).
+    @details Non-Command modules and Command `cmd` tokens absent from the capability table
+      resolve as not capable. Complexity: O(1). No side effects.
+    @see _CONFIG_FILE_SCAN_COMMANDS, entry_config_file_scan_allows
+    @satisfies SRS-649
+    """
+    if str(lang_config.get("module", "")).lower() != "command":
+        return None
+    cmd = lang_config.get("cmd")
+    if not isinstance(cmd, str) or not cmd.strip():
+        return None
+    return _CONFIG_FILE_SCAN_COMMANDS.get(cmd.strip().lower())
+
+
+def entry_config_file_scan_allows(
+    lang_config: Mapping[str, object], project_base: Optional[Path]
+) -> bool:
+    """!
+    @brief Resolve whether one config-file-scan-capable entry may dispatch its project scan.
+    @param lang_config {Mapping[str, object]} Entry mapping with optional `"module"` and
+      `"cmd"` keys.
+    @param project_base {Optional[Path]} Absolute project base resolved against the stored
+      configuration file name.
+    @return {bool} True exactly when the entry is config-file-scan capable (SRS-649) and
+      `<project_base>/<config-file>` exists as a regular file (SRS-650, SRS-653).
+    @details The probe is a single existence check on the project-managed configuration
+      file; it never enumerates directory content. A missing project base resolves as not
+      allowed. Complexity: O(1). No side effects.
+    @see entry_config_file_scan_spec, dispatch_static_check_config_file
+    @satisfies SRS-650, SRS-653
+    """
+    spec = entry_config_file_scan_spec(lang_config)
+    if spec is None or project_base is None:
+        return False
+    config_file = str(spec["config-file"])
+    return (Path(project_base) / config_file).is_file()
 
 
 def entry_scan_by_dir(lang_config: Mapping[str, object]) -> bool:
@@ -301,11 +385,14 @@ def dispatch_static_check_for_file(
       - `"Pylance"` -> `StaticCheckPylance`
       - `"Ruff"` -> `StaticCheckRuff`
       - `"Command"` -> `StaticCheckCommand` (requires `"cmd"` key)
-      Instantiates the checker with `inputs=[filepath]`, `extra_args=params`, and `fail_only`.
+      For a config-file-scan-capable Command `cmd` (SRS-649), the cmd-specific
+      `"file-args"` fallback parameters are appended after the stored `params`
+      (SRS-654); all other entries forward `params` unchanged.
+      Instantiates the checker with `inputs=[filepath]`, and `fail_only`.
       For Pylance and Command, forwards `project_base` runtime context; Command uses it for
       the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` availability fallback (SRS-645).
       Delegates actual check to `checker.run()`.
-    @see SRS-261, SRS-253, SRS-256, SRS-341, SRS-645
+    @see SRS-261, SRS-253, SRS-256, SRS-341, SRS-645, SRS-654
     """
     module = lang_config.get("module", "")
     params: List[str] = lang_config.get("params", [])
@@ -330,10 +417,12 @@ def dispatch_static_check_for_file(
                 f"Error: Command module requires 'cmd' in static-check config for '{filepath}'.",
                 1,
             )
+        spec = entry_config_file_scan_spec(lang_config)
+        file_args: List[str] = list(spec["file-args"]) if spec else []
         checker = StaticCheckCommand(
             cmd=cmd,
             inputs=[filepath],
-            extra_args=params,
+            extra_args=[*params, *file_args],
             fail_only=fail_only,
             project_base=project_base,
         )
@@ -435,6 +524,54 @@ def entry_directory_scan_allows_root(lang_config: dict, root: Path) -> bool:
     if str(lang_config.get("cmd", "")).strip().lower() not in _CRATE_LEVEL_COMMANDS:
         return True
     return any((parent / "Cargo.toml").is_file() for parent in (root, *root.parents))
+
+
+def dispatch_static_check_config_file(
+    lang_config: dict,
+    *,
+    fail_only: bool = False,
+    project_base: Optional[Path] = None,
+) -> int:
+    """!
+    @brief Dispatch one project-scoped config-file static-check invocation for a Command entry.
+    @param lang_config {dict} Entry mapping with `"module"`, optional `"cmd"`, and
+      `"params"` keys; the entry MUST be config-file-scan capable per SRS-649.
+    @param fail_only {bool} When True, suppress all stdout output for passing scans.
+    @param project_base {Optional[Path]} Absolute project base set as the subprocess working
+      directory (SRS-650) and forwarded to `StaticCheckCommand` for the SRS-643 availability
+      fallback (SRS-645).
+    @return {int} Exit code: 0 on pass, 1 on fail.
+    @throws ReqError If the entry is not a config-file-scan-capable Command entry or is
+      missing `"cmd"`.
+    @details Executes exactly one `run_config_file(...)` invocation composed as
+      `<cmd> [params...] <config-args>` (SRS-650, SRS-652) with the subprocess working
+      directory anchored at `project_base`. Eligibility is decided by the caller through
+      `entry_config_file_scan_spec` and `entry_config_file_scan_allows` (SRS-650, SRS-653);
+      when this dispatch executes, the caller MUST NOT dispatch the same entry per selected
+      file or per scanned root (SRS-651).
+    @see entry_config_file_scan_spec, entry_config_file_scan_allows, StaticCheckCommand.run_config_file
+    @satisfies SRS-650, SRS-651, SRS-652, SRS-645
+    """
+    module = lang_config.get("module", "")
+    params: List[str] = lang_config.get("params", [])
+    cmd: Optional[str] = lang_config.get("cmd")
+    spec = entry_config_file_scan_spec(lang_config)
+    if str(module).lower() != "command" or spec is None or not cmd:
+        raise ReqError(
+            "Error: config-file scan requires a config-file-scan-capable Command static-check entry.",
+            1,
+        )
+    checker = StaticCheckCommand(
+        cmd=cmd,
+        inputs=[],
+        extra_args=params,
+        fail_only=fail_only,
+        project_base=project_base,
+    )
+    config_file = str(spec["config-file"])
+    config_args: List[str] = list(spec["config-args"])
+    display_path = str(project_base / config_file) if project_base else config_file
+    return checker.run_config_file(display_path, config_args)
 
 
 # ---------------------------------------------------------------------------
@@ -1065,8 +1202,10 @@ class StaticCheckCommand(StaticCheckBase):
       An unavailable `cmd` skips this checker silently with no output and no failure
       contribution while dispatch continues with the next configured entry (SRS-428); the
       constructor does not raise.
+      Config-file scan execution runs through `run_config_file`, which dispatches one
+      project-scoped invocation from a project-managed configuration file (SRS-650, SRS-652).
     @see StaticCheckBase
-    @satisfies SRS-427, SRS-428
+    @satisfies SRS-427, SRS-428, SRS-650, SRS-652
     """
 
     def __init__(
@@ -1228,6 +1367,58 @@ class StaticCheckCommand(StaticCheckBase):
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
             return target
         return None
+
+    def run_config_file(self, config_path: str, config_args: Sequence[str]) -> int:
+        """!
+        @brief Execute one project-scoped config-file static-check invocation.
+        @param config_path {str} Absolute project-managed configuration file path rendered in
+          the result block header in place of the filename (SRS-652).
+        @param config_args {Sequence[str]} Configuration-file syntax tokens appended after the
+          stored `params`, e.g. `['-p', 'tsconfig.json']` for `tsc` (SRS-652).
+        @return {int} Exit code: 0 on pass, 1 on fail.
+        @details Runs the SRS-427 availability pre-flight; an unavailable checker is skipped
+          silently with no output and exit code 0 while dispatch continues with the next
+          configured entry (SRS-428). Composes
+          `<resolved-cmd> [params...] [config_args...]` (SRS-650, SRS-652), resolving
+          `argv[0]` through the SRS-643 project-local fallback when availability resolved
+          there (SRS-645), and executes it once with the subprocess working directory set to
+          the stored project base (SRS-650). Renders the SRS-241..SRS-244 block shape with
+          `config_path` in place of the filename; when `fail_only` is True a passing scan
+          produces no output.
+        @see dispatch_static_check_config_file
+        @satisfies SRS-427, SRS-428, SRS-645, SRS-650, SRS-652
+        """
+        available, _reason = self.is_available()
+        if not available:
+            # SRS-428: a configured-but-unavailable checker is skipped silently; it emits no
+            # output, contributes no failure, and dispatch continues with the next configured
+            # static-check entry.
+            return 0
+        executable = self._resolved_cmd or self._cmd
+        cmd = [executable, *self._extra_args, *config_args]
+        cwd = str(self._project_base) if self._project_base is not None else None
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+        except FileNotFoundError:
+            self._emit_line(self._header_line(config_path))
+            self._emit_line("Result: FAIL")
+            self._emit_line("Evidence:")
+            self._emit_line(f"  command '{self._cmd}' not found on PATH")
+            self._emit_line("")
+            return 1
+        if result.returncode == 0:
+            if not self._fail_only:
+                self._emit_line(self._header_line(config_path))
+                self._emit_line("Result: OK")
+                self._emit_line("")
+            return 0
+        self._emit_line(self._header_line(config_path))
+        self._emit_line("Result: FAIL")
+        self._emit_line("Evidence:")
+        evidence = (result.stdout or "") + (result.stderr or "")
+        self._emit_line(evidence.rstrip())
+        self._emit_line("")
+        return 1
 
 
 # ---------------------------------------------------------------------------
