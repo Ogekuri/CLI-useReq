@@ -396,7 +396,7 @@ No explicit performance optimizations identified.
 - **SRS-439**: MUST include unit tests in `tests/test_dependency_manifests.py` verifying the SRS-435 project name, the SRS-436 author, and the SRS-437 repository URLs in `pyproject.toml`.
 - **SRS-444**: MUST include unit tests in `tests/test_update_check.py` verifying the SRS-430 PyPI endpoint, the SRS-343/SRS-440/SRS-509/SRS-510 upgrade commands, and the SRS-441/SRS-442 `--ver` output.
 - **SRS-459**: MUST include unit tests in `tests/test_release_workflow.py` verifying the SRS-455 Node24 runtime, the SRS-456/SRS-457 action-major floors, and the SRS-458 opt-out override prohibition.
-- **SRS-461**: MUST include unit tests in `tests/test_cli.py` verifying that `install` neither accepts `--prj-base` nor performs project-side operations, and that `git-wt-create` exits with code 1 without `--prj-base` and copies only `--prj-base/.venv`.
+- **SRS-461**: MUST include unit tests in `tests/test_cli.py` verifying that `install` neither accepts `--prj-base` nor performs project-side operations, and that `git-wt-create` exits with code 1 without `--prj-base` and copies only `--prj-base/.venv` and `--prj-base/node_modules`.
 - **SRS-487**: MUST include unit tests in `tests/test_cli.py` verifying that the `show` Providers table renders every configurable provider with `CLI`, `Enabled`, and `Skills Path` columns in alphabetical order.
 - **SRS-492**: MUST include unit tests in `tests/test_cli.py` verifying the single `Installation Status` table with `Type`, `Name`, `CLI`, `Enabled`, and `Installed` columns reporting only enabled providers with `OK` and `MISSING` rows.
 - **SRS-494**: MUST include unit tests in `tests/test_cli.py` verifying that `codex` skills install to `~/.codex/skills` and `copilot` skills install to `~/.copilot/skills`.
@@ -546,7 +546,8 @@ No explicit performance optimizations identified.
 - **SRS-322**: MUST implement the following behavior: The `git-wt-create` command MUST execute `git worktree add "<parent-path>/<WT_NAME>" -b <WT_NAME>` from within the runtime-resolved git repository root.
 - **SRS-331**: MUST implement the following behavior: The `git-wt-create` command MUST NOT change the current directory on success or failure; if post-create operations fail, it MUST rollback created worktree and branch and exit with non-zero code.
 - **SRS-335**: MUST copy `--prj-base/.venv` into the created worktree preserving its relative path when the source exists and the destination is absent; an absent source `.venv` MUST skip the copy without error.
-- **SRS-460**: MUST document in the `git-wt-create` inline help that `--prj-base` is mandatory and supplies the `.venv` source copied into the created worktree.
+- **SRS-664**: MUST copy `--prj-base/node_modules` into the created worktree preserving its relative path when the source exists and the destination is absent; an absent source `node_modules` MUST skip the copy without error.
+- **SRS-460**: MUST document in the `git-wt-create` inline help that `--prj-base` is mandatory and supplies the `.venv` and `node_modules` sources copied into the created worktree.
 
 ### 6.6 Git Worktree Delete Command
 - **SRS-326**: MUST support `git-wt-delete WT_NAME` as a bare subcommand that requires the mandatory `--git-base` argument; `WT_NAME` is mandatory.
@@ -561,4 +562,5 @@ No explicit performance optimizations identified.
 
 ### 6.8 Git Integration Test Requirements
 - **SRS-329**: MUST include unit tests in `tests/test_cli.py` verifying that git-integration commands execute git operations with `--git-base` as working directory.
-- **SRS-330**: MUST include unit tests in `tests/test_cli.py` verifying the `git-check`, `docs-check`, `git-wt-name`, `git-wt-create` (including mandatory `--prj-base` validation and `.venv` copy behavior), and `git-wt-delete` commands behave per their respective requirements.
+- **SRS-330**: MUST include unit tests in `tests/test_cli.py` verifying the `git-check`, `docs-check`, `git-wt-name`, `git-wt-create` (including mandatory `--prj-base` validation and `.venv`/`node_modules` copy behavior), and `git-wt-delete` commands behave per their respective requirements.
+- **SRS-665**: MUST include unit tests in `tests/test_cli.py` verifying that `git-wt-create` copies `--prj-base/node_modules` into the created worktree, skips the copy when the source is absent, and never uses `--git-base/node_modules` as source.

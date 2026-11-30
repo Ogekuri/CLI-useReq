@@ -1114,7 +1114,7 @@ class TestGitWtNameCommand(HomeIsolatedTestCase):
 
 
 class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
-    """SRS-320..SRS-332/SRS-335/SRS-391: worktree create/delete with --git-base."""
+    """SRS-320..SRS-332/SRS-335/SRS-391/SRS-664: worktree create/delete with --git-base."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -1379,6 +1379,114 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-nofb-wt"],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+            )
+            os.chdir(prev_cwd)
+
+    def test_wt_create_copies_node_modules_from_prj_base(self) -> None:
+        """SRS-664/SRS-665: node_modules is copied from --prj-base into the worktree."""
+        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-nm-"))
+        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        nm = prj_dir / "node_modules"
+        nm.mkdir()
+        (nm / "probe.js").write_text("export {};\n", encoding="utf-8")
+        prev_cwd = Path.cwd()
+        wt_path = self.TEST_DIR.parent / "usereq-nm-wt"
+        try:
+            os.chdir(self.TEST_DIR)
+            with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
+                rc = cli.main(
+                    [
+                        "git-wt-create",
+                        "usereq-nm-wt",
+                        "--git-base",
+                        str(self.TEST_DIR),
+                        "--prj-base",
+                        str(prj_dir),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertTrue((wt_path / "node_modules" / "probe.js").exists())
+        finally:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "branch", "-D", "usereq-nm-wt"],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+            )
+            os.chdir(prev_cwd)
+
+    def test_wt_create_skips_copy_when_prj_node_modules_absent(self) -> None:
+        """SRS-664: absent --prj-base/node_modules skips the copy without error."""
+        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-nonm-"))
+        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        prev_cwd = Path.cwd()
+        wt_path = self.TEST_DIR.parent / "usereq-nonm-wt"
+        try:
+            os.chdir(self.TEST_DIR)
+            with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
+                rc = cli.main(
+                    [
+                        "git-wt-create",
+                        "usereq-nonm-wt",
+                        "--git-base",
+                        str(self.TEST_DIR),
+                        "--prj-base",
+                        str(prj_dir),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertFalse((wt_path / "node_modules").exists())
+        finally:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "branch", "-D", "usereq-nonm-wt"],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+            )
+            os.chdir(prev_cwd)
+
+    def test_wt_create_never_copies_git_base_node_modules(self) -> None:
+        """SRS-664/SRS-665: --git-base/node_modules is never used as copy source."""
+        git_nm = self.TEST_DIR / "node_modules"
+        git_nm.mkdir(exist_ok=True)
+        (git_nm / "probe.js").write_text("export {};\n", encoding="utf-8")
+        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-nonmgit-"))
+        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        prev_cwd = Path.cwd()
+        wt_path = self.TEST_DIR.parent / "usereq-nonmgit-wt"
+        try:
+            os.chdir(self.TEST_DIR)
+            with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
+                rc = cli.main(
+                    [
+                        "git-wt-create",
+                        "usereq-nonmgit-wt",
+                        "--git-base",
+                        str(self.TEST_DIR),
+                        "--prj-base",
+                        str(prj_dir),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertFalse((wt_path / "node_modules").exists())
+        finally:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "branch", "-D", "usereq-nonmgit-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True,
             )

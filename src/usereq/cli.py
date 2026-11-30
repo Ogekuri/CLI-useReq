@@ -770,7 +770,8 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req git-wt-create WT_NAME --git-base GIT_BASE --prj-base PRJ_BASE",
         help=(
             "Create a git worktree and branch with the given name, copying .venv "
-            "from --prj-base when present (requires --git-base and --prj-base)."
+            "and node_modules from --prj-base when present (requires --git-base "
+            "and --prj-base)."
         ),
     )
     sub.add_argument("git_wt_create", metavar="WT_NAME")
@@ -3991,11 +3992,11 @@ def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> No
 
 def run_git_wt_create(args: Namespace) -> None:
     """!
-    @brief Execute git-wt-create: create a git worktree, branch, and .venv seeding from --prj-base.
+    @brief Execute git-wt-create: create a git worktree, branch, and .venv/node_modules seeding from --prj-base.
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError On invalid name, missing or invalid `--prj-base` (SRS-395), git command failure, or when CWD is outside a git repository.
-    @satisfies SRS-320, SRS-321, SRS-322, SRS-331, SRS-335, SRS-391, SRS-395, SRS-397, SRS-460
+    @satisfies SRS-320, SRS-321, SRS-322, SRS-331, SRS-335, SRS-664, SRS-391, SRS-395, SRS-397, SRS-460
     """
     wt_name: str = args.git_wt_create
     if not validate_wt_name(wt_name):
@@ -4003,7 +4004,8 @@ def run_git_wt_create(args: Namespace) -> None:
         print(msg)
         raise ReqError(msg, 1)
     git_path = _require_git_base(args)
-    # SRS-320/SRS-395: --prj-base is mandatory and supplies the .venv copy source.
+    # SRS-320/SRS-395: --prj-base is mandatory and supplies the .venv and
+    # node_modules copy sources.
     prj_base = _require_prj_base(args)
     parent_path = git_path.parent
     # SRS-322: create worktree + branch.
@@ -4025,18 +4027,20 @@ def run_git_wt_create(args: Namespace) -> None:
     except subprocess.TimeoutExpired:
         raise ReqError("Error: git worktree add timed out.", 3)
     try:
-        # SRS-335: copy only --prj-base/.venv into the worktree when present; an absent
-        # source skips the copy and --git-base is never used as a .venv source.
-        prj_venv = prj_base / ".venv"
-        if prj_venv.is_dir():
-            try:
-                rel_venv = prj_base.relative_to(git_path) / ".venv"
-            except ValueError:
-                rel_venv = Path(".venv")
-            dst_venv = wt_dest / rel_venv
-            if not dst_venv.is_dir():
-                dst_venv.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(str(prj_venv), str(dst_venv))
+        # SRS-335/SRS-664: copy only --prj-base/.venv and --prj-base/node_modules
+        # into the worktree when present; an absent source skips the copy and
+        # --git-base is never used as a copy source.
+        for seed_name in (".venv", "node_modules"):
+            prj_seed = prj_base / seed_name
+            if prj_seed.is_dir():
+                try:
+                    rel_seed = prj_base.relative_to(git_path) / seed_name
+                except ValueError:
+                    rel_seed = Path(seed_name)
+                dst_seed = wt_dest / rel_seed
+                if not dst_seed.is_dir():
+                    dst_seed.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(str(prj_seed), str(dst_seed))
     except (OSError, ReqError):
         _rollback_worktree_create(git_path, wt_dest, wt_name)
         raise ReqError(

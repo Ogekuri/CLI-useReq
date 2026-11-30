@@ -169,14 +169,14 @@
           - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
         - `sanitize_branch_name(...)`: replace path-incompatible characters with `-` [`src/usereq/cli.py`]
         - external boundaries: `subprocess.run(["git", "branch", "--show-current"], ...)` branch name resolution
-      - `run_git_wt_create(...)`: execute `git-wt-create` creating worktree+branch under the `--git-base` repository, copying `.venv` only from the mandatory `--prj-base` when present (SRS-320, SRS-335, SRS-395), never changing caller cwd, and rolling back exact created worktree/branch on post-create failure [`src/usereq/cli.py`]
+      - `run_git_wt_create(...)`: execute `git-wt-create` creating worktree+branch under the `--git-base` repository, copying `.venv` and `node_modules` only from the mandatory `--prj-base` when present (SRS-320, SRS-335, SRS-664, SRS-395), never changing caller cwd, and rolling back exact created worktree/branch on post-create failure [`src/usereq/cli.py`]
         - `validate_wt_name(...)`: validate worktree/branch name against invalid character regex [`src/usereq/cli.py`]
         - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
           - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
           - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
-        - `_require_prj_base(...)`: resolve the mandatory `--prj-base` project base supplying the `.venv` copy source [`src/usereq/cli.py`]
+        - `_require_prj_base(...)`: resolve the mandatory `--prj-base` project base supplying the `.venv` and `node_modules` copy sources [`src/usereq/cli.py`]
         - `_rollback_worktree_create(...)`: force-remove exact worktree and branch on post-create failure [`src/usereq/cli.py`]
-        - external boundaries: `subprocess.run(["git", "worktree", "add", ...])` worktree creation, `shutil.copytree(...)` `.venv` copy
+        - external boundaries: `subprocess.run(["git", "worktree", "add", ...])` worktree creation, `shutil.copytree(...)` `.venv`/`node_modules` copy
       - `run_git_wt_delete(...)`: execute `git-wt-delete` by validating exact target path/ref only against `--git-base` paths, then force-removing the exact target worktree/branch even with pending target changes [`src/usereq/cli.py`]
         - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
           - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]

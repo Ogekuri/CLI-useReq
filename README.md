@@ -322,7 +322,7 @@ Notes:
 - `git-check` — verify clean working tree and valid HEAD in the `--git-base` repository (requires `--git-base`).
 - `docs-check` — verify existence of `REQUIREMENTS.md`, `WORKFLOW.md`, and `REFERENCES.md` in the configured `docs-dir` (requires `--prj-base`).
 - `git-wt-name` — print a standardized worktree name `useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>` (requires `--git-base`).
-- `git-wt-create WT_NAME` — create an isolated git worktree and branch with the given name under the `--git-base` repository; copies `.venv` from `--prj-base` into the new worktree when it exists (requires both `--git-base` and `--prj-base`).
+- `git-wt-create WT_NAME` — create an isolated git worktree and branch with the given name under the `--git-base` repository; copies `.venv` and `node_modules` from `--prj-base` into the new worktree when they exist (requires both `--git-base` and `--prj-base`).
 - `git-wt-delete WT_NAME` — force-remove the exact target worktree and branch by name (requires `--git-base`).
 
 ### Other flags
