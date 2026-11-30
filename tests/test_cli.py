@@ -836,6 +836,14 @@ class TestInstallationSummaryTable(HomeIsolatedTestCase):
         # SRS-636/SRS-637: rounded borders and double-line header separator render.
         self.assertIn("╭", output)
         self.assertIn("╞", output)
+        # SRS-636: square corner glyphs must never render on any table border.
+        clean = self.strip_ansi(output)
+        self.assertNotIn("\u250c", clean)
+        self.assertNotIn("\u2514", clean)
+        # SRS-637: the header separator carries the double-line column junction.
+        self.assertIn("\u256a", clean)
+        # SRS-638: inter-row separators stay single-line with a \u253c junction.
+        self.assertIn("\u253c", clean)
 
     def test_table_contains_exactly_provider_and_skills_columns(self) -> None:
         """SRS-291/SRS-294: exactly the Provider and Skills Installed columns render."""
@@ -1993,6 +2001,50 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             "Ruff",
         ):
             self.assertIn(token, output)
+
+    def test_show_tables_render_rounded_borders_and_double_separator(self) -> None:
+        """SRS-639/SRS-636/SRS-637: every show table renders the canonical style.
+
+        expected_output: exit code 0 with the four show tables (Active
+        Configuration, Providers, Installation Status, Static Checks); each
+        table opens with one rounded top border `\u256d`, closes with one
+        rounded bottom border `\u2570`, and separates header from content with
+        exactly one double-line `\u255e...\u256a...\u2561` separator; no
+        square-corner glyph renders anywhere (SRS-416, SRS-417, SRS-462,
+        SRS-636, SRS-637, SRS-639).
+        """
+        # Arrange: one enabled provider plus one static-check entry render all
+        # four show tables with at least one content row.
+        self.run_cli(["--enable", "pi", "--enable-static-check", "Python=Ruff"])
+        # Act: capture the complete show output.
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["show"])
+        # Assert: all four section tables exist and follow the canonical style.
+        self.assertEqual(rc, 0)
+        output = mock_stdout.getvalue()
+        for token in (
+            "Active Configuration",
+            "Providers",
+            "Installation Status",
+            "Static Checks",
+        ):
+            self.assertIn(token, output)
+        # SRS-636/SRS-637: one rounded top border, one rounded bottom border,
+        # and one double-line header separator per rendered table.
+        self.assertEqual(output.count("\u256d"), 4)
+        self.assertEqual(output.count("\u2570"), 4)
+        header_separators = [
+            line for line in output.splitlines() if line.startswith("\u255e")
+        ]
+        self.assertEqual(len(header_separators), 4)
+        for line in header_separators:
+            # SRS-637: every header separator is the double-line
+            # `\u255e ... \u256a ... \u2561` form joining all columns.
+            self.assertIn("\u256a", line)
+            self.assertIn("\u2561", line)
+        # SRS-636: square corner glyphs must never render on any table border.
+        for square_corner in ("\u250c", "\u2510", "\u2514", "\u2518"):
+            self.assertNotIn(square_corner, output)
 
     def test_show_providers_table_is_alphabetical_with_skills_path(self) -> None:
         """SRS-462/SRS-463/SRS-485/SRS-487/SRS-488: every configurable provider row."""
