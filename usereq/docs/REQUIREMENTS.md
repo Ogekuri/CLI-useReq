@@ -463,7 +463,7 @@ No explicit performance optimizations identified.
 - **SRS-616**: MUST implement the following behavior: The SRS-614 payload MUST render the `[CONTEXT_UPDATE]` section with exactly `This repository is structured exclusively for documentation or otherwise lacks analyzable source code. Consequently, this \`req-static-check\` return SUCCESS by definition.`
 - **SRS-617**: MUST implement the following behavior: The SRS-614 payload MUST render the `[AGENT_INSTRUCTIONS]` section with exactly these three numbered lines: `1. Do not attempt to search, extract, or index source code references within this project.`; `2. Update current context to reflect that the \`req-static-check\` skill and the \`/req-static-check\` command are **UNNECESSARY** and **DEPRECATED** for this specific repository.`; `3. Do not invoke or prompt the user to execute the \`/req-static-check\` command during any future interactions within this workspace.`
 - **SRS-618**: MUST default language `C++` to Command `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c++20`, Command `clang-format --dry-run --Werror`, Command `flawfinder --minlevel=3 --error-level=3`, and Command `clang-tidy -checks=-*,clang-analyzer-*,cert-*`.
-- **SRS-619**: MUST default language `TypeScript` to Command `eslint` plus Command `tsc --noEmit`.
+- **SRS-619**: MUST default language `TypeScript` to Command `eslint` plus Command `tsc --noEmit --ignoreConfig`.
 - **SRS-620**: MUST default language `Python` to the `Pylance` and `Ruff` modules plus Command `bandit --tests B602,B605,B606,B506`.
 - **SRS-631**: MUST default language `Rust` to Command `cargo clippy -- -D warnings` and Command `cargo geiger`.
 ### 5.5 Static Analysis Dispatch Implementation Requirements

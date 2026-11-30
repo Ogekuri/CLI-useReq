@@ -200,7 +200,7 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
     ],
     "TypeScript": [
         {"module": "Command", "cmd": "eslint"},
-        {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]},
+        {"module": "Command", "cmd": "tsc", "params": ["--noEmit", "--ignoreConfig"]},
     ],
 }
 """! @brief Default static-check configuration applied when the configuration stores no

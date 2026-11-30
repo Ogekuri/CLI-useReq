@@ -2338,7 +2338,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
             ["JavaScript", "eslint"],
             ["Python", "bandit --tests B602,B605,B606,B506"],
             ["TypeScript", "eslint"],
-            ["TypeScript", "tsc --noEmit"],
+            ["TypeScript", "tsc --noEmit --ignoreConfig"],
         ):
             self.assertIn(expected_pair, pairs)
         # Internally implemented modules are not audited (SRS-624).

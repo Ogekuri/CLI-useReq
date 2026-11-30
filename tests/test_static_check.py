@@ -2702,7 +2702,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             sc["TypeScript"],
             [
                 {"module": "Command", "cmd": "eslint"},
-                {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]},
+                {"module": "Command", "cmd": "tsc", "params": ["--noEmit", "--ignoreConfig"]},
             ],
         )
 
