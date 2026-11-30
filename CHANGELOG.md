@@ -1,7 +1,15 @@
 # Changelog
 
-## [0.75.24](https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.75.24) - 2026-11-30
+## [0.76.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0) - 2026-11-30
 ### ⛰️  Features
+- copy node_modules into worktree like .venv [useReq] *(git-wt-create)*
+  SRS-664: seed --prj-base/node_modules into the created worktree with
+  SRS-335 semantics (relative path preserved, absent source skipped, no
+  --git-base fallback) and roll back on post-create failure.
+  SRS-460/README: document .venv and node_modules as --prj-base copy
+  sources. Tests (SRS-665): add node_modules copy/skip/no-git-base-source
+  cases in tests/test_cli.py; update SRS-461/SRS-330 test requirements and
+  the git-wt-create call-trace in WORKFLOW.md. Suite: 2126 passed.
 - Add static-check installation audit subcommand [useReq] *(install-audit)*
   Add SRS-621..SRS-628: bare install-audit subcommand executable without --prj-base, optional --prj-base audit context, static-check entry loading with SRS-424 default resolution, per-entry installation resolution reusing the SRS-427 availability probes, and one Language/Static-Check/Installed audit table grouped by canonical language with stable exit code 0.
   Add SRS-629 README command documentation and SRS-630 unit tests (tests/test_cli.py::TestInstallAuditCommand, 8 cases). Update WORKFLOW.md PROC:main call trace and regenerate REFERENCES.md.
@@ -103,6 +111,41 @@
   WORKFLOW/REFERENCES docs.
 
 ### 🚜  Changes
+- Update bundled prompts from v0.38.17 to v0.38.18 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.38.17 to v0.38.18.
+- BREAKING CHANGE: rename set-dir, git, docs, test-static-check commands to bare forms [useReq] *(cli)*
+  SRS-657..SRS-663: set-docs-dir, set-src-dir, set-tests-dir,
+  test-static-check, git-check, docs-check, git-wt-name, git-wt-create,
+  and git-wt-delete become bare subcommand tokens; legacy --prefixed
+  forms are no longer parsed (SRS-658); base arguments are accepted
+  before and after each token (SRS-659); inline help and static-check
+  diagnostics reference only the bare names (SRS-660, SRS-661).
+  Update REQUIREMENTS.md command-surface and test requirements, README.md,
+  packaged prompt resources, the req.sh smoke script, and CLI unit tests;
+  regenerate WORKFLOW.md dispatch order and REFERENCES.md.
+- add config-file scan priority with tsc tsconfig dispatch [useReq] *(static-check)*
+  Add SRS-649..SRS-656: config-file scan capability table, single
+  project-scoped dispatch executed with the prj-base working directory,
+  per-entry dispatch priority (config-file scan, directory scan,
+  per-file scan), missing-config-file stderr warning with per-file
+  fallback, and tsc fallback parameters.
+  Default TypeScript entry becomes tsc --noEmit; the specialized
+  -p tsconfig.json and fallback arguments live in static_check.py.
+  Add the project-managed tsconfig.json and un-ignore it.; Update unit tests for the new default, dispatch, and fallback paths.
+- dispatch scan-by-dir entries per qualifying root without per-file verification [useReq] *(static-check)*
+  REQUIREMENTS: revise SRS-588 (root qualification: exists as directory and
+  contains at least one selected source file, no per-language file gate);
+  add SRS-646 (scan-by-dir-true entries dispatch exclusively through SRS-588
+  root invocations, never per selected file), SRS-647 (the SRS-256 algorithmic
+  file selection feeds only emptiness, target selection, per-file dispatch,
+  and dir-entry collection), SRS-648 (crate-level Command dispatch skips
+  roots whose directory chain has no Cargo.toml manifest).
+  src: run_project_static_check_cmd now emits the SRS-614 directive before
+  any dispatch on empty selection, collects scan-by-dir-true entries during
+  the per-file pass, and dispatches them after it as recursive root
+  invocations over qualifying roots; static_check adds
+  entry_directory_scan_allows_root.
+  docs: WORKFLOW call-traces and REFERENCES regenerated.
 - skip unavailable checkers and reuse audit resolution [useReq] *(static-check)*
   SRS-428: configured-but-unavailable static checkers are now skipped
   silently (no output, no failure) and dispatch continues with the next
@@ -1752,7 +1795,7 @@
 - \[0.73.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.73.0
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
-- \[0.75.24\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.24
+- \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -1828,4 +1871,4 @@
 [0.73.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.72.0..v0.73.0
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
-[0.75.24]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.75.24
+[0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
