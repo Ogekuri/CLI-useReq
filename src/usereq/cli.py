@@ -4356,8 +4356,8 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     """!
     @brief Execute `static-check`: run static analysis on project source and test files.
     @param args Parsed CLI namespace; requires the mandatory `--prj-base` argument.
-    @return Exit code: 0 if all checked files pass, when none are checked, or when zero supported
-      source files are selected (SRS-614 payload printed to stdout); 1 if any file fails.
+    @return Exit code: 0 if all checks pass, when nothing is checked, or when zero supported
+      source files are selected (SRS-614 payload printed to stdout); 1 if any check fails.
     @details
       Collects files from configured `src-dir` directories and the `tests-dir` directory
       (SRS-256, SRS-336), applies `EXCLUDED_DIRS` filtering and `SUPPORTED_EXTENSIONS` matching.
@@ -4366,44 +4366,49 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       Files under `<tests-dir>/fixtures/` are excluded from static-check selection because they
       are fixture corpus inputs for parser/static-check tests and can intentionally contain
       diagnostics unrelated to project code quality gates.
-      For each collected file:
+      When the selection contains zero supported source files, prints the canonical
+      `EMPTY_STATIC_CHECK_DIRECTIVE` system-directive payload to stdout and returns 0 instead
+      of raising, dispatching no checker (SRS-614..SRS-617).
+      Scan roots are ordered and deduplicated: the configured `src-dir` entries followed by
+      `tests-dir` (SRS-588). The SRS-256 algorithmic file selection feeds only the SRS-614
+      emptiness decision, the SRS-588 directory-scan target selection, per-file entry
+      dispatch, and directory-scan entry collection (SRS-647); it never derives
+      `"scan-by-dir"`-true checker input file lists (SRS-646).
+      Per selected file, for each scan root and language:
       - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on lowercase extension.
-      - Groups files under ordered, deduplicated scan roots: the configured `src-dir`
-        entries followed by `tests-dir` (SRS-588).
-      Per scan root and language:
-      - Looks up language in the `"static-check"` section of `~/.config/usereq/config.json`.
-      - Skips silently when no tool is configured for the file's language.
-      - Resolves each configured entry's directory-scan mode through `entry_scan_by_dir`
-        (SRS-584, SRS-585).
+      - Looks up language in the `"static-check"` section of `~/.config/usereq/config.json`;
+        skips silently when no tool is configured for the file's language.
       - Dispatches `"scan-by-dir"`-false entries per selected file via
         `dispatch_static_check_for_file(filepath, lang_config, fail_only=True, project_base=...)`
         (SRS-587); for `Command` entries, execution order is `<cmd> [params...] <filename>`,
         except Command `cargo` entries which dispatch crate-level `<cmd> [params...]` with the
         subprocess working directory set to the input file's parent directory (SRS-632).
-      - Dispatches `"scan-by-dir"`-true entries as exactly one recursive
-        `dispatch_static_check_for_directory(root, lang_config, fail_only=True, project_base=...)`
-        invocation per root containing selected files of the entry's language (SRS-588, SRS-589);
-        for `Command` entries, execution order is `<cmd> [params...] <root>`, except Command
-        `cargo` entries which dispatch crate-level `<cmd> [params...]` with the subprocess
-        working directory set to the scanned root (SRS-633).
-      - Excludes existing fixture-corpus directories from directory invocations through
-        module-native exclusion flags (SRS-590); Command `cargo` invocations receive no
-        exclusion flags and rely on cargo manifest dependency-graph discovery (SRS-634).
+      - Collects `"scan-by-dir"`-true entries, deduplicated in first-encountered language and
+        checker order, for the SRS-588 root pass.
+      After the per-file pass, dispatches every collected `"scan-by-dir"`-true entry as exactly
+      one recursive
+      `dispatch_static_check_for_directory(root, lang_config, fail_only=True, project_base=...)`
+      invocation per configured root that exists as a directory and contains at least one
+      selected source file, independent of the entry's language file presence (SRS-588,
+      SRS-646); crate-level Command entries (SRS-633) skip roots whose directory chain contains
+      no `Cargo.toml` crate manifest (SRS-648); for other `Command` entries, execution order is
+      `<cmd> [params...] <root>`.
+      Directory invocations exclude existing fixture-corpus directories through module-native
+      exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely
+      on cargo manifest dependency-graph discovery (SRS-634).
       Dispatch context provides project root for checker runtime execution.
       Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently,
       produce no output, and contribute no failure (SRS-428).
       All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-256).
-      When the selection contains zero supported source files, prints the canonical
-      `EMPTY_STATIC_CHECK_DIRECTIVE` system-directive payload to stdout and returns 0 instead
-      of raising (SRS-614..SRS-617).
       Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257)
     @throws ReqError Raised when `--prj-base` is absent or a configured directory value is invalid.
-    @see SRS-256, SRS-257, SRS-336, SRS-341, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634
+    @see SRS-256, SRS-257, SRS-336, SRS-341, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
         dispatch_static_check_for_directory,
         dispatch_static_check_for_file,
+        entry_directory_scan_allows_root,
         entry_scan_by_dir,
     )
 
@@ -4426,7 +4431,6 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     except ReqError:
         pass
 
-    files = _collect_source_files(selection_dirs, project_base)
     fixture_roots: list[str] = ["tests/fixtures"]
     if tests_dir_rel is not None:
         configured_root = (
@@ -4434,6 +4438,8 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         )
         if configured_root not in fixture_roots:
             fixture_roots.append(configured_root)
+
+    files = _collect_source_files(selection_dirs, project_base)
     filtered_files: list[str] = []
     for filepath in files:
         try:
@@ -4455,7 +4461,8 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     files = filtered_files
     if not files:
         # SRS-614: zero supported source files print the canonical empty-static-check
-        # system-directive payload to stdout and succeed instead of failing.
+        # system-directive payload to stdout and succeed instead of failing; no checker
+        # dispatch happens for an empty selection.
         print(EMPTY_STATIC_CHECK_DIRECTIVE)
         return 0
 
@@ -4465,14 +4472,6 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         root = (project_base / rel_dir).resolve()
         if root not in scan_roots:
             scan_roots.append(root)
-
-    files_by_root: dict[Path, list[str]] = {}
-    for filepath in files:
-        candidate = Path(filepath)
-        for root in scan_roots:
-            if root in candidate.parents:
-                files_by_root.setdefault(root, []).append(filepath)
-                break
 
     # SRS-590: existing fixture-corpus directories excluded from directory invocations.
     exclude_by_root: dict[Path, list[str]] = {}
@@ -4484,7 +4483,20 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             if root in fixtures_abs.parents:
                 exclude_by_root.setdefault(root, []).append(str(fixtures_abs))
 
+    files_by_root: dict[Path, list[str]] = {}
+    for filepath in files:
+        candidate = Path(filepath)
+        for root in scan_roots:
+            if root in candidate.parents:
+                files_by_root.setdefault(root, []).append(filepath)
+                break
+
     overall = 0
+    # SRS-646: `"scan-by-dir"`-true entries are collected here, deduplicated in
+    # first-encountered language and checker order, and dispatched exclusively as SRS-588
+    # recursive root invocations after the per-file dispatch pass (SRS-587).
+    dir_entry_configs: list[dict] = []
+    seen_dir_entry_ids: set[int] = set()
     for root in scan_roots:
         root_files = files_by_root.get(root, [])
         if not root_files:
@@ -4510,18 +4522,11 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                 if STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower()) == lang
             ]
             for lang_config in lang_configs:
-                # SRS-587/SRS-588: per-file dispatch when scan-by-dir resolves false;
-                # one recursive directory invocation per root otherwise.
                 if entry_scan_by_dir(lang_config):
-                    rc = dispatch_static_check_for_directory(
-                        str(root),
-                        lang_config,
-                        fail_only=True,
-                        project_base=project_base,
-                        exclude_dirs=exclude_by_root.get(root, []),
-                    )
-                    if rc != 0:
-                        overall = 1
+                    # SRS-646: never dispatched per selected file; deferred to the root pass.
+                    if id(lang_config) not in seen_dir_entry_ids:
+                        seen_dir_entry_ids.add(id(lang_config))
+                        dir_entry_configs.append(lang_config)
                     continue
                 for filepath in lang_files:
                     rc = dispatch_static_check_for_file(
@@ -4532,6 +4537,27 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                     )
                     if rc != 0:
                         overall = 1
+
+    # SRS-588/SRS-646: one recursive root invocation per configured root that exists as a
+    # directory and contains at least one selected source file (SRS-647), per dir-capable
+    # entry in first-encountered language and checker order.
+    for root in scan_roots:
+        if not root.is_dir() or not files_by_root.get(root):
+            continue
+        for lang_config in dir_entry_configs:
+            if not entry_directory_scan_allows_root(lang_config, root):
+                # SRS-648: crate-level dispatch requires a crate manifest in the root chain.
+                vlog(f"Skipping {root}: no Cargo.toml crate manifest for crate-level checker")
+                continue
+            rc = dispatch_static_check_for_directory(
+                str(root),
+                lang_config,
+                fail_only=True,
+                project_base=project_base,
+                exclude_dirs=exclude_by_root.get(root, []),
+            )
+            if rc != 0:
+                overall = 1
     return overall
 
 

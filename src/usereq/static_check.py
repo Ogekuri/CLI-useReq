@@ -4,7 +4,8 @@
 @details Provides a class hierarchy for running static analysis tools against resolved file lists.
   Exposes `run_static_check(argv)` as the primary entry point for `--test-static-check` called
   from cli.py. Also exposes `parse_enable_static_check`, `dispatch_static_check_for_file`,
-  `dispatch_static_check_for_directory`, `entry_scan_by_dir`, `STATIC_CHECK_LANG_CANONICAL`,
+  `dispatch_static_check_for_directory`, `entry_scan_by_dir`,
+  `entry_directory_scan_allows_root`, `STATIC_CHECK_LANG_CANONICAL`,
   and `STATIC_CHECK_EXT_TO_LANG` for `--enable-static-check`, `files-static-check`
   and `static-check` subcommand support, and `audit_static_check_installation` for the
   `audit` subcommand installation audit (SRS-621..SRS-628, SRS-643).
@@ -410,6 +411,30 @@ def dispatch_static_check_for_directory(
             1,
         )
     return checker.run_directory(dirpath, exclude_dirs)
+
+
+def entry_directory_scan_allows_root(lang_config: dict, root: Path) -> bool:
+    """!
+    @brief Resolve whether one static-check entry may dispatch a directory scan on one root.
+    @param lang_config {dict} Entry mapping with `"module"` and optional `"cmd"` keys.
+    @param root {Path} Absolute scanned root directory under evaluation.
+    @return {bool} True when dispatch may proceed; False when the entry is a crate-level
+      Command (SRS-633) and neither `root` nor any of its parent directories contains a
+      `Cargo.toml` crate manifest (SRS-648).
+    @details Crate-level commands target the crate through the subprocess working directory
+      (SRS-633) and cargo performs native upward `Cargo.toml` discovery, so a root whose
+      directory chain lacks a crate manifest cannot produce a meaningful scan and the
+      invocation is skipped (SRS-648). The probe is an O(tree-depth) parent-chain existence
+      check; it never enumerates directory content. Non-crate-level entries always allow
+      the root. Complexity: O(depth). No side effects.
+    @see dispatch_static_check_for_directory, entry_scan_by_dir, _CRATE_LEVEL_COMMANDS
+    @satisfies SRS-648
+    """
+    if str(lang_config.get("module", "")).lower() != "command":
+        return True
+    if str(lang_config.get("cmd", "")).strip().lower() not in _CRATE_LEVEL_COMMANDS:
+        return True
+    return any((parent / "Cargo.toml").is_file() for parent in (root, *root.parents))
 
 
 # ---------------------------------------------------------------------------
