@@ -84,7 +84,7 @@ import sys
 
 ---
 
-# cli.py | Python | 4796L | 173 symbols | 38 imports | 235 comments
+# cli.py | Python | 4797L | 173 symbols | 38 imports | 235 comments
 > Path: `src/usereq/cli.py`
 - @brief CLI entry point implementing the useReq initialization flow.
 - @details Handles argument parsing, configuration management, and execution of useReq commands.
@@ -919,22 +919,22 @@ to a tuple preserving order, and non-list params are treated as empty.
 - @throws ReqError If persisted provider names are invalid.
 - @satisfies SRS-416, SRS-417, SRS-462, SRS-463, SRS-485, SRS-488, SRS-489, SRS-490, SRS-491
 
-### fn `def run_audit(args: Namespace) -> None` (L3111-3152)
+### fn `def run_audit(args: Namespace) -> None` (L3111-3153)
 - @brief Execute audit: audit configured static-check tool installation as a table.
-- @details Resolves the optional `--prj-base` through the SRS-395 existence validation when provided and never requires it (SRS-621, SRS-622); loads the static-check entries from `~/.config/usereq/config.json`, resolving the SRS-424 default configuration when the `"static-check"` key is absent (SRS-623); audits only `Command` entries through `shutil.which(cmd)` (SRS-624) and prints exactly one audit table with `Language`, `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete checker command (`cmd` followed by every `params` element in stored order, SRS-627) and whose `Installed` cells render `yes`/`no` per `PATH` resolution (SRS-640) (SRS-625, SRS-626). No checker subprocess executes, so individual unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E configured entries. Side effects: one stdout audit-table emission.
+- @details Resolves the optional `--prj-base` through the SRS-395 existence validation when provided and never requires it (SRS-621, SRS-622); loads the static-check entries from `~/.config/usereq/config.json`, resolving the SRS-424 default configuration when the `"static-check"` key is absent (SRS-623); audits only `Command` entries through `shutil.which(cmd)` with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback (SRS-624) and prints exactly one audit table with `Language`, `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete checker command (`cmd` followed by every `params` element in stored order, SRS-627) and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640) (SRS-625, SRS-626). No checker subprocess executes, so individual unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E configured entries. Side effects: one stdout audit-table emission.
 - @param args Parsed CLI namespace carrying the optional `--prj-base` value.
 - @return {None} Function return value.
 - @throws ReqError If a provided `--prj-base` is absent or does not exist (SRS-395).
-- @satisfies SRS-621, SRS-622, SRS-623, SRS-624, SRS-625, SRS-626, SRS-627, SRS-628, SRS-640
+- @satisfies SRS-621, SRS-622, SRS-623, SRS-624, SRS-625, SRS-626, SRS-627, SRS-628, SRS-640, SRS-643
 
-### fn `def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None` `priv` (L3153-3177)
+### fn `def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None` `priv` (L3154-3178)
 - @brief Run the provider installation flow after a successful `--upgrade`.
 - @details Executes the `install` flow with persisted providers when `auto-install` is enabled (SRS-420, SRS-421) regardless of `--prj-base` presence; prints an English stderr warning and skips when no provider is enabled (SRS-450).
 - @param argv_list {list[str]} Raw CLI argument vector of the `--upgrade` invocation.
 - @return {None} Function return value.
 - @satisfies SRS-420, SRS-421, SRS-450
 
-### fn `def run_set_directories(args: Namespace) -> None` (L3178-3242)
+### fn `def run_set_directories(args: Namespace) -> None` (L3179-3243)
 - @brief Persist `--set-docs-dir`, `--set-src-dir`, and `--set-tests-dir` values.
 - @details Requires `--prj-base` (SRS-396), normalizes each supplied path against the project base, rejects absolute or escaping paths, and writes only the supplied keys to `~/.config/usereq/config.json` while preserving unrelated keys (SRS-398, SRS-399, SRS-400, SRS-401). No project directory is created and no provider artifact is generated.
 - @param args Parsed CLI namespace carrying the `set_docs_dir`, `set_src_dir`, and `set_tests_dir` values.
@@ -942,9 +942,9 @@ to a tuple preserving order, and non-list params are treated as empty.
 - @throws ReqError If `--prj-base` is absent or a supplied path escapes the project base.
 - @satisfies SRS-396, SRS-398, SRS-399, SRS-400, SRS-401
 
-### fn `def _validate_enable_static_check_command_executables(` `priv` (L3243-3246)
+### fn `def _validate_enable_static_check_command_executables(` `priv` (L3244-3247)
 
-### fn `def run(args: Namespace) -> None` (L3275-3474)
+### fn `def run(args: Namespace) -> None` (L3276-3475)
 - @brief Validate Command-module executables in `--enable-static-check` parsed entries.
 - @brief Handles the main installation flow installing skills for persisted providers.
 - @details Validation scope is limited to Command entries coming from CLI specs.
@@ -961,7 +961,7 @@ before any configuration persistence.
 - @see SRS-250
 - @satisfies SRS-035, SRS-064, SRS-279, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506
 
-- var `VERBOSE = getattr(args, "verbose", False)` (L3295)
+- var `VERBOSE = getattr(args, "verbose", False)` (L3296)
 - @brief Handles the main installation flow installing skills for persisted providers.
 - @details Loads the persisted `"providers"` names from `~/.config/usereq/config.json`
 (SRS-064, SRS-279) and requires at least one enabled provider (SRS-035), installs
@@ -978,10 +978,10 @@ behaviors (SRS-363, SRS-407, SRS-449).
 - @return {None} Function return value.
 - @throws ReqError If no provider is enabled.
 - @satisfies SRS-035, SRS-064, SRS-279, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506
-- var `DEBUG = getattr(args, "debug", False)` (L3296)
-### fn `def _format_install_table(` `priv` (L3414-3415)
+- var `DEBUG = getattr(args, "debug", False)` (L3297)
+### fn `def _format_install_table(` `priv` (L3415-3416)
 
-### fn `def _wrap_cell(value: str, width: int, allow_wrap: bool) -> list[str]` `priv` (L3447-3469)
+### fn `def _wrap_cell(value: str, width: int, allow_wrap: bool) -> list[str]` `priv` (L3448-3470)
 - @brief Format the Unicode installation summary table.
 - @brief Normalize one table cell to printable lines.
 - @details Builds a deterministic box-drawing table with exactly the `Provider`
@@ -1002,65 +1002,65 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @note Side effects: None (pure formatting).
 - @satisfies SRS-036, SRS-049, SRS-290, SRS-291, SRS-636, SRS-637, SRS-638
 
-### fn `def _render_row(provider: str, skills: str) -> list[str]` `priv` (L3470-3491)
+### fn `def _render_row(provider: str, skills: str) -> list[str]` `priv` (L3471-3492)
 - @brief Render one logical table row into one or more physical lines.
 - @details Applies per-cell wrapping and left alignment, then expands the row height to the maximum wrapped cell line count.
 - @param provider {str} Provider cell text.
 - @param skills {str} Skills Installed cell text.
 - @return {list[str]} Physical row lines encoded with box-drawing separators.
 
-### fn `def _colorize_table_border(line: str) -> str` `priv` (L3508-3520)
+### fn `def _colorize_table_border(line: str) -> str` `priv` (L3509-3521)
 - @brief Colorize box-drawing border glyphs with bright-red ANSI style.
 - @details Applies color to border characters while preserving cell payload text color.
 - @param line {str} One already-rendered table line.
 - @return {str} Line with border glyphs wrapped in ANSI bright-red and reset sequences.
 
-- var `SUPPORTED_EXTENSIONS = frozenset(` (L3533)
-### fn `def _collect_source_files(src_dirs: list[str], project_base: Path) -> list[str]` `priv` (L3589-3646)
+- var `SUPPORTED_EXTENSIONS = frozenset(` (L3534)
+### fn `def _collect_source_files(src_dirs: list[str], project_base: Path) -> list[str]` `priv` (L3590-3647)
 - @brief Collect source files from git-indexed project paths.
 - @details Uses `git ls-files --cached --others --exclude-standard` in project root, filters by src-dir prefixes, applies EXCLUDED_DIRS filtering, and keeps only SUPPORTED_EXTENSIONS files.
 - @param src_dirs Input parameter `src_dirs`.
 - @param project_base Input parameter `project_base`.
 - @return {list[str]} Function return value.
 
-### fn `def _build_ascii_tree(paths: list[str]) -> str` `priv` (L3647-3692)
+### fn `def _build_ascii_tree(paths: list[str]) -> str` `priv` (L3648-3693)
 - @brief Build a deterministic tree string from project-relative paths.
 - @details Implements the _build_ascii_tree function behavior with deterministic control flow.
 - @param paths Project-relative file paths.
 - @return Rendered tree rooted at '.'.
 
-### fn `def _emit(` `priv` (L3671-3673)
+### fn `def _emit(` `priv` (L3672-3674)
 - @brief Build a deterministic tree string from project-relative paths.
 - @details Implements the _build_ascii_tree function behavior with deterministic control flow.
 - @param paths Project-relative file paths.
 - @return Rendered tree rooted at '.'.
 
-### fn `def _format_files_structure_markdown(files: list[str], project_base: Path) -> str` `priv` (L3693-3707)
+### fn `def _format_files_structure_markdown(files: list[str], project_base: Path) -> str` `priv` (L3694-3708)
 - @brief Format markdown section containing the scanned files tree.
 - @details Implements the _format_files_structure_markdown function behavior with deterministic control flow.
 - @param files Absolute file paths selected for references processing.
 - @param project_base Project root used to normalize relative paths.
 - @return Markdown section with heading and fenced tree.
 
-### fn `def _is_standalone_command(args: Namespace) -> bool` `priv` (L3708-3719)
+### fn `def _is_standalone_command(args: Namespace) -> bool` `priv` (L3709-3720)
 - @brief Check if the parsed args contain a standalone file command.
 - @details The standalone group now contains only `--test-static-check` (SRS-240); the former `--files-*` and project-scan analysis flags were converted to bare subcommands (SRS-408) whose base requirements follow SRS-396 and SRS-410.
 - @param args Parsed CLI namespace.
 - @return True when the standalone `--test-static-check` flag is present.
 
-### fn `def _is_project_scan_command(args: Namespace) -> bool` `priv` (L3720-3737)
+### fn `def _is_project_scan_command(args: Namespace) -> bool` `priv` (L3721-3738)
 - @brief Check if the parsed args contain a project-scan command.
 - @details Project-scan commands: `--git-check`, `--docs-check`, `--git-wt-name`, `--git-wt-create`, and `--git-wt-delete`. The analysis commands were converted to bare subcommands (SRS-408) and `--git-path` was removed (SRS-333, SRS-334).
 - @param args Parsed CLI namespace.
 - @return True when any project-scan flag is present.
 
-### fn `def _is_directory_config_command(args: Namespace) -> bool` `priv` (L3738-3753)
+### fn `def _is_directory_config_command(args: Namespace) -> bool` `priv` (L3739-3754)
 - @brief Check if args request a directory configuration command.
 - @details Configuration commands persist project-relative directories and therefore require `--prj-base` without activating the installation flow (SRS-396, SRS-398, SRS-399, SRS-400).
 - @param args Parsed CLI namespace.
 - @return True when any `--set-*-dir` flag is present.
 
-### fn `def _require_prj_base(args: Namespace) -> Path` `priv` (L3754-3772)
+### fn `def _require_prj_base(args: Namespace) -> Path` `priv` (L3755-3773)
 - @brief Return the mandatory absolute project base for the current command.
 - @details `--prj-base` is command-line only and is never loaded from configuration (SRS-392, SRS-394, SRS-395, SRS-396).
 - @param args Parsed CLI namespace.
@@ -1068,7 +1068,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--prj-base` is absent or the resolved path does not exist.
 - @satisfies SRS-392, SRS-394, SRS-395, SRS-396
 
-### fn `def _require_git_base_value(args: Namespace) -> Path` `priv` (L3773-3792)
+### fn `def _require_git_base_value(args: Namespace) -> Path` `priv` (L3774-3793)
 - @brief Validate and return the `--git-base` argument value without repository resolution.
 - @details Performs presence and existence validation only (SRS-395); git-integration commands reach this level through `_require_git_base` because they are the only commands that execute git operations through `--git-base` (SRS-397).
 - @param args Parsed CLI namespace.
@@ -1076,7 +1076,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--git-base` is absent or does not exist.
 - @satisfies SRS-393, SRS-394, SRS-395, SRS-397
 
-### fn `def _require_git_base(args: Namespace) -> Path` `priv` (L3793-3806)
+### fn `def _require_git_base(args: Namespace) -> Path` `priv` (L3794-3807)
 - @brief Return the mandatory absolute git repository base for the current command.
 - @details `--git-base` is command-line only and is never loaded from configuration; the returned path is the repository root reported by `git rev-parse --show-toplevel` executed in `--git-base` (SRS-393, SRS-394, SRS-395, SRS-397).
 - @param args Parsed CLI namespace.
@@ -1084,7 +1084,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--git-base` is absent, does not exist, or is not inside a git work tree.
 - @satisfies SRS-393, SRS-394, SRS-395, SRS-397
 
-### fn `def run_git_check(args: Namespace) -> None` (L3807-3838)
+### fn `def run_git_check(args: Namespace) -> None` (L3808-3839)
 - @brief Execute --git-check: verify clean git status and valid HEAD.
 - @details On failure prints `ERROR: Git status unclear!` to stdout per SRS-312 before raising; `main()` additionally forwards the message to stderr via ReqError handling.
 - @param args Parsed CLI namespace.
@@ -1092,20 +1092,20 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError On git status unclear or when `--git-base` is outside a git repository.
 - @satisfies SRS-311, SRS-312, SRS-391, SRS-397
 
-### fn `def run_docs_check(args: Namespace) -> None` (L3839-3868)
+### fn `def run_docs_check(args: Namespace) -> None` (L3840-3869)
 - @brief Execute --docs-check: verify existence of REQUIREMENTS.md, WORKFLOW.md, REFERENCES.md.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @throws ReqError If any required doc file is missing.
 - @satisfies SRS-313, SRS-314, SRS-315, SRS-316, SRS-317, SRS-396
 
-### fn `def run_git_wt_name(args: Namespace) -> None` (L3869-3893)
+### fn `def run_git_wt_name(args: Namespace) -> None` (L3870-3894)
 - @brief Execute --git-wt-name: print standardized worktree name.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @satisfies SRS-318, SRS-319, SRS-391, SRS-397
 
-### fn `def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool` `priv` (L3894-3923)
+### fn `def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool` `priv` (L3895-3924)
 - @brief Check whether a git worktree exists at the exact target path.
 - @details Parses `git worktree list --porcelain` output by `worktree <path>` records and performs exact path comparison to prevent partial-name or substring matches.
 - @param git_path Absolute git root path used as command cwd.
@@ -1113,7 +1113,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return {bool} True only when target_path is listed as an exact worktree path.
 - @throws ReqError On git command execution errors.
 
-### fn `def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> None` `priv` (L3924-3960)
+### fn `def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> None` `priv` (L3925-3961)
 - @brief Roll back worktree and branch created by --git-wt-create on post-create failure.
 - @details Uses `git worktree remove <path> --force` and `git branch -D <name>` to restore a clean git state when post-create copy/chdir operations fail.
 - @param git_path Absolute git root path used as command cwd.
@@ -1122,49 +1122,49 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return {None} Function return value.
 - @throws ReqError If rollback cannot remove the exact target worktree and branch.
 
-### fn `def run_git_wt_create(args: Namespace) -> None` (L3961-4016)
+### fn `def run_git_wt_create(args: Namespace) -> None` (L3962-4017)
 - @brief Execute --git-wt-create: create a git worktree, branch, and .venv seeding from --prj-base.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @throws ReqError On invalid name, missing or invalid `--prj-base` (SRS-395), git command failure, or when CWD is outside a git repository.
 - @satisfies SRS-320, SRS-321, SRS-322, SRS-331, SRS-335, SRS-391, SRS-395, SRS-397, SRS-460
 
-### fn `def run_git_wt_delete(args: Namespace) -> None` (L4017-4085)
+### fn `def run_git_wt_delete(args: Namespace) -> None` (L4018-4086)
 - @brief Execute --git-wt-delete: remove a git worktree and branch by name.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @throws ReqError On invalid name or git removal failure.
 - @satisfies SRS-326, SRS-327, SRS-328, SRS-332, SRS-391, SRS-397
 
-### fn `def run_files_tokens(files: list[str]) -> None` (L4086-4109)
+### fn `def run_files_tokens(files: list[str]) -> None` (L4087-4110)
 - @brief Execute files-tokens: count tokens for arbitrary files.
 - @details Implements the run_files_tokens function behavior with deterministic control flow.
 - @param files Input parameter `files`.
 - @return {None} Function return value.
 - @satisfies SRS-408
 
-### fn `def run_files_references(files: list[str]) -> None` (L4110-4127)
+### fn `def run_files_references(files: list[str]) -> None` (L4111-4128)
 - @brief Execute files-references: generate markdown for arbitrary files.
 - @details Implements the run_files_references function behavior with deterministic control flow.
 - @param files Input parameter `files`.
 - @return {None} Function return value.
 - @satisfies SRS-234, SRS-408
 
-### fn `def run_files_compress(files: list[str]) -> None` (L4128-4145)
+### fn `def run_files_compress(files: list[str]) -> None` (L4129-4146)
 - @brief Execute files-compress: compress arbitrary files with line-numbered output.
 - @details Renders output header paths relative to current working directory. Line numbers are always emitted (SRS-605); no line-number option exists (SRS-606).
 - @param files {List[str]} List of source file paths to compress.
 - @return {None} Function return value.
 - @satisfies SRS-408, SRS-605, SRS-606
 
-### fn `def run_files_find(args_list: list[str]) -> None` (L4146-4173)
+### fn `def run_files_find(args_list: list[str]) -> None` (L4147-4174)
 - @brief Execute files-find: find constructs in arbitrary files with as-is line-numbered extracts.
 - @details Line numbers are always emitted (SRS-605); extracted code is copied as-is without comment stripping (SRS-609).
 - @param args_list {List[str]} Combined list: [TAG, PATTERN, FILE1, FILE2, ...].
 - @return {None} Function return value.
 - @satisfies SRS-236, SRS-408, SRS-605, SRS-609
 
-### fn `def run_references(args: Namespace) -> None` (L4174-4199)
+### fn `def run_references(args: Namespace) -> None` (L4175-4200)
 - @brief Execute references: generate markdown for project source files.
 - @details Resolves the mandatory ``--prj-base`` project base and the configured ``src-dir`` entries, selects supported source files from the git index, and prints the files-structure section followed by generated references markdown. When the selection is empty, prints the canonical :data:`EMPTY_REFERENCES_DIRECTIVE` payload instead and returns successfully so documentation-only repositories produce a deterministic empty-references marker (SRS-581, SRS-582). Complexity: O(F) file analysis over F selected files. Side effects: stdout writes.
 - @param args {Namespace} Parsed CLI namespace carrying the mandatory ``--prj-base`` value.
@@ -1172,14 +1172,14 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws {ReqError} Raised when ``--prj-base`` is absent or a configured directory value is invalid.
 - @satisfies SRS-177, SRS-180, SRS-181, SRS-235, SRS-396, SRS-408, SRS-581, SRS-582
 
-### fn `def run_compress_cmd(args: Namespace) -> None` (L4200-4221)
+### fn `def run_compress_cmd(args: Namespace) -> None` (L4201-4222)
 - @brief Execute compress: compress project source files.
 - @details Implements the run_compress_cmd function behavior with deterministic control flow.
 - @param args Parsed CLI arguments namespace.
 - @return {None} Function return value.
 - @satisfies SRS-179, SRS-180, SRS-181, SRS-396, SRS-408
 
-### fn `def run_find(args: Namespace) -> None` (L4222-4251)
+### fn `def run_find(args: Namespace) -> None` (L4223-4252)
 - @brief Execute find: find constructs in project source files.
 - @details Implements the run_find function behavior with deterministic control flow.
 - @param args Parsed CLI arguments namespace.
@@ -1187,7 +1187,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If no source files found or no constructs match criteria with available TAGs listing.
 - @satisfies SRS-180, SRS-237, SRS-396, SRS-408
 
-### fn `def run_tokens(args: Namespace) -> None` (L4252-4281)
+### fn `def run_tokens(args: Namespace) -> None` (L4253-4282)
 - @brief Execute tokens on the canonical documentation files in --docs-dir.
 - @details Uses the mandatory `--prj-base` project base joined with the docs-dir value from ~/.config/usereq/config.json, selects only REQUIREMENTS.md/WORKFLOW.md/REFERENCES.md as direct regular files in fixed order, and delegates summary rendering to run_files_tokens.
 - @param args Parsed CLI arguments namespace.
@@ -1195,7 +1195,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @exception ReqError Raised when no canonical documentation file exists in configured docs-dir.
 - @satisfies SRS-387, SRS-392, SRS-396, SRS-408
 
-### fn `def run_files_static_check_cmd(files: list[str], args: Namespace) -> int` (L4282-4351)
+### fn `def run_files_static_check_cmd(files: list[str], args: Namespace) -> int` (L4283-4352)
 - @brief Execute `files-static-check`: run static analysis on an explicit file list.
 - @details Static-check configuration is loaded from `~/.config/usereq/config.json`. When the global configuration file cannot be located, emits a warning to stderr and continues with the SRS-424 default static-check configuration (SRS-254). Project base for dispatch context is the mandatory `--prj-base` value (SRS-253). For each file: - Resolves absolute path; skips with warning if not a regular file. - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on the lowercase extension. - Looks up language in the `"static-check"` config section; skips silently if absent. - Executes each configured language entry sequentially via `dispatch_static_check_for_file(filepath, lang_config, fail_only=True, project_base=...)`. - For `Command` module entries, execution order is `<cmd> [params...] <filename>`; Command `cargo` entries dispatch crate-level `<cmd> [params...]` with the subprocess working directory set to the input file's parent directory (SRS-632). Dispatch context provides project root for checker runtime execution. All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-253). The command ignores `"scan-by-dir"` and always dispatches per explicit input file (SRS-591). Overall exit code: max of all per-file codes (0=all pass, 1=any fail). (SRS-253, SRS-255)
 - @param files List of raw file paths supplied by the user.
@@ -1203,7 +1203,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return Exit code: 0 if all checked files pass (or none are checked), 1 if any fail.
 - @see SRS-253, SRS-254, SRS-255, SRS-341, SRS-396, SRS-408, SRS-591, SRS-632
 
-### fn `def run_project_static_check_cmd(args: Namespace) -> int` (L4352-4532)
+### fn `def run_project_static_check_cmd(args: Namespace) -> int` (L4353-4533)
 - @brief Execute `static-check`: run static analysis on project source and test files.
 - @details Collects files from configured `src-dir` directories and the `tests-dir` directory (SRS-256, SRS-336), applies `EXCLUDED_DIRS` filtering and `SUPPORTED_EXTENSIONS` matching. If `tests-dir` is missing or invalid in the global configuration file, test directory inclusion is skipped silently without error (SRS-336). Files under `<tests-dir>/fixtures/` are excluded from static-check selection because they are fixture corpus inputs for parser/static-check tests and can intentionally contain diagnostics unrelated to project code quality gates. For each collected file: - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on lowercase extension. - Groups files under ordered, deduplicated scan roots: the configured `src-dir` entries followed by `tests-dir` (SRS-588). Per scan root and language: - Looks up language in the `"static-check"` section of `~/.config/usereq/config.json`. - Skips silently when no tool is configured for the file's language. - Resolves each configured entry's directory-scan mode through `entry_scan_by_dir` (SRS-584, SRS-585). - Dispatches `"scan-by-dir"`-false entries per selected file via `dispatch_static_check_for_file(filepath, lang_config, fail_only=True, project_base=...)` (SRS-587); for `Command` entries, execution order is `<cmd> [params...] <filename>`, except Command `cargo` entries which dispatch crate-level `<cmd> [params...]` with the subprocess working directory set to the input file's parent directory (SRS-632). - Dispatches `"scan-by-dir"`-true entries as exactly one recursive `dispatch_static_check_for_directory(root, lang_config, fail_only=True, project_base=...)` invocation per root containing selected files of the entry's language (SRS-588, SRS-589); for `Command` entries, execution order is `<cmd> [params...] <root>`, except Command `cargo` entries which dispatch crate-level `<cmd> [params...]` with the subprocess working directory set to the scanned root (SRS-633). - Excludes existing fixture-corpus directories from directory invocations through module-native exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely on cargo manifest dependency-graph discovery (SRS-634). Dispatch context provides project root for checker runtime execution. All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-256). When the selection contains zero supported source files, prints the canonical `EMPTY_STATIC_CHECK_DIRECTIVE` system-directive payload to stdout and returns 0 instead of raising (SRS-614..SRS-617). Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257)
 - @param args Parsed CLI namespace; requires the mandatory `--prj-base` argument.
@@ -1211,7 +1211,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError Raised when `--prj-base` is absent or a configured directory value is invalid.
 - @see SRS-256, SRS-257, SRS-336, SRS-341, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634
 
-### fn `def _resolve_project_base(args: Namespace) -> Path` `priv` (L4533-4545)
+### fn `def _resolve_project_base(args: Namespace) -> Path` `priv` (L4534-4546)
 - @brief Resolve the mandatory project base path for project-level commands.
 - @details The project base is never derived from the current working directory and is never loaded from configuration (SRS-392, SRS-394, SRS-395, SRS-396).
 - @param args Parsed CLI arguments namespace.
@@ -1219,7 +1219,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--prj-base` is missing or the resolved path does not exist.
 - @satisfies SRS-392, SRS-394, SRS-395, SRS-396
 
-### fn `def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]` `priv` (L4546-4576)
+### fn `def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]` `priv` (L4547-4577)
 - @brief Resolve project base and src-dirs for project source commands.
 - @details Loads the `src-dir` list from the user-global configuration file (`~/.config/usereq/config.json`) and resolves it against the mandatory `--prj-base` project base (SRS-392, SRS-396).
 - @param args Input parameter `args`.
@@ -1227,33 +1227,33 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--prj-base` is missing or `src-dir` is invalid.
 - @satisfies SRS-392, SRS-396
 
-### fn `def _is_config_schema_command(args: Namespace) -> bool` `priv` (L4577-4596)
+### fn `def _is_config_schema_command(args: Namespace) -> bool` `priv` (L4578-4597)
 - @brief Detect the canonical configuration CLI command path.
 - @details Configuration schema commands are `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset` (SRS-519, SRS-593); they never trigger provider installation.
 - @param args {Namespace} Parsed CLI namespace.
 - @return {bool} True when any configuration schema command flag is present.
 
-### fn `def run_config_schema_command(args: Namespace) -> int` (L4597-4665)
+### fn `def run_config_schema_command(args: Namespace) -> int` (L4598-4666)
 - @brief Execute one configuration schema command.
 - @details Dispatches `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset` against the user-global configuration file, writes payloads to stdout, and reports every diagnostic on stderr (SRS-519, SRS-532, SRS-597). `--write-config` persists the schema default of every canonical top-level parameter missing from the stored payload without altering stored values (SRS-593, SRS-594) through the validated atomic writer (SRS-595, SRS-596).
 - @param args {Namespace} Parsed CLI namespace carrying the configuration flag values.
 - @return {int} Process exit code: 0 on success, 1 on any configuration failure.
 - @satisfies SRS-519, SRS-527, SRS-528, SRS-529, SRS-530, SRS-531, SRS-532, SRS-593, SRS-594, SRS-595, SRS-596, SRS-597
 
-### fn `def main(argv: Optional[list[str]] = None) -> int` (L4666-4794)
+### fn `def main(argv: Optional[list[str]] = None) -> int` (L4667-4795)
 - @brief CLI entry point for console_scripts and `-m` execution.
 - @details Returns an exit code (0 success, non-zero on error).
 - @param argv Input parameter `argv`.
 - @return {int} Function return value.
 
-- var `FORCE_ONLINE_RELEASE_CHECK = force_online_release_check` (L4680)
+- var `FORCE_ONLINE_RELEASE_CHECK = force_online_release_check` (L4681)
 - @brief CLI entry point for console_scripts and `-m` execution.
 - @details Returns an exit code (0 success, non-zero on error).
 - @param argv Input parameter `argv`.
 - @return {int} Function return value.
-- var `FORCE_ONLINE_RELEASE_CHECK = previous_force_online_release_check` (L4687)
-- var `VERBOSE = getattr(args, "verbose", False)` (L4704)
-- var `DEBUG = getattr(args, "debug", False)` (L4705)
+- var `FORCE_ONLINE_RELEASE_CHECK = previous_force_online_release_check` (L4688)
+- var `VERBOSE = getattr(args, "verbose", False)` (L4705)
+- var `DEBUG = getattr(args, "debug", False)` (L4706)
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
 |---|---|---|---|---|
@@ -1382,54 +1382,54 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 |`run_install`|fn|pub|2975-2990|def run_install(args: Namespace) -> None|
 |`run_uninstall_providers`|fn|pub|2991-3008|def run_uninstall_providers(args: Namespace) -> None|
 |`run_show`|fn|pub|3009-3110|def run_show(args: Namespace) -> None|
-|`run_audit`|fn|pub|3111-3152|def run_audit(args: Namespace) -> None|
-|`_maybe_auto_install_after_upgrade`|fn|priv|3153-3177|def _maybe_auto_install_after_upgrade(argv_list: list[str...|
-|`run_set_directories`|fn|pub|3178-3242|def run_set_directories(args: Namespace) -> None|
-|`_validate_enable_static_check_command_executables`|fn|priv|3243-3246|def _validate_enable_static_check_command_executables(|
-|`run`|fn|pub|3275-3474|def run(args: Namespace) -> None|
-|`VERBOSE`|var|pub|3295||
-|`DEBUG`|var|pub|3296||
-|`_format_install_table`|fn|priv|3414-3415|def _format_install_table(|
-|`_wrap_cell`|fn|priv|3447-3469|def _wrap_cell(value: str, width: int, allow_wrap: bool) ...|
-|`_render_row`|fn|priv|3470-3491|def _render_row(provider: str, skills: str) -> list[str]|
-|`_colorize_table_border`|fn|priv|3508-3520|def _colorize_table_border(line: str) -> str|
-|`SUPPORTED_EXTENSIONS`|var|pub|3533||
-|`_collect_source_files`|fn|priv|3589-3646|def _collect_source_files(src_dirs: list[str], project_ba...|
-|`_build_ascii_tree`|fn|priv|3647-3692|def _build_ascii_tree(paths: list[str]) -> str|
-|`_emit`|fn|priv|3671-3673|def _emit(|
-|`_format_files_structure_markdown`|fn|priv|3693-3707|def _format_files_structure_markdown(files: list[str], pr...|
-|`_is_standalone_command`|fn|priv|3708-3719|def _is_standalone_command(args: Namespace) -> bool|
-|`_is_project_scan_command`|fn|priv|3720-3737|def _is_project_scan_command(args: Namespace) -> bool|
-|`_is_directory_config_command`|fn|priv|3738-3753|def _is_directory_config_command(args: Namespace) -> bool|
-|`_require_prj_base`|fn|priv|3754-3772|def _require_prj_base(args: Namespace) -> Path|
-|`_require_git_base_value`|fn|priv|3773-3792|def _require_git_base_value(args: Namespace) -> Path|
-|`_require_git_base`|fn|priv|3793-3806|def _require_git_base(args: Namespace) -> Path|
-|`run_git_check`|fn|pub|3807-3838|def run_git_check(args: Namespace) -> None|
-|`run_docs_check`|fn|pub|3839-3868|def run_docs_check(args: Namespace) -> None|
-|`run_git_wt_name`|fn|pub|3869-3893|def run_git_wt_name(args: Namespace) -> None|
-|`_worktree_path_exists_exact`|fn|priv|3894-3923|def _worktree_path_exists_exact(git_path: Path, target_pa...|
-|`_rollback_worktree_create`|fn|priv|3924-3960|def _rollback_worktree_create(git_path: Path, wt_path: Pa...|
-|`run_git_wt_create`|fn|pub|3961-4016|def run_git_wt_create(args: Namespace) -> None|
-|`run_git_wt_delete`|fn|pub|4017-4085|def run_git_wt_delete(args: Namespace) -> None|
-|`run_files_tokens`|fn|pub|4086-4109|def run_files_tokens(files: list[str]) -> None|
-|`run_files_references`|fn|pub|4110-4127|def run_files_references(files: list[str]) -> None|
-|`run_files_compress`|fn|pub|4128-4145|def run_files_compress(files: list[str]) -> None|
-|`run_files_find`|fn|pub|4146-4173|def run_files_find(args_list: list[str]) -> None|
-|`run_references`|fn|pub|4174-4199|def run_references(args: Namespace) -> None|
-|`run_compress_cmd`|fn|pub|4200-4221|def run_compress_cmd(args: Namespace) -> None|
-|`run_find`|fn|pub|4222-4251|def run_find(args: Namespace) -> None|
-|`run_tokens`|fn|pub|4252-4281|def run_tokens(args: Namespace) -> None|
-|`run_files_static_check_cmd`|fn|pub|4282-4351|def run_files_static_check_cmd(files: list[str], args: Na...|
-|`run_project_static_check_cmd`|fn|pub|4352-4532|def run_project_static_check_cmd(args: Namespace) -> int|
-|`_resolve_project_base`|fn|priv|4533-4545|def _resolve_project_base(args: Namespace) -> Path|
-|`_resolve_project_src_dirs`|fn|priv|4546-4576|def _resolve_project_src_dirs(args: Namespace) -> tuple[P...|
-|`_is_config_schema_command`|fn|priv|4577-4596|def _is_config_schema_command(args: Namespace) -> bool|
-|`run_config_schema_command`|fn|pub|4597-4665|def run_config_schema_command(args: Namespace) -> int|
-|`main`|fn|pub|4666-4794|def main(argv: Optional[list[str]] = None) -> int|
-|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4680||
-|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4687||
-|`VERBOSE`|var|pub|4704||
-|`DEBUG`|var|pub|4705||
+|`run_audit`|fn|pub|3111-3153|def run_audit(args: Namespace) -> None|
+|`_maybe_auto_install_after_upgrade`|fn|priv|3154-3178|def _maybe_auto_install_after_upgrade(argv_list: list[str...|
+|`run_set_directories`|fn|pub|3179-3243|def run_set_directories(args: Namespace) -> None|
+|`_validate_enable_static_check_command_executables`|fn|priv|3244-3247|def _validate_enable_static_check_command_executables(|
+|`run`|fn|pub|3276-3475|def run(args: Namespace) -> None|
+|`VERBOSE`|var|pub|3296||
+|`DEBUG`|var|pub|3297||
+|`_format_install_table`|fn|priv|3415-3416|def _format_install_table(|
+|`_wrap_cell`|fn|priv|3448-3470|def _wrap_cell(value: str, width: int, allow_wrap: bool) ...|
+|`_render_row`|fn|priv|3471-3492|def _render_row(provider: str, skills: str) -> list[str]|
+|`_colorize_table_border`|fn|priv|3509-3521|def _colorize_table_border(line: str) -> str|
+|`SUPPORTED_EXTENSIONS`|var|pub|3534||
+|`_collect_source_files`|fn|priv|3590-3647|def _collect_source_files(src_dirs: list[str], project_ba...|
+|`_build_ascii_tree`|fn|priv|3648-3693|def _build_ascii_tree(paths: list[str]) -> str|
+|`_emit`|fn|priv|3672-3674|def _emit(|
+|`_format_files_structure_markdown`|fn|priv|3694-3708|def _format_files_structure_markdown(files: list[str], pr...|
+|`_is_standalone_command`|fn|priv|3709-3720|def _is_standalone_command(args: Namespace) -> bool|
+|`_is_project_scan_command`|fn|priv|3721-3738|def _is_project_scan_command(args: Namespace) -> bool|
+|`_is_directory_config_command`|fn|priv|3739-3754|def _is_directory_config_command(args: Namespace) -> bool|
+|`_require_prj_base`|fn|priv|3755-3773|def _require_prj_base(args: Namespace) -> Path|
+|`_require_git_base_value`|fn|priv|3774-3793|def _require_git_base_value(args: Namespace) -> Path|
+|`_require_git_base`|fn|priv|3794-3807|def _require_git_base(args: Namespace) -> Path|
+|`run_git_check`|fn|pub|3808-3839|def run_git_check(args: Namespace) -> None|
+|`run_docs_check`|fn|pub|3840-3869|def run_docs_check(args: Namespace) -> None|
+|`run_git_wt_name`|fn|pub|3870-3894|def run_git_wt_name(args: Namespace) -> None|
+|`_worktree_path_exists_exact`|fn|priv|3895-3924|def _worktree_path_exists_exact(git_path: Path, target_pa...|
+|`_rollback_worktree_create`|fn|priv|3925-3961|def _rollback_worktree_create(git_path: Path, wt_path: Pa...|
+|`run_git_wt_create`|fn|pub|3962-4017|def run_git_wt_create(args: Namespace) -> None|
+|`run_git_wt_delete`|fn|pub|4018-4086|def run_git_wt_delete(args: Namespace) -> None|
+|`run_files_tokens`|fn|pub|4087-4110|def run_files_tokens(files: list[str]) -> None|
+|`run_files_references`|fn|pub|4111-4128|def run_files_references(files: list[str]) -> None|
+|`run_files_compress`|fn|pub|4129-4146|def run_files_compress(files: list[str]) -> None|
+|`run_files_find`|fn|pub|4147-4174|def run_files_find(args_list: list[str]) -> None|
+|`run_references`|fn|pub|4175-4200|def run_references(args: Namespace) -> None|
+|`run_compress_cmd`|fn|pub|4201-4222|def run_compress_cmd(args: Namespace) -> None|
+|`run_find`|fn|pub|4223-4252|def run_find(args: Namespace) -> None|
+|`run_tokens`|fn|pub|4253-4282|def run_tokens(args: Namespace) -> None|
+|`run_files_static_check_cmd`|fn|pub|4283-4352|def run_files_static_check_cmd(files: list[str], args: Na...|
+|`run_project_static_check_cmd`|fn|pub|4353-4533|def run_project_static_check_cmd(args: Namespace) -> int|
+|`_resolve_project_base`|fn|priv|4534-4546|def _resolve_project_base(args: Namespace) -> Path|
+|`_resolve_project_src_dirs`|fn|priv|4547-4577|def _resolve_project_src_dirs(args: Namespace) -> tuple[P...|
+|`_is_config_schema_command`|fn|priv|4578-4597|def _is_config_schema_command(args: Namespace) -> bool|
+|`run_config_schema_command`|fn|pub|4598-4666|def run_config_schema_command(args: Namespace) -> int|
+|`main`|fn|pub|4667-4795|def main(argv: Optional[list[str]] = None) -> int|
+|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4681||
+|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4688||
+|`VERBOSE`|var|pub|4705||
+|`DEBUG`|var|pub|4706||
 
 
 ---
@@ -2734,7 +2734,7 @@ from usereq.doxygen_parser import format_doxygen_fields_as_markdown
 
 ---
 
-# static_check.py | Python | 1198L | 38 symbols | 10 imports | 82 comments
+# static_check.py | Python | 1234L | 39 symbols | 11 imports | 83 comments
 > Path: `src/usereq/static_check.py`
 - @brief Static code analysis dispatch module implementing Dummy/Pylance/Ruff/Command check classes.
 - @details Provides a class hierarchy for running static analysis tools against resolved file lists.
@@ -2743,7 +2743,7 @@ from cli.py. Also exposes `parse_enable_static_check`, `dispatch_static_check_fo
 `dispatch_static_check_for_directory`, `entry_scan_by_dir`, `STATIC_CHECK_LANG_CANONICAL`,
 and `STATIC_CHECK_EXT_TO_LANG` for `--enable-static-check`, `files-static-check`
 and `static-check` subcommand support, and `audit_static_check_installation` for the
-`audit` subcommand installation audit (SRS-621..SRS-628).
+`audit` subcommand installation audit (SRS-621..SRS-628, SRS-643).
 Class hierarchy: StaticCheckBase (Dummy) -> StaticCheckPylance, StaticCheckRuff, StaticCheckCommand.
 File resolution supports: explicit file paths, glob patterns (with full `**` recursive expansion),
 and direct-children-only directory traversal. No custom `--recursive` flag; recursive traversal
@@ -2761,6 +2761,7 @@ or the scan root (scan-by-dir) instead of appending the input path (SRS-632..SRS
 from __future__ import annotations
 import glob
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -2772,7 +2773,7 @@ from .config_schema import static_check_dir_scan_default
 
 ## Definitions
 
-### fn `def entry_scan_by_dir(lang_config: Mapping[str, object]) -> bool` (L143-159)
+### fn `def entry_scan_by_dir(lang_config: Mapping[str, object]) -> bool` (L144-160)
 - @brief Command `cmd` binaries dispatched at crate/workspace level instead of per input path.
 - @brief Resolve the effective directory-scan mode of one static-check entry.
 - @details Members run `<cmd> [params...]` without appending the input file or scan-target
@@ -2786,14 +2787,14 @@ matched on the lowercased `cmd` token.
 - @see SRS-632, SRS-633, SRS-634
 - @satisfies SRS-584, SRS-585
 
-### fn `def _split_csv_like_tokens(spec_rhs: str) -> list[str]` `priv` (L164-198)
+### fn `def _split_csv_like_tokens(spec_rhs: str) -> list[str]` `priv` (L165-199)
 - @brief Split a comma-separated SPEC right-hand side with quote-aware token boundaries.
 - @details - Supported quote delimiters: single quote `'` and double quote `"`. - Commas split tokens only when parser is outside a quoted segment. - Quote delimiters are not included in output tokens. - Leading and trailing whitespace for each token is stripped.
 - @param spec_rhs Text after `LANG=` in `--enable-static-check`.
 - @return Token list where commas inside `'...'` or `"..."` do not split tokens.
 - @see SRS-260, SRS-250
 
-### fn `def parse_enable_static_check(spec: str) -> tuple[str, dict]` (L199-275)
+### fn `def parse_enable_static_check(spec: str) -> tuple[str, dict]` (L200-276)
 - @brief Parse a single `--enable-static-check` SPEC string into a (lang, config_dict) pair.
 - @details Parse steps: 1. Split on the first `=`; left side is LANG token, right side is `MODULE[,...]`. 2. Normalize LANG via `STATIC_CHECK_LANG_CANONICAL` (case-insensitive). 3. Parse right side as comma-separated tokens; first token is MODULE (case-insensitive, validated against `_CANONICAL_MODULES`). 4. For Command: next token is `cmd` (mandatory); all subsequent tokens are `params`. 5. For all other modules: all tokens after MODULE are `params`. 6. `params` key is omitted when the list is empty. 7. `cmd` key is omitted for non-Command modules. 8. Surrounding quote delimiters (`'` or `"`) are stripped from parsed tokens. Note: PARAM values containing `,` must be wrapped with `'` or `"` in SPEC.
 - @param spec Raw SPEC string in the format `LANG=MODULE[,CMD[,PARAM...]]`.
@@ -2801,9 +2802,9 @@ matched on the lowercased `cmd` token.
 - @throws ReqError If `=` separator is absent, language is unknown, or module is unknown.
 - @see SRS-260, SRS-248, SRS-249, SRS-250
 
-### fn `def dispatch_static_check_for_file(` (L280-285)
+### fn `def dispatch_static_check_for_file(` (L281-286)
 
-### fn `def dispatch_static_check_for_directory(` (L340-346)
+### fn `def dispatch_static_check_for_directory(` (L341-347)
 - @brief Dispatch static-check for a single file based on a language config dict.
 - @details Module dispatch table:
 - `"Dummy"` (case-insensitive) -> `StaticCheckBase`
@@ -2822,50 +2823,77 @@ optional `"params"` (list[str]).
 - @throws ReqError If module is unknown, or Command module is missing `"cmd"`.
 - @see SRS-261, SRS-253, SRS-256, SRS-341
 
-### fn `def _audit_command_entry_installation(entry: Mapping[str, object]) -> tuple[bool, str]` `priv` (L405-437)
+### fn `def _resolve_command_installation(` `priv` (L406-407)
+
+### fn `def _audit_command_entry_installation(` `priv` (L434-435)
+- @brief Resolve one external command binary through `PATH` with the project-local fallback.
+- @details `PATH` resolution stays authoritative and matches the SRS-427 pre-flight
+semantics; the SRS-643 fallback runs only when `prj_base` is provided (SRS-622) and
+accepts the candidate only when `os.path.isfile` and `os.access(..., os.X_OK)` hold.
+No subprocess executes. Complexity: O(1). Side effects: none.
+- @param cmd {str} External command name to resolve.
+- @param prj_base {Optional[str]} Optional project-base directory enabling the SRS-643
+`<prj-base>/node_modules/.bin/<cmd>` fallback probe.
+- @return {Optional[str]} Resolved executable path: the `shutil.which(cmd)` match when
+the command resolves on `PATH`, otherwise the project-local bin path when it exists
+as a regular file with execute permission, otherwise `None`.
+- @see _audit_command_entry_installation
+- @satisfies SRS-624, SRS-643
+
+### fn `def audit_static_check_installation(` (L468-470)
 - @brief Resolve the installation state and the complete audit command of one `Command` static-check entry.
-- @details Reuses the `StaticCheckCommand` availability probe so the audit verdict matches the execution pre-flight exactly (SRS-427, SRS-624). A `Command` entry without a non-empty string `cmd` resolves as not installed with an empty label. `params` entries render through their string form in stored order so the label stays deterministic; a non-list `params` contributes no tokens. No checker subprocess executes: only constructor and `is_available()` calls run. Complexity: O(P) over P params. Side effects: none.
+- @details Delegates availability resolution to `_resolve_command_installation` so the
+audit verdict keeps the SRS-427 `PATH` semantics and adds the SRS-643 fallback only
+when `prj_base` is provided. A `Command` entry without a non-empty string `cmd`
+resolves as not installed with an empty label. `params` entries render through their
+string form in stored order so the label stays deterministic; a non-list `params`
+contributes no tokens. No checker subprocess executes.
+Complexity: O(P) over P params. Side effects: none.
 - @param entry {Mapping[str, object]} Raw `Command` entry mapping holding `"cmd"` and the optional `"params"` list.
-- @return {tuple[bool, str]} Tuple `(installed, command_label)` where `installed` resolves through the SRS-427 availability probe (`shutil.which(cmd)` `PATH` lookup) and `command_label` is the complete checker command: the `cmd` token followed by every `params` element in stored order, each separated by one space (SRS-627), or the empty string when `cmd` is absent or not a non-empty string.
-- @see audit_static_check_installation
-- @satisfies SRS-624, SRS-627
+- @param prj_base {Optional[str]} Optional project-base directory enabling the SRS-643
+`<prj-base>/node_modules/.bin/<cmd>` fallback probe.
+- @return {tuple[bool, str]} Tuple `(installed, command_label)` where `installed` resolves
+through `_resolve_command_installation` (`shutil.which(cmd)` `PATH` lookup with the
+SRS-643 project-local fallback) and `command_label` is the complete checker command:
+the `cmd` token followed by every `params` element in stored order, each separated by
+one space (SRS-627), or the empty string when `cmd` is absent or not a non-empty string.
+- @see audit_static_check_installation, _resolve_command_installation
+- @satisfies SRS-624, SRS-627, SRS-643
 
-### fn `def audit_static_check_installation(` (L438-439)
-
-### fn `def _resolve_files(inputs: Sequence[str]) -> List[str]` `priv` (L473-515)
+### fn `def _resolve_files(inputs: Sequence[str]) -> List[str]` `priv` (L509-551)
 - @brief Resolve a mixed list of paths, glob patterns, and directories into regular files.
 - @details Resolution order per element: 1. If the element contains a glob wildcard character (`*`, `?`, `[`) expand via `glob.glob(entry, recursive=True)`, enabling full `**` recursive expansion (e.g., `src/**/*.py` matches all `.py` files under `src/` at any depth). 2. If the element is an existing directory, iterate direct children only (flat traversal). 3. Otherwise treat as a literal file path; include if it is a regular file. Symlinks to regular files are included. Non-existent paths that do not match a glob produce a warning on stderr and are skipped.
 - @param inputs Sequence of raw path strings (file, directory, or glob pattern).
 - @return Sorted deduplicated list of resolved absolute file paths (regular files only).
 
-### class `class StaticCheckBase` (L520-719)
+### class `class StaticCheckBase` (L556-755)
 - @brief Dummy static-check class; base of the static analysis class hierarchy.
 - @details Iterates over resolved input files and emits a per-file header line plus `Result: OK`. Subclasses override `_check_file` to provide tool-specific logic. File resolution is delegated to `_resolve_files`. When `fail_only` is True, passing files produce no output (SRS-241, SRS-253, SRS-256).
-- fn `def __init__(` `priv` (L532-537)
+- fn `def __init__(` `priv` (L568-573)
   - @brief Dummy static-check class; base of the static analysis class hierarchy.
   - @details Iterates over resolved input files and emits a per-file header line plus `Result: OK`.
 Subclasses override `_check_file` to provide tool-specific logic.
 File resolution is delegated to `_resolve_files`.
 When `fail_only` is True, passing files produce no output (SRS-241, SRS-253, SRS-256).
-- fn `def is_available(self) -> tuple[bool, str]` (L557-566)
+- fn `def is_available(self) -> tuple[bool, str]` (L593-602)
   - @brief Probe checker availability before execution.
   - @details Base implementation (Dummy): always available. Subclasses override to verify tool module or binary availability (SRS-427).
   - @return {tuple[bool, str]} Tuple `(available, reason)`; `(True, "")` when available.
   - @satisfies SRS-427
-- fn `def run(self) -> int` (L567-609)
+- fn `def run(self) -> int` (L603-645)
   - @brief Execute the static check for all resolved files.
   - @details If the resolved file list is empty a warning is printed to stderr and 0 is returned. Before any file is checked the SRS-427 pre-flight availability probe runs; when the checker is unavailable every file emits header, `Result: FAIL`, English evidence identifying the missing checker or binary, and one trailing blank line in both `fail_only` modes, the overall exit code is 1, and no exception is raised (SRS-428). For each file `_check_file` is called; the overall return code is the maximum of all per-file return codes (0 = all OK, 1 = at least one FAIL). When `fail_only` is True, trailing blank separator lines are emitted only for failing files.
   - @return Exit code: 0 if all files pass (or file list is empty), 1 if any file fails.
   - @satisfies SRS-427, SRS-428
-- fn `def run_directory(self, target: str, exclude_dirs: Sequence[str] = ()) -> int` (L610-674)
+- fn `def run_directory(self, target: str, exclude_dirs: Sequence[str] = ()) -> int` (L646-710)
   - @brief Execute one recursive directory-scan checker invocation.
   - @details Runs the SRS-427 availability pre-flight; an unavailable checker or an unsupported directory command emits header, `Result: FAIL`, English evidence, and one trailing blank line in both fail_only modes, returns 1, and never raises (SRS-428). Otherwise executes `_directory_command(...)` exactly once with the root directory as target, resolving the subprocess working directory through `_directory_cwd(target)` (SRS-589, SRS-633), aggregates the subprocess exit code, and renders the SRS-241..SRS-244 block shape with the directory path in place of the filename (SRS-592); when `fail_only` is True a passing scan produces no output.
   - @param target {str} Absolute root directory path scanned recursively by the checker.
   - @param exclude_dirs {Sequence[str]} Absolute directory paths excluded through module-native flags (SRS-590).
   - @return {int} Exit code: 0 on pass, 1 on fail.
   - @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592
-- fn `def _directory_command(` `priv` (L675-676)
-- fn `def _directory_cwd(self, target: str) -> Optional[str]` `priv` (L688-701)
+- fn `def _directory_command(` `priv` (L711-712)
+- fn `def _directory_cwd(self, target: str) -> Optional[str]` `priv` (L724-737)
   - @brief Build the checker command for one recursive directory-scan invocation.
   - @brief Resolve the subprocess working directory for one directory-scan invocation.
   - @details Base implementation (Dummy): directory scanning is unsupported (SRS-584).
@@ -2878,36 +2906,36 @@ does not support directory scanning.
   - @return {Optional[str]} Working directory passed to `subprocess.run`; None inherits the process working directory.
   - @see run_directory, _directory_command
   - @satisfies SRS-589, SRS-633
-- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]` `priv` (L702-710)
+- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]` `priv` (L738-746)
   - @brief Build the module-native exclusion tokens for one excluded directory.
   - @details Built-in module checkers exclude through `--exclude` (SRS-590).
   - @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
   - @return {List[str]} Exclusion flag and path tokens appended before the target.
 
-### fn `def _header_line(self, filepath: str) -> str` `priv` (L715-725)
+### fn `def _header_line(self, filepath: str) -> str` `priv` (L751-761)
 - @brief Build the per-file header line for output.
 - @details Format: `# Static-Check(<LABEL>): <filepath> [<extra_args>]`. When `extra_args` is empty the bracket section is omitted.
 - @param filepath Absolute path of the file being checked.
 - @return Formatted header string including label, filename, and extra args.
 
-### fn `def _check_file(self, filepath: str) -> int` `priv` (L726-740)
+### fn `def _check_file(self, filepath: str) -> int` `priv` (L762-776)
 - @brief Perform the static analysis for a single file.
 - @details Base implementation (Dummy): always passes. When `fail_only` is False, prints the header and `Result: OK`. When `fail_only` is True, produces no output (SRS-241). Subclasses override this method to invoke external tools.
 - @param filepath Absolute path of the file to check.
 - @return 0 on pass, non-zero on failure.
 
-### fn `def _emit_line(self, line: str) -> None` `priv` (L741-750)
+### fn `def _emit_line(self, line: str) -> None` `priv` (L777-786)
 - @brief Emit one markdown output line.
 - @details Emits `line` followed by a newline.
 - @param line Line content to emit on stdout.
 - @return {None} Function return value.
 
-### class `class StaticCheckPylance(StaticCheckBase)` : StaticCheckBase (L755-882)
+### class `class StaticCheckPylance(StaticCheckBase)` : StaticCheckBase (L791-918)
 - @brief Pylance static-check class; runs pyright on each resolved file via `sys.executable -m pyright`.
 - @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke `pyright` via `[sys.executable, '-m', 'pyright']` subprocess using the active runtime interpreter, without requiring external PATH availability, and parse its exit code. Header label: `Pylance`. Evidence block is emitted on failure by concatenating stdout and stderr from pyright.
 - @see StaticCheckBase
 - @satisfies SRS-242, SRS-339, SRS-341
-- var `LABEL = "Pylance"` (L767)
+- var `LABEL = "Pylance"` (L803)
   - @brief Pylance static-check class; runs pyright on each resolved file via `sys.executable -m pyright`.
   - @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke `pyright`
 via `[sys.executable, '-m', 'pyright']` subprocess using the active runtime interpreter,
@@ -2916,13 +2944,13 @@ Header label: `Pylance`.
 Evidence block is emitted on failure by concatenating stdout and stderr from pyright.
   - @see StaticCheckBase
   - @satisfies SRS-242, SRS-339, SRS-341
-- fn `def is_available(self) -> tuple[bool, str]` (L769-784)
+- fn `def is_available(self) -> tuple[bool, str]` (L805-820)
   - @brief Probe pyright module availability in the active interpreter.
   - @details Availability matches the `[sys.executable, '-m', 'pyright']` dispatch exactly: the module must be importable by the running interpreter (SRS-427).
   - @return {tuple[bool, str]} `(False, reason)` when `importlib.util.find_spec('pyright')` is `None`; `(True, "")` otherwise.
   - @satisfies SRS-427
-- fn `def __init__(` `priv` (L785-791)
-- fn `def _check_file(self, filepath: str) -> int` `priv` (L806-856)
+- fn `def __init__(` `priv` (L821-827)
+- fn `def _check_file(self, filepath: str) -> int` `priv` (L842-892)
   - @brief Initialize Pylance checker with runtime context.
   - @brief Run pyright on `filepath` via `sys.executable -m pyright` and emit OK or FAIL with evidence.
   - @details Stores runtime context for uv-first pyright invocation. No `.venv` probing is used.
@@ -2937,14 +2965,14 @@ Evidence block is emitted on failure by concatenating stdout and stderr from pyr
   - @exception ReqError Not raised; subprocess errors are surfaced as FAIL evidence.
   - @satisfies SRS-242, SRS-339, SRS-341
   - @satisfies SRS-242, SRS-339, SRS-341
-- fn `def _directory_command(` `priv` (L857-858)
+- fn `def _directory_command(` `priv` (L893-894)
 
-### class `class StaticCheckRuff(StaticCheckBase)` : StaticCheckBase (L887-982)
+### class `class StaticCheckRuff(StaticCheckBase)` : StaticCheckBase (L923-1018)
 - @brief Ruff static-check class; runs `ruff check` on each resolved file via `sys.executable -m ruff`.
 - @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke `ruff check` via `[sys.executable, '-m', 'ruff', 'check']` subprocess using the package-installed ruff module, without requiring external PATH availability, and parse its exit code. Header label: `Ruff`. Evidence block is emitted on failure by concatenating stdout and stderr from ruff.
 - @see StaticCheckBase
 - @satisfies SRS-243, SRS-339
-- var `LABEL = "Ruff"` (L899)
+- var `LABEL = "Ruff"` (L935)
   - @brief Ruff static-check class; runs `ruff check` on each resolved file via `sys.executable -m ruff`.
   - @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke `ruff check`
 via `[sys.executable, '-m', 'ruff', 'check']` subprocess using the package-installed ruff module,
@@ -2953,26 +2981,26 @@ Header label: `Ruff`.
 Evidence block is emitted on failure by concatenating stdout and stderr from ruff.
   - @see StaticCheckBase
   - @satisfies SRS-243, SRS-339
-- fn `def is_available(self) -> tuple[bool, str]` (L901-916)
+- fn `def is_available(self) -> tuple[bool, str]` (L937-952)
   - @brief Probe ruff module availability in the active interpreter.
   - @details Availability matches the `[sys.executable, '-m', 'ruff']` dispatch exactly: the module must be importable by the running interpreter (SRS-427).
   - @return {tuple[bool, str]} `(False, reason)` when `importlib.util.find_spec('ruff')` is `None`; `(True, "")` otherwise.
   - @satisfies SRS-427
-- fn `def _check_file(self, filepath: str) -> int` `priv` (L917-957)
+- fn `def _check_file(self, filepath: str) -> int` `priv` (L953-993)
   - @brief Run `ruff check` on `filepath` via `sys.executable -m ruff` and emit OK or FAIL with evidence.
   - @details Invokes `[sys.executable, '-m', 'ruff', 'check', <filepath>, <extra_args>...]` to use the package-installed ruff module without requiring external PATH availability. Captures combined stdout+stderr. When `fail_only` is False: prints header, then `Result: OK` or `Result: FAIL` with evidence. When `fail_only` is True: on pass produces no output; on fail emits header, FAIL, evidence (SRS-243).
   - @param filepath Absolute path of the file to analyse with ruff.
   - @return 0 when ruff exits 0, 1 otherwise.
   - @exception ReqError Not raised; subprocess errors are surfaced as FAIL evidence.
   - @satisfies SRS-243, SRS-339
-- fn `def _directory_command(` `priv` (L958-959)
+- fn `def _directory_command(` `priv` (L994-995)
 
-### class `class StaticCheckCommand(StaticCheckBase)` : StaticCheckBase (L987-1129)
+### class `class StaticCheckCommand(StaticCheckBase)` : StaticCheckBase (L1023-1165)
 - @brief Command static-check class; runs an arbitrary external command on each resolved file.
 - @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke the user-supplied `cmd` as a subprocess. Header label: `Command[<cmd>]`. `cmd` availability is resolved at execution time by the SRS-427 pre-flight via `shutil.which`; an unavailable `cmd` yields a per-file `Result: FAIL` outcome with English evidence and execution continues (SRS-428); the constructor does not raise.
 - @see StaticCheckBase
 - @satisfies SRS-427, SRS-428
-- fn `def __init__(` `priv` (L1000-1006)
+- fn `def __init__(` `priv` (L1036-1042)
   - @brief Command static-check class; runs an arbitrary external command on each resolved file.
   - @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke the user-supplied
 `cmd` as a subprocess.
@@ -2982,7 +3010,7 @@ Header label: `Command[<cmd>]`.
 English evidence and execution continues (SRS-428); the constructor does not raise.
   - @see StaticCheckBase
   - @satisfies SRS-427, SRS-428
-- fn `def is_available(self) -> tuple[bool, str]` (L1021-1033)
+- fn `def is_available(self) -> tuple[bool, str]` (L1057-1069)
   - @brief Initialize the command checker.
   - @brief Probe the external command binary on PATH.
   - @details Stores `cmd` and sets `LABEL` dynamically to `Command[<cmd>]`.
@@ -2994,19 +3022,19 @@ English evidence and execution continues (SRS-428); the constructor does not rai
   - @return {None} Function return value.
   - @return {tuple[bool, str]} `(False, reason)` when `shutil.which(self._cmd)` is `None`; `(True, "")` otherwise.
   - @satisfies SRS-427, SRS-428
-- fn `def _check_file(self, filepath: str) -> int` `priv` (L1034-1081)
+- fn `def _check_file(self, filepath: str) -> int` `priv` (L1070-1117)
   - @brief Run the external command on `filepath` and emit OK or FAIL with evidence.
   - @details Classic commands invoke `<cmd> [extra_args...] <filepath>`. Crate-level commands (SRS-632, `_CRATE_LEVEL_COMMANDS`) invoke `<cmd> [extra_args...]` without the filepath, executing with the subprocess working directory set to the input file's parent directory. Captures combined stdout+stderr. When `fail_only` is False: prints header, then `Result: OK` or `Result: FAIL` with evidence. When `fail_only` is True: on pass produces no output; on fail emits header, FAIL, evidence (SRS-244).
   - @param filepath Absolute path of the file to analyse.
   - @return 0 when the command exits 0, 1 otherwise.
   - @satisfies SRS-244, SRS-253, SRS-256, SRS-632
-- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]` `priv` (L1082-1092)
+- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]` `priv` (L1118-1128)
   - @brief Build the cmd-native exclusion tokens for one excluded directory.
   - @details Flags: `cppcheck` -> `-i`, `eslint` -> `--ignore-pattern`, `ruff`/`pyright` -> `--exclude` (SRS-590).
   - @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
   - @return {List[str]} Exclusion flag and path tokens; empty for unknown `cmd` binaries.
-- fn `def _directory_command(` `priv` (L1093-1094)
-- fn `def _directory_cwd(self, target: str) -> Optional[str]` `priv` (L1112-1129)
+- fn `def _directory_command(` `priv` (L1129-1130)
+- fn `def _directory_cwd(self, target: str) -> Optional[str]` `priv` (L1148-1165)
   - @brief Build the external command for one recursive directory-scan invocation.
   - @brief Resolve the subprocess working directory for one Command directory-scan invocation.
   - @details Execution order keeps the per-file form `<cmd> [params...] <target>` with the
@@ -3024,7 +3052,7 @@ subprocess working directory resolved by `_directory_cwd` (SRS-633).
   - @satisfies SRS-588, SRS-633, SRS-634
   - @satisfies SRS-632, SRS-633
 
-### fn `def run_static_check(argv: Sequence[str]) -> int` (L1134-1199)
+### fn `def run_static_check(argv: Sequence[str]) -> int` (L1170-1235)
 - @brief Parse `--test-static-check` sub-argv and dispatch to the appropriate checker class.
 - @details Expected argument format: - `dummy [FILES...]` - `pylance [FILES...]` - `ruff [FILES...]` - `command <cmd> [FILES...]` No custom `--recursive` flag is parsed; recursive traversal is expressed via `**` glob patterns in `[FILES]` (e.g., `src/**/*.py`). For `command`, the first token after `command` is treated as `<cmd>`. All remaining tokens (after subcommand and optional cmd) are treated as FILES. Dispatches to: - `dummy` -> `StaticCheckBase` - `pylance` -> `StaticCheckPylance` - `ruff` -> `StaticCheckRuff` - `command` -> `StaticCheckCommand`
 - @param argv Remaining argument tokens after `--test-static-check` (i.e. [subcommand, ...]).
@@ -3034,44 +3062,45 @@ subprocess working directory resolved by `_directory_cwd` (SRS-633).
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
 |---|---|---|---|---|
-|`entry_scan_by_dir`|fn|pub|143-159|def entry_scan_by_dir(lang_config: Mapping[str, object]) ...|
-|`_split_csv_like_tokens`|fn|priv|164-198|def _split_csv_like_tokens(spec_rhs: str) -> list[str]|
-|`parse_enable_static_check`|fn|pub|199-275|def parse_enable_static_check(spec: str) -> tuple[str, dict]|
-|`dispatch_static_check_for_file`|fn|pub|280-285|def dispatch_static_check_for_file(|
-|`dispatch_static_check_for_directory`|fn|pub|340-346|def dispatch_static_check_for_directory(|
-|`_audit_command_entry_installation`|fn|priv|405-437|def _audit_command_entry_installation(entry: Mapping[str,...|
-|`audit_static_check_installation`|fn|pub|438-439|def audit_static_check_installation(|
-|`_resolve_files`|fn|priv|473-515|def _resolve_files(inputs: Sequence[str]) -> List[str]|
-|`StaticCheckBase`|class|pub|520-719|class StaticCheckBase|
-|`StaticCheckBase.__init__`|fn|priv|532-537|def __init__(|
-|`StaticCheckBase.is_available`|fn|pub|557-566|def is_available(self) -> tuple[bool, str]|
-|`StaticCheckBase.run`|fn|pub|567-609|def run(self) -> int|
-|`StaticCheckBase.run_directory`|fn|pub|610-674|def run_directory(self, target: str, exclude_dirs: Sequen...|
-|`StaticCheckBase._directory_command`|fn|priv|675-676|def _directory_command(|
-|`StaticCheckBase._directory_cwd`|fn|priv|688-701|def _directory_cwd(self, target: str) -> Optional[str]|
-|`StaticCheckBase._dir_exclude_tokens`|fn|priv|702-710|def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]|
-|`_header_line`|fn|priv|715-725|def _header_line(self, filepath: str) -> str|
-|`_check_file`|fn|priv|726-740|def _check_file(self, filepath: str) -> int|
-|`_emit_line`|fn|priv|741-750|def _emit_line(self, line: str) -> None|
-|`StaticCheckPylance`|class|pub|755-882|class StaticCheckPylance(StaticCheckBase)|
-|`StaticCheckPylance.LABEL`|var|pub|767||
-|`StaticCheckPylance.is_available`|fn|pub|769-784|def is_available(self) -> tuple[bool, str]|
-|`StaticCheckPylance.__init__`|fn|priv|785-791|def __init__(|
-|`StaticCheckPylance._check_file`|fn|priv|806-856|def _check_file(self, filepath: str) -> int|
-|`StaticCheckPylance._directory_command`|fn|priv|857-858|def _directory_command(|
-|`StaticCheckRuff`|class|pub|887-982|class StaticCheckRuff(StaticCheckBase)|
-|`StaticCheckRuff.LABEL`|var|pub|899||
-|`StaticCheckRuff.is_available`|fn|pub|901-916|def is_available(self) -> tuple[bool, str]|
-|`StaticCheckRuff._check_file`|fn|priv|917-957|def _check_file(self, filepath: str) -> int|
-|`StaticCheckRuff._directory_command`|fn|priv|958-959|def _directory_command(|
-|`StaticCheckCommand`|class|pub|987-1129|class StaticCheckCommand(StaticCheckBase)|
-|`StaticCheckCommand.__init__`|fn|priv|1000-1006|def __init__(|
-|`StaticCheckCommand.is_available`|fn|pub|1021-1033|def is_available(self) -> tuple[bool, str]|
-|`StaticCheckCommand._check_file`|fn|priv|1034-1081|def _check_file(self, filepath: str) -> int|
-|`StaticCheckCommand._dir_exclude_tokens`|fn|priv|1082-1092|def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]|
-|`StaticCheckCommand._directory_command`|fn|priv|1093-1094|def _directory_command(|
-|`StaticCheckCommand._directory_cwd`|fn|priv|1112-1129|def _directory_cwd(self, target: str) -> Optional[str]|
-|`run_static_check`|fn|pub|1134-1199|def run_static_check(argv: Sequence[str]) -> int|
+|`entry_scan_by_dir`|fn|pub|144-160|def entry_scan_by_dir(lang_config: Mapping[str, object]) ...|
+|`_split_csv_like_tokens`|fn|priv|165-199|def _split_csv_like_tokens(spec_rhs: str) -> list[str]|
+|`parse_enable_static_check`|fn|pub|200-276|def parse_enable_static_check(spec: str) -> tuple[str, dict]|
+|`dispatch_static_check_for_file`|fn|pub|281-286|def dispatch_static_check_for_file(|
+|`dispatch_static_check_for_directory`|fn|pub|341-347|def dispatch_static_check_for_directory(|
+|`_resolve_command_installation`|fn|priv|406-407|def _resolve_command_installation(|
+|`_audit_command_entry_installation`|fn|priv|434-435|def _audit_command_entry_installation(|
+|`audit_static_check_installation`|fn|pub|468-470|def audit_static_check_installation(|
+|`_resolve_files`|fn|priv|509-551|def _resolve_files(inputs: Sequence[str]) -> List[str]|
+|`StaticCheckBase`|class|pub|556-755|class StaticCheckBase|
+|`StaticCheckBase.__init__`|fn|priv|568-573|def __init__(|
+|`StaticCheckBase.is_available`|fn|pub|593-602|def is_available(self) -> tuple[bool, str]|
+|`StaticCheckBase.run`|fn|pub|603-645|def run(self) -> int|
+|`StaticCheckBase.run_directory`|fn|pub|646-710|def run_directory(self, target: str, exclude_dirs: Sequen...|
+|`StaticCheckBase._directory_command`|fn|priv|711-712|def _directory_command(|
+|`StaticCheckBase._directory_cwd`|fn|priv|724-737|def _directory_cwd(self, target: str) -> Optional[str]|
+|`StaticCheckBase._dir_exclude_tokens`|fn|priv|738-746|def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]|
+|`_header_line`|fn|priv|751-761|def _header_line(self, filepath: str) -> str|
+|`_check_file`|fn|priv|762-776|def _check_file(self, filepath: str) -> int|
+|`_emit_line`|fn|priv|777-786|def _emit_line(self, line: str) -> None|
+|`StaticCheckPylance`|class|pub|791-918|class StaticCheckPylance(StaticCheckBase)|
+|`StaticCheckPylance.LABEL`|var|pub|803||
+|`StaticCheckPylance.is_available`|fn|pub|805-820|def is_available(self) -> tuple[bool, str]|
+|`StaticCheckPylance.__init__`|fn|priv|821-827|def __init__(|
+|`StaticCheckPylance._check_file`|fn|priv|842-892|def _check_file(self, filepath: str) -> int|
+|`StaticCheckPylance._directory_command`|fn|priv|893-894|def _directory_command(|
+|`StaticCheckRuff`|class|pub|923-1018|class StaticCheckRuff(StaticCheckBase)|
+|`StaticCheckRuff.LABEL`|var|pub|935||
+|`StaticCheckRuff.is_available`|fn|pub|937-952|def is_available(self) -> tuple[bool, str]|
+|`StaticCheckRuff._check_file`|fn|priv|953-993|def _check_file(self, filepath: str) -> int|
+|`StaticCheckRuff._directory_command`|fn|priv|994-995|def _directory_command(|
+|`StaticCheckCommand`|class|pub|1023-1165|class StaticCheckCommand(StaticCheckBase)|
+|`StaticCheckCommand.__init__`|fn|priv|1036-1042|def __init__(|
+|`StaticCheckCommand.is_available`|fn|pub|1057-1069|def is_available(self) -> tuple[bool, str]|
+|`StaticCheckCommand._check_file`|fn|priv|1070-1117|def _check_file(self, filepath: str) -> int|
+|`StaticCheckCommand._dir_exclude_tokens`|fn|priv|1118-1128|def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]|
+|`StaticCheckCommand._directory_command`|fn|priv|1129-1130|def _directory_command(|
+|`StaticCheckCommand._directory_cwd`|fn|priv|1148-1165|def _directory_cwd(self, target: str) -> Optional[str]|
+|`run_static_check`|fn|pub|1170-1235|def run_static_check(argv: Sequence[str]) -> int|
 
 
 ---

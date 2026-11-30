@@ -7,7 +7,7 @@
   `dispatch_static_check_for_directory`, `entry_scan_by_dir`, `STATIC_CHECK_LANG_CANONICAL`,
   and `STATIC_CHECK_EXT_TO_LANG` for `--enable-static-check`, `files-static-check`
   and `static-check` subcommand support, and `audit_static_check_installation` for the
-  `audit` subcommand installation audit (SRS-621..SRS-628).
+  `audit` subcommand installation audit (SRS-621..SRS-628, SRS-643).
   Class hierarchy: StaticCheckBase (Dummy) -> StaticCheckPylance, StaticCheckRuff, StaticCheckCommand.
   File resolution supports: explicit file paths, glob patterns (with full `**` recursive expansion),
   and direct-children-only directory traversal. No custom `--recursive` flag; recursive traversal
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import glob
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -399,27 +400,59 @@ def dispatch_static_check_for_directory(
 
 
 # ---------------------------------------------------------------------------
-# Installation audit helpers (SRS-621..SRS-628)
+# Installation audit helpers (SRS-621..SRS-628, SRS-643)
 # ---------------------------------------------------------------------------
 
-def _audit_command_entry_installation(entry: Mapping[str, object]) -> tuple[bool, str]:
+def _resolve_command_installation(
+    cmd: str, prj_base: Optional[str] = None
+) -> Optional[str]:
+    """!
+    @brief Resolve one external command binary through `PATH` with the project-local fallback.
+    @param cmd {str} External command name to resolve.
+    @param prj_base {Optional[str]} Optional project-base directory enabling the SRS-643
+      `<prj-base>/node_modules/.bin/<cmd>` fallback probe.
+    @return {Optional[str]} Resolved executable path: the `shutil.which(cmd)` match when
+      the command resolves on `PATH`, otherwise the project-local bin path when it exists
+      as a regular file with execute permission, otherwise `None`.
+    @details `PATH` resolution stays authoritative and matches the SRS-427 pre-flight
+      semantics; the SRS-643 fallback runs only when `prj_base` is provided (SRS-622) and
+      accepts the candidate only when `os.path.isfile` and `os.access(..., os.X_OK)` hold.
+      No subprocess executes. Complexity: O(1). Side effects: none.
+    @see _audit_command_entry_installation
+    @satisfies SRS-624, SRS-643
+    """
+    resolved = shutil.which(cmd)
+    if resolved is not None:
+        return resolved
+    if prj_base:
+        candidate = os.path.join(prj_base, "node_modules", ".bin", cmd)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def _audit_command_entry_installation(
+    entry: Mapping[str, object], prj_base: Optional[str] = None
+) -> tuple[bool, str]:
     """!
     @brief Resolve the installation state and the complete audit command of one `Command` static-check entry.
     @param entry {Mapping[str, object]} Raw `Command` entry mapping holding `"cmd"` and the optional `"params"` list.
+    @param prj_base {Optional[str]} Optional project-base directory enabling the SRS-643
+      `<prj-base>/node_modules/.bin/<cmd>` fallback probe.
     @return {tuple[bool, str]} Tuple `(installed, command_label)` where `installed` resolves
-      through the SRS-427 availability probe (`shutil.which(cmd)` `PATH` lookup) and
-      `command_label` is the complete checker command: the `cmd` token followed by every
-      `params` element in stored order, each separated by one space (SRS-627), or the
-      empty string when `cmd` is absent or not a non-empty string.
-    @details Reuses the `StaticCheckCommand` availability probe so the audit verdict
-      matches the execution pre-flight exactly (SRS-427, SRS-624). A `Command` entry
-      without a non-empty string `cmd` resolves as not installed with an empty label.
-      `params` entries render through their string form in stored order so the label
-      stays deterministic; a non-list `params` contributes no tokens. No checker
-      subprocess executes: only constructor and `is_available()` calls run.
+      through `_resolve_command_installation` (`shutil.which(cmd)` `PATH` lookup with the
+      SRS-643 project-local fallback) and `command_label` is the complete checker command:
+      the `cmd` token followed by every `params` element in stored order, each separated by
+      one space (SRS-627), or the empty string when `cmd` is absent or not a non-empty string.
+    @details Delegates availability resolution to `_resolve_command_installation` so the
+      audit verdict keeps the SRS-427 `PATH` semantics and adds the SRS-643 fallback only
+      when `prj_base` is provided. A `Command` entry without a non-empty string `cmd`
+      resolves as not installed with an empty label. `params` entries render through their
+      string form in stored order so the label stays deterministic; a non-list `params`
+      contributes no tokens. No checker subprocess executes.
       Complexity: O(P) over P params. Side effects: none.
-    @see audit_static_check_installation
-    @satisfies SRS-624, SRS-627
+    @see audit_static_check_installation, _resolve_command_installation
+    @satisfies SRS-624, SRS-627, SRS-643
     """
     cmd_value = entry.get("cmd") if isinstance(entry, Mapping) else None
     if not isinstance(cmd_value, str) or not cmd_value:
@@ -428,20 +461,20 @@ def _audit_command_entry_installation(entry: Mapping[str, object]) -> tuple[bool
     params = entry.get("params")
     if isinstance(params, (list, tuple)):
         parts.extend(str(param) for param in params)
-    checker = StaticCheckCommand(
-        cmd=cmd_value, inputs=[], extra_args=None, fail_only=True
-    )
-    available, _reason = checker.is_available()
-    return available, " ".join(parts)
+    installed = _resolve_command_installation(cmd_value, prj_base) is not None
+    return installed, " ".join(parts)
 
 
 def audit_static_check_installation(
     static_check_config: Mapping[str, Sequence[Mapping[str, object]]],
+    prj_base: Optional[str] = None,
 ) -> list[tuple[str, str, bool]]:
     """!
     @brief Resolve the installation audit rows of the configured `Command` static-check entries.
     @param static_check_config {Mapping[str, Sequence[Mapping[str, object]]]} Static-check
       configuration keyed by canonical language name with per-language entry lists.
+    @param prj_base {Optional[str]} Optional project-base directory enabling the SRS-643
+      `<prj-base>/node_modules/.bin/<cmd>` fallback probe.
     @return {list[tuple[str, str, bool]]} One `(canonical_language, complete_command, installed)` tuple per
       configured `Command` entry, where `complete_command` renders the entry `cmd` token
       followed by every `params` element in stored order separated by one space (SRS-627);
@@ -449,10 +482,11 @@ def audit_static_check_installation(
       persisted entry insertion order within each language (SRS-626).
     @details Non-mapping entries and every internally implemented module (`Dummy`,
       `Pylance`, `Ruff`, and unknown tokens) are skipped: only `Command` entries are
-      audited through `shutil.which(cmd)` (SRS-624). No checker subprocess executes.
-      Complexity: O(L log L + E) over L languages and E entries. Side effects: none.
+      audited through `_resolve_command_installation` (SRS-624, SRS-643). No checker
+      subprocess executes. Complexity: O(L log L + E) over L languages and E entries.
+      Side effects: none.
     @see _audit_command_entry_installation
-    @satisfies SRS-623, SRS-624, SRS-626, SRS-627
+    @satisfies SRS-623, SRS-624, SRS-626, SRS-627, SRS-643
     """
     rows: list[tuple[str, str, bool]] = []
     for canonical_lang in sorted(static_check_config):
@@ -461,7 +495,9 @@ def audit_static_check_installation(
                 continue
             if str(entry.get("module", "")).lower() != "command":
                 continue
-            installed, command_label = _audit_command_entry_installation(entry)
+            installed, command_label = _audit_command_entry_installation(
+                entry, prj_base
+            )
             rows.append((canonical_lang, command_label, installed))
     return rows
 

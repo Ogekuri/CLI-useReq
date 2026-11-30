@@ -18,7 +18,7 @@ SRS-371/374 (flowchart artifacts), SRS-381..390 (user-level install,
 global config, model removal), SRS-391 (runtime git resolution),
 SRS-462..SRS-494 (show providers table, installation status, alphabetical
 order, skills path), SRS-495 (packaged templates directory), SRS-513..SRS-517
-(compact post-installation resource report), SRS-621..SRS-630 (audit
+(compact post-installation resource report), SRS-621..SRS-630, SRS-643/SRS-644 (audit
 static-check installation audit).
 """
 
@@ -2372,6 +2372,77 @@ class TestAuditCommand(HomeIsolatedTestCase):
         rows = self.audit_table_rows(mock_stdout.getvalue())
         self.assertIn(["Python", "usereq-audit-present-cmd", "yes"], rows)
         self.assertIn(["Shell", "usereq-audit-missing-cmd", "no"], rows)
+
+    def test_audit_resolves_prj_base_local_bin(self) -> None:
+        """SRS-643/SRS-644: --prj-base local node_modules/.bin fallback reports yes.
+
+        expected_output: a Command binary absent from PATH but present as an executable
+        <prj-base>/node_modules/.bin/<cmd> regular file reports yes through both the
+        resolver API and the CLI table when --prj-base is provided, and stays no
+        without --prj-base; the exit code remains 0 in every case.
+        """
+        # Arrange: local executable under <prj-base>/node_modules/.bin, PATH untouched.
+        local_bin = self.TEST_DIR / "node_modules" / ".bin"
+        local_bin.mkdir(parents=True)
+        executable = local_bin / "usereq-audit-local-cmd"
+        executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        executable.chmod(0o755)
+        entry = {"Python": [{"module": "Command", "cmd": "usereq-audit-local-cmd"}]}
+        # Level 0: the resolver reports the local bin through prj_base only.
+        self.assertEqual(
+            audit_static_check_installation(entry, prj_base=str(self.TEST_DIR)),
+            [("Python", "usereq-audit-local-cmd", True)],
+        )
+        self.assertEqual(
+            audit_static_check_installation(entry),
+            [("Python", "usereq-audit-local-cmd", False)],
+        )
+        # Level 1: without --prj-base the CLI table reports no.
+        self.seed_static_check_config(entry)
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["audit"])
+        self.assertEqual(rc, 0)
+        self.assertIn(
+            ["Python", "usereq-audit-local-cmd", "no"],
+            self.audit_table_rows(mock_stdout.getvalue()),
+        )
+        # Level 1: with --prj-base the SRS-643 fallback reports yes.
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
+        self.assertEqual(rc, 0)
+        self.assertIn(
+            ["Python", "usereq-audit-local-cmd", "yes"],
+            self.audit_table_rows(mock_stdout.getvalue()),
+        )
+
+    def test_audit_local_bin_requires_executable_file(self) -> None:
+        """SRS-643/SRS-644: non-executable and non-file local candidates stay no.
+
+        expected_output: a non-executable local regular file and a directory named
+        like the command both report no when --prj-base points at their parent
+        project; the exit code remains 0.
+        """
+        # Arrange: one 0o644 local file and one directory sharing command names.
+        local_bin = self.TEST_DIR / "node_modules" / ".bin"
+        local_bin.mkdir(parents=True)
+        non_executable = local_bin / "usereq-audit-noexec-cmd"
+        non_executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        non_executable.chmod(0o644)
+        (local_bin / "usereq-audit-dircmd").mkdir()
+        self.seed_static_check_config(
+            {
+                "Python": [{"module": "Command", "cmd": "usereq-audit-noexec-cmd"}],
+                "Shell": [{"module": "Command", "cmd": "usereq-audit-dircmd"}],
+            }
+        )
+        # Act: run the audit with --prj-base at the project root.
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
+        # Assert: both entries stay no and the exit code stays 0.
+        self.assertEqual(rc, 0)
+        rows = self.audit_table_rows(mock_stdout.getvalue())
+        self.assertIn(["Python", "usereq-audit-noexec-cmd", "no"], rows)
+        self.assertIn(["Shell", "usereq-audit-dircmd", "no"], rows)
 
     def test_audit_groups_rows_by_language(self) -> None:
         """SRS-626: rows group by canonical language alphabetically; insertion kept.
