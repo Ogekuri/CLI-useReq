@@ -447,8 +447,8 @@ No explicit performance optimizations identified.
 - **SRS-424**: MUST apply the SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, and SRS-631 default static-check configuration when the configuration stores no `"static-check"` entry; a present entry, including an empty object, MUST suppress the defaults.
 - **SRS-425**: MUST default language `C` to Command `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11`, Command `clang-format --dry-run --Werror`, Command `flawfinder --minlevel=3 --error-level=3`, and Command `clang-tidy -checks=-*,clang-analyzer-*,cert-*`.
 - **SRS-426**: MUST default language `JavaScript` to Command `node --check` plus Command `eslint`.
-- **SRS-427**: MUST pre-flight every static checker before execution: `Dummy` is always available, `Pylance` and `Ruff` require their module in the active interpreter, and `Command` requires `shutil.which(cmd)` resolution.
-- **SRS-428**: MUST report an unavailable checker as `Result: FAIL` with English evidence identifying the missing checker or binary, MUST NOT abort, and MUST continue executing the remaining checks.
+- **SRS-427**: MUST pre-flight every static checker before execution: `Dummy` is always available, `Pylance` and `Ruff` require their module in the active interpreter, and `Command` resolves `cmd` per the SRS-643 resolution using the dispatch project-base context.
+- **SRS-428**: MUST skip a configured static-check entry whose pre-flight checker probe fails, emitting no output and no failure contribution, and MUST continue with the next configured entry in every static-check dispatch.
 - **SRS-587**: MUST dispatch every `"scan-by-dir"`-false `static-check` entry per selected file under the SRS-256 selection semantics.
 - **SRS-588**: MUST dispatch every `"scan-by-dir"`-true `static-check` entry as one recursive checker invocation per configured root (`src-dir` entries plus `tests-dir`) containing selected files of the entry's language.
 - **SRS-589**: MUST pass the root directory as the checker target for directory invocations (command argument, or subprocess working directory for Command `cargo` per SRS-633) and MUST aggregate them under the SRS-257 exit-code semantics.
@@ -479,8 +479,9 @@ No explicit performance optimizations identified.
 - **SRS-339**: MUST implement the following behavior: `StaticCheckPylance` and `StaticCheckRuff` MUST invoke their respective tools via `[sys.executable, '-m', '<tool_module>', ...]` subprocess commands using the current process interpreter (uv tool/uvx runtime when executed via uv), MUST NOT require external PATH resolution, and MUST NOT require project `.venv` discovery.
 - **SRS-341**: MUST implement the following behavior: `StaticCheckPylance` MUST NOT pass any `--extra-path` argument to pyright and MUST invoke pyright using only the fixed interpreter/module command form and target filepath.
 - **SRS-340**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_dependency_manifests.py` verifying that `ruff` and `pyright` are declared in `pyproject.toml` `[project].dependencies`.
-- **SRS-429**: MUST include unit tests in `tests/test_static_check.py` verifying the SRS-424 default static-check resolution and the SRS-427/SRS-428 pre-flight failure and continuation behavior.
+- **SRS-429**: MUST include unit tests in `tests/test_static_check.py` verifying the SRS-424 default static-check resolution and the SRS-427/SRS-428 configured-but-unavailable skip and continuation behavior.
 - **SRS-635**: MUST include unit tests in `tests/test_static_check.py` verifying Command `cargo` crate-level command composition, subprocess working-directory selection, exclusion-flag omission, capability defaults, and the SRS-631 Rust default resolution.
+- **SRS-645**: MUST include unit tests in `tests/test_static_check.py` verifying that per-file and directory `Command` dispatch resolve availability through the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback and execute the resolved binary path.
 
 ### 5.7 Static Analysis Installation Audit
 - **SRS-621**: MUST implement the following behavior: The CLI MUST accept `audit` as a bare subcommand executable without `--prj-base`; its absence MUST NOT trigger the SRS-395 missing-argument error.

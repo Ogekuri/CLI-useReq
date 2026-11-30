@@ -4301,6 +4301,8 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
         Command `cargo` entries dispatch crate-level `<cmd> [params...]` with the subprocess
         working directory set to the input file's parent directory (SRS-632).
       Dispatch context provides project root for checker runtime execution.
+      Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently,
+      produce no output, and contribute no failure (SRS-428).
       All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-253).
       The command ignores `"scan-by-dir"` and always dispatches per explicit input file (SRS-591).
       Overall exit code: max of all per-file codes (0=all pass, 1=any fail). (SRS-253, SRS-255)
@@ -4388,6 +4390,8 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         module-native exclusion flags (SRS-590); Command `cargo` invocations receive no
         exclusion flags and rely on cargo manifest dependency-graph discovery (SRS-634).
       Dispatch context provides project root for checker runtime execution.
+      Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently,
+      produce no output, and contribute no failure (SRS-428).
       All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-256).
       When the selection contains zero supported source files, prints the canonical
       `EMPTY_STATIC_CHECK_DIRECTIVE` system-directive payload to stdout and returns 0 instead

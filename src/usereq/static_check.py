@@ -301,9 +301,10 @@ def dispatch_static_check_for_file(
       - `"Ruff"` -> `StaticCheckRuff`
       - `"Command"` -> `StaticCheckCommand` (requires `"cmd"` key)
       Instantiates the checker with `inputs=[filepath]`, `extra_args=params`, and `fail_only`.
-      For Pylance, forwards `project_base` runtime context.
+      For Pylance and Command, forwards `project_base` runtime context; Command uses it for
+      the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` availability fallback (SRS-645).
       Delegates actual check to `checker.run()`.
-    @see SRS-261, SRS-253, SRS-256, SRS-341
+    @see SRS-261, SRS-253, SRS-256, SRS-341, SRS-645
     """
     module = lang_config.get("module", "")
     params: List[str] = lang_config.get("params", [])
@@ -328,7 +329,13 @@ def dispatch_static_check_for_file(
                 f"Error: Command module requires 'cmd' in static-check config for '{filepath}'.",
                 1,
             )
-        checker = StaticCheckCommand(cmd=cmd, inputs=[filepath], extra_args=params, fail_only=fail_only)
+        checker = StaticCheckCommand(
+            cmd=cmd,
+            inputs=[filepath],
+            extra_args=params,
+            fail_only=fail_only,
+            project_base=project_base,
+        )
     else:
         raise ReqError(
             f"Error: unknown static-check module '{module}'. "
@@ -359,10 +366,12 @@ def dispatch_static_check_for_directory(
     @throws ReqError If module is unknown, or Command module is missing `"cmd"`.
     @details Mirrors `dispatch_static_check_for_file` checker construction, then executes
       exactly one `run_directory(...)` invocation with the root directory as target.
+      Forwards `project_base` to Command checkers for the SRS-643 availability fallback
+      (SRS-645).
       Directory-scan eligibility is decided by the caller through `entry_scan_by_dir`
       (SRS-584, SRS-585, SRS-588).
     @see dispatch_static_check_for_file, entry_scan_by_dir
-    @satisfies SRS-588, SRS-589, SRS-590
+    @satisfies SRS-588, SRS-589, SRS-590, SRS-645
     """
     module = lang_config.get("module", "")
     params: List[str] = lang_config.get("params", [])
@@ -388,7 +397,11 @@ def dispatch_static_check_for_directory(
                 1,
             )
         checker = StaticCheckCommand(
-            cmd=cmd, inputs=[], extra_args=params, fail_only=fail_only
+            cmd=cmd,
+            inputs=[],
+            extra_args=params,
+            fail_only=fail_only,
+            project_base=project_base,
         )
     else:
         raise ReqError(
@@ -414,12 +427,12 @@ def _resolve_command_installation(
     @return {Optional[str]} Resolved executable path: the `shutil.which(cmd)` match when
       the command resolves on `PATH`, otherwise the project-local bin path when it exists
       as a regular file with execute permission, otherwise `None`.
-    @details `PATH` resolution stays authoritative and matches the SRS-427 pre-flight
-      semantics; the SRS-643 fallback runs only when `prj_base` is provided (SRS-622) and
+    @details `PATH` resolution stays authoritative and drives both the audit verdict and the
+      SRS-427 `Command` checker pre-flight; the SRS-643 fallback runs only when `prj_base` is
       accepts the candidate only when `os.path.isfile` and `os.access(..., os.X_OK)` hold.
       No subprocess executes. Complexity: O(1). Side effects: none.
-    @see _audit_command_entry_installation
-    @satisfies SRS-624, SRS-643
+    @see _audit_command_entry_installation, StaticCheckCommand.is_available
+    @satisfies SRS-427, SRS-624, SRS-643
     """
     resolved = shutil.which(cmd)
     if resolved is not None:
@@ -607,9 +620,9 @@ class StaticCheckBase:
         @details
           If the resolved file list is empty a warning is printed to stderr and 0 is returned.
           Before any file is checked the SRS-427 pre-flight availability probe runs; when the
-          checker is unavailable every file emits header, `Result: FAIL`, English evidence
-          identifying the missing checker or binary, and one trailing blank line in both
-          `fail_only` modes, the overall exit code is 1, and no exception is raised (SRS-428).
+          checker is unavailable the checker instance is skipped silently: no output in either
+          `fail_only` mode, exit code 0, no exception raised, and the caller continues with the
+          next configured static-check entry (SRS-428).
           For each file `_check_file` is called; the overall return code is the maximum of all
           per-file return codes (0 = all OK, 1 = at least one FAIL).
           When `fail_only` is True, trailing blank separator lines are emitted only for failing files.
@@ -622,17 +635,12 @@ class StaticCheckBase:
             )
             return 0
 
-        available, reason = self.is_available()
+        available, _reason = self.is_available()
         if not available:
-            for filepath in self._files:
-                self._emit_line(self._header_line(filepath))
-                self._emit_line("Result: FAIL")
-                self._emit_line("Evidence:")
-                self._emit_line(
-                    f"Error: static checker {self.LABEL} is not available: {reason}"
-                )
-                self._emit_line("")
-            return 1
+            # SRS-428: a configured-but-unavailable checker is skipped silently; it emits no
+            # output, contributes no failure, and dispatch continues with the next configured
+            # static-check entry.
+            return 0
 
         overall = 0
         for filepath in self._files:
@@ -650,9 +658,11 @@ class StaticCheckBase:
         @param exclude_dirs {Sequence[str]} Absolute directory paths excluded through
           module-native flags (SRS-590).
         @return {int} Exit code: 0 on pass, 1 on fail.
-        @details Runs the SRS-427 availability pre-flight; an unavailable checker or an
-          unsupported directory command emits header, `Result: FAIL`, English evidence, and
-          one trailing blank line in both fail_only modes, returns 1, and never raises (SRS-428).
+        @details Runs the SRS-427 availability pre-flight; an unavailable checker is skipped
+          silently with no output and exit code 0 while dispatch continues with the next
+          configured entry (SRS-428). An unsupported directory command emits header,
+          `Result: FAIL`, English evidence, and one trailing blank line in both fail_only
+          modes, returns 1, and never raises.
           Otherwise executes `_directory_command(...)` exactly once with the root directory as
           target, resolving the subprocess working directory through `_directory_cwd(target)`
           (SRS-589, SRS-633), aggregates the subprocess exit code, and renders the
@@ -660,16 +670,12 @@ class StaticCheckBase:
           (SRS-592); when `fail_only` is True a passing scan produces no output.
         @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592
         """
-        available, reason = self.is_available()
+        available, _reason = self.is_available()
         if not available:
-            self._emit_line(self._header_line(target))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            self._emit_line(
-                f"Error: static checker {self.LABEL} is not available: {reason}"
-            )
-            self._emit_line("")
-            return 1
+            # SRS-428: a configured-but-unavailable checker is skipped silently; it emits no
+            # output, contributes no failure, and dispatch continues with the next configured
+            # static-check entry.
+            return 0
         exclude_args: List[str] = []
         for exclude_dir in exclude_dirs:
             exclude_args.extend(self._dir_exclude_tokens(exclude_dir))
@@ -1026,9 +1032,14 @@ class StaticCheckCommand(StaticCheckBase):
     @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke the user-supplied
       `cmd` as a subprocess.
       Header label: `Command[<cmd>]`.
-      `cmd` availability is resolved at execution time by the SRS-427 pre-flight via
-      `shutil.which`; an unavailable `cmd` yields a per-file `Result: FAIL` outcome with
-      English evidence and execution continues (SRS-428); the constructor does not raise.
+      `cmd` availability is resolved by the SRS-427 pre-flight through
+      `_resolve_command_installation`: `shutil.which(cmd)` on `PATH` first, then the SRS-643
+      `<prj-base>/node_modules/.bin/<cmd>` executable-regular-file fallback when a project base
+      is supplied. PATH-resolved commands keep the literal `<cmd>` subprocess `argv[0]` form
+      (SRS-244); fallback-resolved commands execute the resolved binary path (SRS-645).
+      An unavailable `cmd` skips this checker silently with no output and no failure
+      contribution while dispatch continues with the next configured entry (SRS-428); the
+      constructor does not raise.
     @see StaticCheckBase
     @satisfies SRS-427, SRS-428
     """
@@ -1040,31 +1051,55 @@ class StaticCheckCommand(StaticCheckBase):
         extra_args: Optional[Sequence[str]] = None,
         *,
         fail_only: bool = False,
+        project_base: Optional[Path] = None,
     ) -> None:
         """!
-                @brief Initialize the command checker.
-                @param cmd External command name (availability resolved by the SRS-427 pre-flight).
-                @param inputs Raw path/pattern/directory entries from CLI.
-                @param extra_args Additional CLI arguments forwarded to the external command.
-                @param fail_only When True, suppress all stdout output for passing checks (SRS-244).
-                @details Stores `cmd` and sets `LABEL` dynamically to `Command[<cmd>]`.
+        @brief Initialize the command checker with optional project-local resolution context.
+        @param cmd {str} External command name (availability resolved by the SRS-427 pre-flight).
+        @param inputs {Sequence[str]} Raw path/pattern/directory entries from CLI.
+        @param extra_args {Optional[Sequence[str]]} Additional CLI arguments forwarded to the
+          external command.
+        @param fail_only {bool} When True, suppress all stdout output for passing checks (SRS-244).
+        @param project_base {Optional[Path]} Project base enabling the SRS-643
+          `<prj-base>/node_modules/.bin/<cmd>` availability fallback.
         @return {None} Function return value.
+        @details Stores `cmd`, resolves and stores the project base, sets `LABEL` dynamically
+          to `Command[<cmd>]`, and initializes `self._resolved_cmd` to `None`; the fallback
+          binary path is filled by `is_available()` when availability resolves through the
+          SRS-643 project-local fallback and consumed as subprocess `argv[0]`.
+        @satisfies SRS-427, SRS-645
         """
         self._cmd = cmd
         self.LABEL = f"Command[{cmd}]"
+        self._project_base = project_base.resolve() if project_base is not None else None
+        self._resolved_cmd: Optional[str] = None
         super().__init__(inputs=inputs, extra_args=extra_args, fail_only=fail_only)
 
     def is_available(self) -> tuple[bool, str]:
         """!
-        @brief Probe the external command binary on PATH.
-        @return {tuple[bool, str]} `(False, reason)` when `shutil.which(self._cmd)` is `None`;
+        @brief Probe the external command binary through the SRS-643 resolution.
+        @return {tuple[bool, str]} `(False, reason)` when neither `shutil.which(self._cmd)` nor
+          the `<prj-base>/node_modules/.bin/<cmd>` fallback resolves an executable regular file;
           `(True, "")` otherwise.
-        @details Availability of the checker binary is required before any subprocess dispatch
-          (SRS-427); unavailability is reported as FAIL evidence without raising (SRS-428).
-        @satisfies SRS-427, SRS-428
+        @details Delegates to `_resolve_command_installation` (SRS-643): `PATH` resolution first,
+          then the project-local bin probe when a project base is supplied. When availability
+          resolves through the project-local fallback, the resolved executable path is cached
+          in `self._resolved_cmd` and consumed as subprocess `argv[0]` so per-file and
+          directory invocations execute the resolved binary (SRS-645); PATH-resolved commands
+          keep `self._resolved_cmd` as `None` and the literal `<cmd>` `argv[0]` form (SRS-244).
+          On failure `run()`/`run_directory()` skip this checker silently (SRS-427, SRS-428).
+        @see _resolve_command_installation
+        @satisfies SRS-427, SRS-428, SRS-643, SRS-645
         """
-        if shutil.which(self._cmd) is None:
-            return False, f"command '{self._cmd}' is not available on PATH"
+        resolved = _resolve_command_installation(
+            self._cmd, str(self._project_base) if self._project_base else None
+        )
+        if resolved is None:
+            self._resolved_cmd = None
+            return False, (
+                f"command '{self._cmd}' is not available on PATH or in the project-local bin directory"
+            )
+        self._resolved_cmd = None if shutil.which(self._cmd) is not None else resolved
         return True, ""
 
     def _check_file(self, filepath: str) -> int:
@@ -1077,17 +1112,21 @@ class StaticCheckCommand(StaticCheckBase):
           Crate-level commands (SRS-632, `_CRATE_LEVEL_COMMANDS`) invoke
           `<cmd> [extra_args...]` without the filepath, executing with the subprocess working
           directory set to the input file's parent directory.
+          Executes `self._resolved_cmd` as `argv[0]` when availability resolved through the
+          SRS-643 project-local fallback, keeping the literal `cmd` `argv[0]` form otherwise
+          (SRS-645, SRS-244).
           Captures combined stdout+stderr.
           When `fail_only` is False: prints header, then `Result: OK` or `Result: FAIL` with evidence.
           When `fail_only` is True: on pass produces no output; on fail emits header, FAIL, evidence (SRS-244).
         @satisfies SRS-244, SRS-253, SRS-256, SRS-632
         """
+        executable = self._resolved_cmd or self._cmd
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
             cwd: Optional[str] = str(Path(filepath).parent)
-            cmd = [self._cmd] + self._extra_args
+            cmd = [executable] + self._extra_args
         else:
             cwd = None
-            cmd = [self._cmd] + self._extra_args + [filepath]
+            cmd = [executable] + self._extra_args + [filepath]
         try:
             result = subprocess.run(
                 cmd,
@@ -1133,17 +1172,20 @@ class StaticCheckCommand(StaticCheckBase):
         @brief Build the external command for one recursive directory-scan invocation.
         @param target {str} Absolute root directory path passed as the command target.
         @param exclude_args {Sequence[str]} SRS-590 exclusion tokens for this `cmd`.
-        @return {Optional[List[str]]} `[<cmd>, <extra_args>..., <exclude_args>..., <target>]`;
-          `[<cmd>, <extra_args>...]` for crate-level commands (SRS-633).
+        @return {Optional[List[str]]} `[<resolved-cmd>, <extra_args>..., <exclude_args>...,
+          <target>]`; `[<resolved-cmd>, <extra_args>...]` for crate-level commands (SRS-633).
+          `<resolved-cmd>` is `self._resolved_cmd` (SRS-643 fallback binary path) when set,
+          falling back to `cmd` (SRS-645, SRS-244).
         @details Execution order keeps the per-file form `<cmd> [params...] <target>` with the
           root directory replacing the filename (SRS-588). Crate-level commands omit both the
           exclusion tokens (SRS-634) and the target path; targeting happens through the
           subprocess working directory resolved by `_directory_cwd` (SRS-633).
         @satisfies SRS-588, SRS-633, SRS-634
         """
+        executable = self._resolved_cmd or self._cmd
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
-            return [self._cmd, *self._extra_args]
-        return [self._cmd, *self._extra_args, *exclude_args, target]
+            return [executable, *self._extra_args]
+        return [executable, *self._extra_args, *exclude_args, target]
 
     def _directory_cwd(self, target: str) -> Optional[str]:
         """!

@@ -18,6 +18,8 @@
     (SRS-584..SRS-592)
   - Command `cargo` crate-level dispatch, working-directory anchoring, and Rust defaults
     (SRS-631..SRS-635)
+  - Configured-but-unavailable checker skip semantics and SRS-643 project-local bin fallback
+    in per-file and directory dispatch (SRS-427, SRS-428, SRS-429, SRS-645)
   - --enable-static-check config persistence (SRS-262)
   - Language name case-insensitivity (SRS-262)
   - fail_only mode suppressing output on pass for each checker class (SRS-247)
@@ -521,23 +523,15 @@ class TestStaticCheckCommand(unittest.TestCase):
         m.stderr = stderr
         return m
 
-    def test_cmd_not_found_fails_preflight_without_raise(self) -> None:
-        """SRS-427/SRS-428: constructor must not raise; run() emits FAIL evidence."""
+    def test_cmd_not_found_skips_preflight_without_raise(self) -> None:
+        """SRS-427/SRS-428: constructor must not raise; unavailable cmd skips with rc 0."""
         f = _make_temp_file(self.tmp, "missing_tool.py")
         with patch("shutil.which", return_value=None):
             checker = StaticCheckCommand(cmd="nonexistent_tool_xyz", inputs=[str(f)])
             with patch("builtins.print") as mock_print:
                 rc = checker.run()
-        self.assertEqual(rc, 1)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertIn("Result: FAIL", calls)
-        self.assertIn("Evidence:", calls)
-        self.assertTrue(
-            any(
-                "nonexistent_tool_xyz" in s and "not available on PATH" in s
-                for s in calls
-            )
-        )
+        self.assertEqual(rc, 0)
+        mock_print.assert_not_called()
 
     def test_label_includes_cmd_name(self) -> None:
         """LABEL is set to 'Command[<cmd>]' after successful init."""
@@ -2755,9 +2749,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
 
 class TestPreflightAvailability(unittest.TestCase):
     """!
-    @brief Tests for the pre-flight checker availability probe (SRS-427..SRS-429).
-    @details Verifies FAIL-with-evidence outcomes for unavailable checkers and that
-    execution continues with the remaining checks without raising.
+    @brief Tests for the pre-flight checker availability probe (SRS-427..SRS-429, SRS-645).
+    @details Verifies that configured-but-unavailable checkers are skipped silently with exit
+    code 0 and no output, that execution continues with the remaining configured entries
+    without raising, and that the SRS-643 project-local bin fallback resolves availability
+    and drives execution of the resolved binary path.
     """
 
     def setUp(self) -> None:
@@ -2775,67 +2771,53 @@ class TestPreflightAvailability(unittest.TestCase):
         checker = StaticCheckBase(inputs=[])
         self.assertEqual(checker.is_available(), (True, ""))
 
-    def test_command_missing_binary_fails_without_raise(self) -> None:
-        """SRS-427/SRS-428: unavailable cmd yields FAIL evidence and exit code 1."""
+    def test_command_missing_binary_skips_without_output(self) -> None:
+        """SRS-427/SRS-428: unavailable cmd skips silently with exit code 0."""
         f = _make_temp_file(self.tmp, "missing_cmd.py")
         with patch("shutil.which", return_value=None):
             checker = StaticCheckCommand(cmd="no_such_binary_xyz", inputs=[str(f)])
             with patch("builtins.print") as mock_print:
                 rc = checker.run()
-        self.assertEqual(rc, 1)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertIn("Result: FAIL", calls)
-        self.assertIn("Evidence:", calls)
-        self.assertTrue(
-            any(
-                "no_such_binary_xyz" in s and "not available on PATH" in s
-                for s in calls
-            )
-        )
+        self.assertEqual(rc, 0)
+        mock_print.assert_not_called()
 
-    def test_command_missing_binary_fail_only_emits_fail_block(self) -> None:
-        """SRS-428: pre-flight failures emit the FAIL block also in fail_only mode."""
+    def test_command_missing_binary_fail_only_emits_nothing(self) -> None:
+        """SRS-428: a skip emits no output also in fail_only mode."""
         f = _make_temp_file(self.tmp, "missing_cmd_fail_only.py")
         with patch("shutil.which", return_value=None):
-            rc = dispatch_static_check_for_file(
-                str(f),
-                {"module": "Command", "cmd": "no_such_binary_xyz"},
-                fail_only=True,
-            )
-        self.assertEqual(rc, 1)
+            with patch("builtins.print") as mock_print:
+                rc = dispatch_static_check_for_file(
+                    str(f),
+                    {"module": "Command", "cmd": "no_such_binary_xyz"},
+                    fail_only=True,
+                )
+        self.assertEqual(rc, 0)
+        mock_print.assert_not_called()
 
-    def test_pylance_module_missing_fails(self) -> None:
-        """SRS-427: missing pyright module yields FAIL evidence."""
+    def test_pylance_module_missing_skips(self) -> None:
+        """SRS-427/SRS-428: missing pyright module skips silently with exit code 0."""
         f = _make_temp_file(self.tmp, "no_pylance.py")
-        out = StringIO()
         with patch("importlib.util.find_spec", return_value=None):
-            with patch(
-                "builtins.print", new=lambda *a, **k: out.write(str(a[0]) + "\n")
-            ):
+            with patch("builtins.print") as mock_print:
                 rc = dispatch_static_check_for_file(
                     str(f), {"module": "Pylance"}, fail_only=False
                 )
-        self.assertEqual(rc, 1)
-        self.assertIn("Result: FAIL", out.getvalue())
-        self.assertIn("pyright", out.getvalue())
+        self.assertEqual(rc, 0)
+        mock_print.assert_not_called()
 
-    def test_ruff_module_missing_fails(self) -> None:
-        """SRS-427: missing ruff module yields FAIL evidence."""
+    def test_ruff_module_missing_skips(self) -> None:
+        """SRS-427/SRS-428: missing ruff module skips silently with exit code 0."""
         f = _make_temp_file(self.tmp, "no_ruff.py")
-        out = StringIO()
         with patch("importlib.util.find_spec", return_value=None):
-            with patch(
-                "builtins.print", new=lambda *a, **k: out.write(str(a[0]) + "\n")
-            ):
+            with patch("builtins.print") as mock_print:
                 rc = dispatch_static_check_for_file(
                     str(f), {"module": "Ruff"}, fail_only=False
                 )
-        self.assertEqual(rc, 1)
-        self.assertIn("Result: FAIL", out.getvalue())
-        self.assertIn("ruff", out.getvalue())
+        self.assertEqual(rc, 0)
+        mock_print.assert_not_called()
 
     def test_unavailable_checker_does_not_stop_remaining_checks(self) -> None:
-        """SRS-428: after an unavailable Command entry, the next entry still executes."""
+        """SRS-428: after a skipped unavailable Command entry, the next entry still executes."""
         f = _make_temp_file(self.tmp, "continue.py")
         results = []
         with patch("shutil.which", return_value=None):
@@ -2852,7 +2834,87 @@ class TestPreflightAvailability(unittest.TestCase):
                         str(f), {"module": "Dummy"}, fail_only=True
                     )
                 )
-        self.assertEqual(results, [1, 0])
+        self.assertEqual(results, [0, 0])
+
+    def _make_executable(self, directory: Path, relative: tuple[str, ...]) -> str:
+        """Create an executable stub file under directory and return its absolute path."""
+        path = directory
+        for part in relative:
+            path = path / part
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        path.chmod(0o755)
+        return str(path)
+
+    def test_command_is_available_through_prj_base_fallback(self) -> None:
+        """SRS-645: availability resolves through the SRS-643 project-local bin fallback."""
+        prj = self.tmp / "prj_probe"
+        self._make_executable(prj, ("node_modules", ".bin", "local_tool_probe"))
+        with patch("shutil.which", return_value=None):
+            checker = StaticCheckCommand(
+                cmd="local_tool_probe", inputs=[], project_base=prj
+            )
+            self.assertEqual(checker.is_available(), (True, ""))
+
+    def test_command_executes_prj_base_resolved_binary(self) -> None:
+        """SRS-645: per-file Command dispatch executes the SRS-643-resolved binary path."""
+        f = _make_temp_file(self.tmp, "fallback_run.py")
+        prj = self.tmp / "prj_run"
+        resolved = self._make_executable(prj, ("node_modules", ".bin", "local_tool_run"))
+        completed = MagicMock()
+        completed.returncode = 0
+        completed.stdout = ""
+        completed.stderr = ""
+        with patch("shutil.which", return_value=None):
+            with patch("subprocess.run", return_value=completed) as mock_run:
+                rc = dispatch_static_check_for_file(
+                    str(f),
+                    {"module": "Command", "cmd": "local_tool_run"},
+                    fail_only=True,
+                    project_base=prj,
+                )
+        self.assertEqual(rc, 0)
+        argv = mock_run.call_args.args[0]
+        self.assertEqual(argv[0], resolved)
+
+    def test_command_directory_dispatch_uses_prj_base_fallback(self) -> None:
+        """SRS-645: directory Command dispatch resolves availability via the SRS-643 fallback."""
+        from usereq.static_check import dispatch_static_check_for_directory
+
+        prj = self.tmp / "prj_dir"
+        resolved = self._make_executable(prj, ("node_modules", ".bin", "local_tool_dir"))
+        completed = MagicMock()
+        completed.returncode = 0
+        completed.stdout = ""
+        completed.stderr = ""
+        with patch("shutil.which", return_value=None):
+            with patch("subprocess.run", return_value=completed) as mock_run:
+                rc = dispatch_static_check_for_directory(
+                    str(self.tmp),
+                    {"module": "Command", "cmd": "local_tool_dir", "scan-by-dir": True},
+                    fail_only=True,
+                    project_base=prj,
+                )
+        self.assertEqual(rc, 0)
+        argv = mock_run.call_args.args[0]
+        self.assertEqual(argv[0], resolved)
+
+    def test_command_without_project_base_stays_unavailable(self) -> None:
+        """SRS-645: without project base, a PATH miss keeps the checker unavailable (skip)."""
+        f = _make_temp_file(self.tmp, "no_fallback.py")
+        completed = MagicMock()
+        completed.returncode = 0
+        with patch("shutil.which", return_value=None):
+            with patch("subprocess.run", return_value=completed) as mock_run:
+                with patch("builtins.print") as mock_print:
+                    rc = dispatch_static_check_for_file(
+                        str(f),
+                        {"module": "Command", "cmd": "no_such_local_xyz"},
+                        fail_only=True,
+                    )
+        self.assertEqual(rc, 0)
+        mock_run.assert_not_called()
+        mock_print.assert_not_called()
 
 
 if __name__ == "__main__":
