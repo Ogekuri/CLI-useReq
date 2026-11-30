@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.75.23](https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.75.23) - 2026-11-27
+## [0.75.24](https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.75.24) - 2026-11-30
 ### ⛰️  Features
 - Add static-check installation audit subcommand [useReq] *(install-audit)*
   Add SRS-621..SRS-628: bare install-audit subcommand executable without --prj-base, optional --prj-base audit context, static-check entry loading with SRS-424 default resolution, per-entry installation resolution reusing the SRS-427 availability probes, and one Language/Static-Check/Installed audit table grouped by canonical language with stable exit code 0.
@@ -36,6 +36,8 @@
 - Update prompts.
 
 ### 🐛  Bug Fixes
+- Verify rounded borders and double-line separator on every CLI table [useReq] *(tables)*
+  Close the SRS-639 verification gap: show-generated tables (Active Configuration, Providers, Installation Status, Static Checks) had no rounded-corner/double-separator assertions, and the installation-table test did not verify the SRS-638 single-line inter-row separators nor the absence of square-corner glyphs (U+250C/U+2510/U+2514/U+2518). Runtime behavior already complies with SRS-636..SRS-638 since commit 31feea2 migrated cli._render_simple_table, cli._format_install_table and config_cli.format_table to src/usereq/table_style.py composers; the user-reported square-corner installation table matches the pre-31feea2 renderer. No src/ changes; tests/test_cli.py only. Verified: canonical static-check exit 0, full pytest suite 2103 passed.
 - Update .gitignore file.
 - align stale tests with SRS-614 empty payload [useReq] *(static-check)*
   Commit 8e4dd1b implemented SRS-614..SRS-617 (static-check prints the
@@ -101,6 +103,37 @@
   WORKFLOW/REFERENCES docs.
 
 ### 🚜  Changes
+- skip unavailable checkers and reuse audit resolution [useReq] *(static-check)*
+  SRS-428: configured-but-unavailable static checkers are now skipped
+  silently (no output, no failure) and dispatch continues with the next
+  configured entry for per-file and directory invocations.
+  SRS-427/SRS-645: Command checker pre-flight resolves cmd through the
+  SRS-643 audit resolution (shutil.which plus <prj-base>/node_modules/.bin
+  fallback); fallback-resolved commands execute the resolved binary path
+  while PATH-resolved commands keep the literal <cmd> form (SRS-244).
+  Tests: pre-flight suite updated to skip semantics; new SRS-645 fallback
+  coverage for per-file and directory dispatch.
+  Docs: REQUIREMENTS/WORKFLOW/REFERENCES updated.
+- add --ignoreConfig to TypeScript tsc static-check defaults [useReq] *(config_schema)*
+  Update SRS-619 to encode --ignoreConfig in the default TypeScript tsc
+  invocation and synchronize DEFAULT_STATIC_CHECK in config_schema.py so
+  per-file dispatch runs tsc --noEmit --ignoreConfig <file>. Realign the
+  default-resolution and audit expectations in tests/test_static_check.py
+  and tests/test_cli.py (SRS-429/SRS-624). Verified: req-static-check
+  clean; uv run pytest 303 passed.
+- resolve project-local node_modules checkers in audit [useReq] *(audit)*
+  SRS-643: when --prj-base is provided, Command entry installation resolution
+  probes <prj-base>/node_modules/.bin/<cmd> as an executable regular file
+  after the authoritative shutil.which(cmd) PATH lookup.
+  SRS-624/SRS-640: audit resolution and Installed yes/no semantics now
+  delegate to _resolve_command_installation; PATH behavior preserved.
+  SRS-644: unit tests cover the local-bin fallback yes and the no case
+  when neither PATH nor the local bin resolves.
+  WORKFLOW.md call-trace and REFERENCES.md regenerated.
+- Add SRS-641/642 table glyph vocabulary requirements and constants [useReq] *(tables)*
+  Encode the canonical CLI table glyph vocabulary in the SRS: SRS-641 restricts every structural character of every CLI-generated table to the base set (U+256D/U+256E/U+2570/U+256F/U+2502/U+2500/U+252C/U+2534/U+251C/U+253C/U+2524) plus the separator set (U+2550/U+2564/U+2567/U+255E/U+256A/U+2561); SRS-642 bounds table style requirements to structural glyphs, imposing no color or font constraint on cell content (SRS-049 border coloring unaffected).
+  Implement TABLE_BASE_GLYPHS, TABLE_SEPARATOR_GLYPHS and TABLE_STRUCTURAL_GLYPHS in src/usereq/table_style.py as the machine-readable anchor of SRS-641, with reserved junctions U+2564 and U+2567 documented as unused by current composers.
+  Verified: end-to-end glyph scan over install, show, audit, --print and --info surfaces reports zero glyphs outside the vocabulary; full pytest suite 2103 passed; req-static-check clean.
 - Add clang-tidy default for C/C++ and fail-on-warning clippy for Rust [useReq] *(static-check)*
   Update SRS-425 and SRS-618 default C/C++ checkers with Command clang-tidy -checks=-*,clang-analyzer-*,cert-*; Update SRS-631 default Rust clippy invocation to cargo clippy -- -D warnings; Extend DEFAULT_STATIC_CHECK C, C++, and Rust default entries accordingly; Align tests/test_static_check.py and tests/test_cli.py default and audit expectations; Regenerate usereq/docs/REFERENCES.md symbol index
 - Print full checker command with params in audit Static-Check column [useReq] *(audit)*
@@ -1719,7 +1752,7 @@
 - \[0.73.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.73.0
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
-- \[0.75.23\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.23
+- \[0.75.24\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.24
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -1795,4 +1828,4 @@
 [0.73.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.72.0..v0.73.0
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
-[0.75.23]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.75.23
+[0.75.24]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.75.24
