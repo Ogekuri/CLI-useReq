@@ -106,15 +106,15 @@ else
     # @details Persists the project-relative docs/src/tests directories in the
     # disposable HOME configuration file before installation.
     echo "${SCRIPT_PATH}/req.sh" \
-        --prj-base "${FOLDER_PATH}" --set-docs-dir docs \
-        --set-src-dir src --set-tests-dir tests
+        --prj-base "${FOLDER_PATH}" set-docs-dir docs \
+        set-src-dir src set-tests-dir tests
 
     # @brief Executes the smoke-test directory configuration command.
     # @details Writes docs-dir, src-dir, and tests-dir to the disposable
     # `~/.config/usereq/config.json`.
     "${SCRIPT_PATH}/req.sh" \
-        --prj-base "${FOLDER_PATH}" --set-docs-dir docs \
-        --set-src-dir src --set-tests-dir tests
+        --prj-base "${FOLDER_PATH}" set-docs-dir docs \
+        set-src-dir src set-tests-dir tests
 
     # @brief Prints the exact smoke-test configuration command line.
     # @details Persists providers and static-check tools in the disposable HOME

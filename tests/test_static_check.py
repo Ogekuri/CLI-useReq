@@ -718,12 +718,12 @@ class TestRunStaticCheck(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Integration: CLI main() wires --test-static-check
+# Integration: CLI main() wires test-static-check
 # ---------------------------------------------------------------------------
 
 
 class TestCLIIntegrationStaticCheck(unittest.TestCase):
-    """Integration tests: ensure cli.main() dispatches --test-static-check."""
+    """Integration tests: ensure cli.main() dispatches test-static-check."""
 
     def setUp(self) -> None:
         self.tmp = TEMP_BASE / "cli_integration"
@@ -736,30 +736,30 @@ class TestCLIIntegrationStaticCheck(unittest.TestCase):
             shutil.rmtree(self.tmp)
 
     def test_main_dispatches_dummy(self) -> None:
-        """cli.main(['--test-static-check', 'dummy', <file>]) returns 0."""
+        """cli.main(['test-static-check', 'dummy', <file>]) returns 0."""
         from usereq import cli
 
         f = _make_temp_file(self.tmp, "main_dummy.py")
         with patch("builtins.print"):
-            rc = cli.main(["--test-static-check", "dummy", str(f)])
+            rc = cli.main(["test-static-check", "dummy", str(f)])
         self.assertEqual(rc, 0)
 
     def test_main_dispatches_unknown_subcommand(self) -> None:
-        """cli.main(['--test-static-check', 'badcmd']) returns non-zero."""
+        """cli.main(['test-static-check', 'badcmd']) returns non-zero."""
         from usereq import cli
 
         with patch("builtins.print"):
             with patch("sys.stderr", new_callable=StringIO):
-                rc = cli.main(["--test-static-check", "badcmd"])
+                rc = cli.main(["test-static-check", "badcmd"])
         self.assertNotEqual(rc, 0)
 
     def test_main_static_check_is_standalone(self) -> None:
-        """--test-static-check does not require --base or --here."""
+        """test-static-check does not require --base or --here."""
         from usereq import cli
 
         f = _make_temp_file(self.tmp, "standalone.py")
         with patch("builtins.print"):
-            rc = cli.main(["--test-static-check", "dummy", str(f)])
+            rc = cli.main(["test-static-check", "dummy", str(f)])
         self.assertEqual(rc, 0)
 
 

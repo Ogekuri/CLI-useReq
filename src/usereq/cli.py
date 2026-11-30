@@ -415,7 +415,12 @@ def build_parser() -> argparse.ArgumentParser:
     global base arguments ``--prj-base`` and ``--git-base`` both before and after the subcommand
     token; ``--prj-base`` is mandatory only for the SRS-396 project-scan subcommands (enforced by
     ``_require_prj_base``) and ``--git-base`` is never mandatory for any SRS-408 subcommand
-    (SRS-392, SRS-393, SRS-396, SRS-397, SRS-410). The ``--force`` auxiliary argument is
+    (SRS-392, SRS-393, SRS-396, SRS-397, SRS-410). The SRS-657 commands (``set-docs-dir``,
+    ``set-src-dir``, ``set-tests-dir``, ``test-static-check``, ``git-check``, ``docs-check``,
+    ``git-wt-name``, ``git-wt-create``, ``git-wt-delete``) are bare subcommand tokens without
+    the ``--`` prefix (SRS-657); legacy ``--``-prefixed forms are not parsed (SRS-658) and the
+    global base arguments are accepted before and after each of these tokens (SRS-659). The
+    ``--force`` auxiliary argument is
     accepted by ``--upgrade`` (with or without ``--develop``/``--dev``) and forces full
     package download and complete reinstallation (SRS-508, SRS-511). The ``audit``
     subcommand accepts optional ``--prj-base`` context, audits every configured
@@ -423,13 +428,13 @@ def build_parser() -> argparse.ArgumentParser:
     """
     usage = (
         "req [-h] [--upgrade] [--develop] [--dev] [--force] [--uninstall] [--prj-base PRJ_BASE] [--git-base GIT_BASE] "
-        "[--set-docs-dir DOCS_DIR] [--set-src-dir SRC_DIR] [--set-tests-dir TESTS_DIR] [--verbose] [--debug] "
+        "[--verbose] [--debug] "
         "[--print [PATH]] [--info [PATH]] [--print-raw] [--write-config] [--get PATH] [--set PATH VALUE] [--unset PATH] "
         "[--enable PROVIDER] [--disable PROVIDER] [--enable-auto-install] [--disable-auto-install] "
         "[--enable-static-check SPEC] [--disable-static-check SPEC] "
-        "[--test-static-check {dummy,pylance,ruff,command} [FILES...]] "
-        "[--git-check] [--docs-check] [--git-wt-name] [--git-wt-create WT_NAME] [--git-wt-delete WT_NAME] "
-        "{files-tokens,files-references,files-compress,files-find,tokens,references,compress,find,files-static-check,static-check,install,audit,uninstall,show} ..."
+        "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
+        "git-wt-delete,files-tokens,files-references,files-compress,files-find,tokens,references,compress,find,"
+        "files-static-check,static-check,install,audit,uninstall,show} ..."
     )
     parser = argparse.ArgumentParser(
         description="Initialize a project with useReq resources.",
@@ -443,7 +448,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="prj_base",
         help=(
             "Absolute project base directory containing the configured docs-dir, "
-            "src-dir, and tests-dir. Required for --docs-check, --set-*-dir, and "
+            "src-dir, and tests-dir. Required for docs-check, set-*-dir, and "
             "the project-scan analysis subcommands (tokens, references, compress, "
             "find, static-check, files-static-check); optional for install."
         ),
@@ -455,8 +460,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="git_base",
         help=(
             "Absolute git repository base directory used as working directory "
-            "for every git operation. Required by --git-check, --git-wt-name, "
-            "--git-wt-create, and --git-wt-delete."
+            "for every git operation. Required by git-check, git-wt-name, "
+            "git-wt-create, and git-wt-delete."
         ),
     )
     parser.add_argument(
@@ -526,37 +531,6 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Restore the schema default at the canonical configuration PATH or "
             "remove the addressed collection element."
-        ),
-    )
-    parser.add_argument(
-        "--set-docs-dir",
-        metavar="DOCS_DIR",
-        default=None,
-        dest="set_docs_dir",
-        help=(
-            "Configure DOCS_DIR as the project-relative documentation "
-            "directory. Requires --prj-base."
-        ),
-    )
-    parser.add_argument(
-        "--set-src-dir",
-        action="append",
-        metavar="SRC_DIR",
-        default=None,
-        dest="set_src_dir",
-        help=(
-            "Configure SRC_DIR as a project-relative source directory "
-            "(repeatable). Requires --prj-base."
-        ),
-    )
-    parser.add_argument(
-        "--set-tests-dir",
-        metavar="TESTS_DIR",
-        default=None,
-        dest="set_tests_dir",
-        help=(
-            "Configure TESTS_DIR as the project-relative test directory. "
-            "Requires --prj-base."
         ),
     )
     parser.add_argument(
@@ -630,17 +604,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip automatic provider reinstallation after a successful --upgrade.",
     )
     parser.add_argument(
-        "--test-static-check",
-        nargs=argparse.REMAINDER,
-        metavar="ARG",
-        dest="test_static_check",
-        help=(
-            "Run static analysis: --test-static-check <subcommand> [FILES...]. "
-            "Subcommands: dummy, pylance, ruff, command <cmd>. "
-            "[FILES] may be files, directories, or glob patterns including ** (standalone, no --prj-base required)."
-        ),
-    )
-    parser.add_argument(
         "--enable-static-check",
         action="append",
         metavar="SPEC",
@@ -671,53 +634,6 @@ def build_parser() -> argparse.ArgumentParser:
             "entry; bare LANG removes the whole language key."
         ),
     )
-    parser.add_argument(
-        "--git-check",
-        action="store_true",
-        default=False,
-        dest="git_check",
-        help=(
-            "Check git repository status: clean work tree and valid HEAD "
-            "(requires --git-base)."
-        ),
-    )
-    parser.add_argument(
-        "--docs-check",
-        action="store_true",
-        default=False,
-        dest="docs_check",
-        help=(
-            "Check existence of REQUIREMENTS.md, WORKFLOW.md, and REFERENCES.md in docs-dir "
-            "(requires --prj-base)."
-        ),
-    )
-    parser.add_argument(
-        "--git-wt-name",
-        action="store_true",
-        default=False,
-        dest="git_wt_name",
-        help=(
-            "Print a standardized worktree name: useReq-<PROJECT>-<BRANCH>-<TIMESTAMP> "
-            "(requires --git-base)."
-        ),
-    )
-    parser.add_argument(
-        "--git-wt-create",
-        metavar="WT_NAME",
-        default=None,
-        dest="git_wt_create",
-        help=(
-            "Create a git worktree and branch with the given name, copying .venv from "
-            "--prj-base when present (requires --git-base and --prj-base)."
-        ),
-    )
-    parser.add_argument(
-        "--git-wt-delete",
-        metavar="WT_NAME",
-        default=None,
-        dest="git_wt_delete",
-        help=("Remove a git worktree and branch by name (requires --git-base)."),
-    )
     # Bare analysis subcommands (SRS-408). Legacy --prefixed forms are not parsed
     # (SRS-409); --prj-base is mandatory exactly per SRS-396/SRS-410 and --git-base is
     # never mandatory for SRS-408 subcommands (SRS-410).
@@ -745,16 +661,127 @@ def build_parser() -> argparse.ArgumentParser:
         dest="command",
         title="subcommands",
         description=(
-            "Project-scan analysis subcommands (tokens, references, compress, "
-            "find, static-check, files-static-check) require --prj-base. "
+            "Directory configuration, static-check testbed, git, and docs "
+            "subcommands (set-docs-dir, set-src-dir, set-tests-dir, "
+            "test-static-check, git-check, docs-check, git-wt-name, "
+            "git-wt-create, git-wt-delete) and project-scan analysis "
+            "subcommands (tokens, references, compress, find, static-check, "
+            "files-static-check) run with the global base arguments accepted "
+            "before and after the subcommand token; --prj-base and --git-base "
+            "are mandatory where required by each subcommand. "
             "Legacy --prefixed forms are not accepted."
         ),
         metavar=(
-            "{files-tokens,files-references,files-compress,files-find,tokens,"
+            "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,"
+            "git-check,docs-check,git-wt-name,git-wt-create,git-wt-delete,"
+            "files-tokens,files-references,files-compress,files-find,tokens,"
             "references,compress,find,files-static-check,static-check,"
             "install,audit,uninstall,show}"
         ),
     )
+
+    # Directory configuration subcommands (SRS-657): bare tokens without the legacy
+    # -- prefix (SRS-658); --prj-base and --git-base are accepted before and after
+    # each token (SRS-659) and --prj-base stays mandatory for set-*-dir (SRS-396).
+    sub = subparsers.add_parser(
+        "set-docs-dir",
+        parents=[base_options],
+        usage="req set-docs-dir DOCS_DIR [--prj-base PRJ_BASE]",
+        help=(
+            "Configure DOCS_DIR as the project-relative documentation directory "
+            "(requires --prj-base)."
+        ),
+    )
+    sub.add_argument("set_docs_dir", metavar="DOCS_DIR")
+
+    sub = subparsers.add_parser(
+        "set-src-dir",
+        parents=[base_options],
+        usage="req set-src-dir SRC_DIR [SRC_DIR ...] [--prj-base PRJ_BASE]",
+        help=(
+            "Configure the ordered project-relative source directories; the "
+            "given SRC_DIR entries replace the stored list (requires --prj-base)."
+        ),
+    )
+    sub.add_argument("set_src_dir", nargs="+", metavar="SRC_DIR")
+
+    sub = subparsers.add_parser(
+        "set-tests-dir",
+        parents=[base_options],
+        usage="req set-tests-dir TESTS_DIR [--prj-base PRJ_BASE]",
+        help=(
+            "Configure TESTS_DIR as the project-relative test directory "
+            "(requires --prj-base)."
+        ),
+    )
+    sub.add_argument("set_tests_dir", metavar="TESTS_DIR")
+
+    # Standalone static-check testbed subcommand (SRS-240, SRS-657): REMAINDER keeps
+    # the historical behavior of consuming every following token, including tokens
+    # starting with '-'; no base argument is defined or required.
+    sub = subparsers.add_parser(
+        "test-static-check",
+        usage="req test-static-check {dummy,pylance,ruff,command} [ARG ...]",
+        help=(
+            "Run static analysis: test-static-check <subcommand> [FILES...]. "
+            "Subcommands: dummy, pylance, ruff, command <cmd>. "
+            "[FILES] may be files, directories, or glob patterns including ** "
+            "(standalone, no --prj-base required)."
+        ),
+    )
+    sub.add_argument("test_static_check", nargs=argparse.REMAINDER, metavar="ARG")
+
+    # Git and docs subcommands (SRS-657): --git-base is mandatory for git-check,
+    # git-wt-name, git-wt-create, and git-wt-delete (SRS-397); --prj-base is
+    # mandatory for docs-check (SRS-396) and for git-wt-create (SRS-320).
+    sub = subparsers.add_parser(
+        "git-check",
+        parents=[base_options],
+        usage="req git-check --git-base GIT_BASE",
+        help=(
+            "Check git repository status: clean work tree and valid HEAD "
+            "(requires --git-base)."
+        ),
+    )
+
+    sub = subparsers.add_parser(
+        "docs-check",
+        parents=[base_options],
+        usage="req docs-check --prj-base PRJ_BASE",
+        help=(
+            "Check existence of REQUIREMENTS.md, WORKFLOW.md, and REFERENCES.md "
+            "in docs-dir (requires --prj-base)."
+        ),
+    )
+
+    sub = subparsers.add_parser(
+        "git-wt-name",
+        parents=[base_options],
+        usage="req git-wt-name --git-base GIT_BASE",
+        help=(
+            "Print a standardized worktree name: "
+            "useReq-<PROJECT>-<BRANCH>-<TIMESTAMP> (requires --git-base)."
+        ),
+    )
+
+    sub = subparsers.add_parser(
+        "git-wt-create",
+        parents=[base_options],
+        usage="req git-wt-create WT_NAME --git-base GIT_BASE --prj-base PRJ_BASE",
+        help=(
+            "Create a git worktree and branch with the given name, copying .venv "
+            "from --prj-base when present (requires --git-base and --prj-base)."
+        ),
+    )
+    sub.add_argument("git_wt_create", metavar="WT_NAME")
+
+    sub = subparsers.add_parser(
+        "git-wt-delete",
+        parents=[base_options],
+        usage="req git-wt-delete WT_NAME --git-base GIT_BASE",
+        help=("Remove a git worktree and branch by name (requires --git-base)."),
+    )
+    sub.add_argument("git_wt_delete", metavar="WT_NAME")
 
     sub = subparsers.add_parser(
         "files-tokens",
@@ -3178,7 +3205,7 @@ def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None:
 
 def run_set_directories(args: Namespace) -> None:
     """!
-    @brief Persist `--set-docs-dir`, `--set-src-dir`, and `--set-tests-dir` values.
+    @brief Persist `set-docs-dir`, `set-src-dir`, and `set-tests-dir` positional values.
     @details Requires `--prj-base` (SRS-396), normalizes each supplied path against the
     project base, rejects absolute or escaping paths, and writes only the supplied keys to
     `~/.config/usereq/config.json` while preserving unrelated keys (SRS-398, SRS-399,
@@ -3708,48 +3735,51 @@ def _format_files_structure_markdown(files: list[str], project_base: Path) -> st
 
 def _is_standalone_command(args: Namespace) -> bool:
     """!
-    @brief Check if the parsed args contain a standalone file command.
+    @brief Check if the parsed args select the standalone static-check testbed command.
     @param args Parsed CLI namespace.
-    @return True when the standalone `--test-static-check` flag is present.
-    @details The standalone group now contains only `--test-static-check` (SRS-240); the
-      former `--files-*` and project-scan analysis flags were converted to bare
-      subcommands (SRS-408) whose base requirements follow SRS-396 and SRS-410.
+    @return True when the bare `test-static-check` subcommand token is selected.
+    @details The standalone group contains only the bare `test-static-check` subcommand
+      (SRS-240, SRS-657); the legacy `--test-static-check` flag form is not parsed
+      (SRS-658). The former `--files-*` and project-scan analysis flags were converted
+      to bare subcommands (SRS-408) whose base requirements follow SRS-396 and SRS-410.
     """
-    return getattr(args, "test_static_check", None) is not None
+    return getattr(args, "command", None) == "test-static-check"
 
 
 def _is_project_scan_command(args: Namespace) -> bool:
     """!
-    @brief Check if the parsed args contain a project-scan command.
+    @brief Check if the parsed args select a project-scan command.
     @param args Parsed CLI namespace.
-    @return True when any project-scan flag is present.
-    @details Project-scan commands: `--git-check`, `--docs-check`, `--git-wt-name`,
-      `--git-wt-create`, and `--git-wt-delete`. The analysis commands were converted
+    @return True when any project-scan subcommand token is selected.
+    @details Project-scan bare subcommands: `git-check`, `docs-check`, `git-wt-name`,
+      `git-wt-create`, and `git-wt-delete` (SRS-657); the legacy `--`-prefixed flag forms
+      are not parsed (SRS-658). The analysis commands were converted
       to bare subcommands (SRS-408) and `--git-path` was removed (SRS-333, SRS-334).
     """
-    return bool(
-        getattr(args, "git_check", False)
-        or getattr(args, "docs_check", False)
-        or getattr(args, "git_wt_name", False)
-        or getattr(args, "git_wt_create", None)
-        or getattr(args, "git_wt_delete", None)
-    )
+    return getattr(args, "command", None) in {
+        "git-check",
+        "docs-check",
+        "git-wt-name",
+        "git-wt-create",
+        "git-wt-delete",
+    }
 
 
 def _is_directory_config_command(args: Namespace) -> bool:
     """!
-    @brief Check if args request a directory configuration command.
+    @brief Check if args select a directory configuration subcommand.
     @param args Parsed CLI namespace.
-    @return True when any `--set-*-dir` flag is present.
-    @details Configuration commands persist project-relative directories and therefore
+    @return True when any bare `set-*-dir` subcommand token is selected.
+    @details Configuration subcommands persist project-relative directories and therefore
       require `--prj-base` without activating the installation flow (SRS-396, SRS-398,
-      SRS-399, SRS-400).
+      SRS-399, SRS-400, SRS-657); the legacy `--`-prefixed flag forms are not parsed
+      (SRS-658).
     """
-    return bool(
-        getattr(args, "set_docs_dir", None) is not None
-        or getattr(args, "set_src_dir", None)
-        or getattr(args, "set_tests_dir", None) is not None
-    )
+    return getattr(args, "command", None) in {
+        "set-docs-dir",
+        "set-src-dir",
+        "set-tests-dir",
+    }
 
 
 def _require_prj_base(args: Namespace) -> Path:
@@ -3807,7 +3837,7 @@ def _require_git_base(args: Namespace) -> Path:
 
 def run_git_check(args: Namespace) -> None:
     """!
-    @brief Execute --git-check: verify clean git status and valid HEAD.
+    @brief Execute git-check: verify clean git status and valid HEAD.
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError On git status unclear or when `--git-base` is outside a git repository.
@@ -3839,7 +3869,7 @@ def run_git_check(args: Namespace) -> None:
 
 def run_docs_check(args: Namespace) -> None:
     """!
-    @brief Execute --docs-check: verify existence of REQUIREMENTS.md, WORKFLOW.md, REFERENCES.md.
+    @brief Execute docs-check: verify existence of REQUIREMENTS.md, WORKFLOW.md, REFERENCES.md.
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError If any required doc file is missing.
@@ -3869,7 +3899,7 @@ def run_docs_check(args: Namespace) -> None:
 
 def run_git_wt_name(args: Namespace) -> None:
     """!
-    @brief Execute --git-wt-name: print standardized worktree name.
+    @brief Execute git-wt-name: print standardized worktree name.
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @satisfies SRS-318, SRS-319, SRS-391, SRS-397
@@ -3924,7 +3954,7 @@ def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool:
 
 def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> None:
     """!
-    @brief Roll back worktree and branch created by --git-wt-create on post-create failure.
+    @brief Roll back worktree and branch created by git-wt-create on post-create failure.
     @param git_path Absolute git root path used as command cwd.
     @param wt_path Absolute worktree path to remove.
     @param wt_name Exact branch name to delete.
@@ -3961,7 +3991,7 @@ def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> No
 
 def run_git_wt_create(args: Namespace) -> None:
     """!
-    @brief Execute --git-wt-create: create a git worktree, branch, and .venv seeding from --prj-base.
+    @brief Execute git-wt-create: create a git worktree, branch, and .venv seeding from --prj-base.
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError On invalid name, missing or invalid `--prj-base` (SRS-395), git command failure, or when CWD is outside a git repository.
@@ -4017,7 +4047,7 @@ def run_git_wt_create(args: Namespace) -> None:
 
 def run_git_wt_delete(args: Namespace) -> None:
     """!
-    @brief Execute --git-wt-delete: remove a git worktree and branch by name.
+    @brief Execute git-wt-delete: remove a git worktree and branch by name.
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError On invalid name or git removal failure.
@@ -4807,8 +4837,28 @@ def main(argv: Optional[list[str]] = None) -> int:
             run_config_commands(args)
             if getattr(args, "command", None) is None:
                 return 0
-        # Bare subcommands (SRS-408, SRS-280).
+        # Bare subcommands (SRS-408, SRS-280) plus the SRS-657 git, docs, directory
+        # configuration, and static-check testbed subcommands.
         command = getattr(args, "command", None)
+        # Standalone static-check testbed command (SRS-240)
+        if _is_standalone_command(args):
+            from .static_check import run_static_check
+
+            rc = run_static_check(args.test_static_check)
+            return rc
+        # Project scan commands (git and docs); bare subcommand tokens per SRS-657.
+        if _is_project_scan_command(args):
+            if command == "git-check":
+                run_git_check(args)
+            elif command == "docs-check":
+                run_docs_check(args)
+            elif command == "git-wt-name":
+                run_git_wt_name(args)
+            elif command == "git-wt-create":
+                run_git_wt_create(args)
+            elif command == "git-wt-delete":
+                run_git_wt_delete(args)
+            return 0
         if command == "install":
             run_install(args)
             return 0
@@ -4844,25 +4894,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                 run_find(args)
             elif command == "static-check":
                 return run_project_static_check_cmd(args)
-            return 0
-        # Standalone static-check testbed command (SRS-240)
-        if _is_standalone_command(args):
-            from .static_check import run_static_check
-
-            rc = run_static_check(args.test_static_check)
-            return rc
-        # Project scan commands (git and docs)
-        if _is_project_scan_command(args):
-            if getattr(args, "git_check", False):
-                run_git_check(args)
-            elif getattr(args, "docs_check", False):
-                run_docs_check(args)
-            elif getattr(args, "git_wt_name", False):
-                run_git_wt_name(args)
-            elif getattr(args, "git_wt_create", None):
-                run_git_wt_create(args)
-            elif getattr(args, "git_wt_delete", None):
-                run_git_wt_delete(args)
             return 0
         # Install flow: --prj-base optional (SRS-447); a provided base adds the
         # project-side scaffold, validation, and persistence flow (SRS-449).

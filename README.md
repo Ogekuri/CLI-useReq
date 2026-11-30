@@ -179,8 +179,8 @@ req --unset PATH             # restore the schema default or remove the addresse
 
 ### Project directories
 
-- `--set-docs-dir DOCS_DIR`, `--set-src-dir SRC_DIR` (repeatable), and `--set-tests-dir TESTS_DIR` persist project-relative directory values (each requires `--prj-base`; values must resolve under it). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from these values, defaulting to `usereq/docs`, `src`, and `tests` when unset.
-- The same values are readable and writable through `Configuration:docs-dir`, `Configuration:src-dir`, and `Configuration:tests-dir` (`--set-docs-dir` and `--set Configuration:docs-dir` are equivalent storage operations).
+- The `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, and `set-tests-dir TESTS_DIR` subcommands persist project-relative directory values (each requires `--prj-base`; values must resolve under it). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from these values, defaulting to `usereq/docs`, `src`, and `tests` when unset.
+- The same values are readable and writable through `Configuration:docs-dir`, `Configuration:src-dir`, and `Configuration:tests-dir` (`set-docs-dir` and `--set Configuration:docs-dir` are equivalent storage operations).
 - Defaults when the configuration stores no value: `usereq/docs` (documentation), `src` (sources), `tests` (tests).
 - `install` never creates project directories; configured paths are resolved only by the commands that consume them.
 
@@ -250,7 +250,7 @@ Pre-flight: before executing any checker, availability is verified — `Dummy` a
 
 Each stored entry exposes the fields `module`, `cmd`, and `params` as writable config paths (e.g. `Configuration:static-check:Python:0:module`); run `req --info Configuration:static-check` for the complete entry schema and copyable commands.
 
-A standalone testbed is available: `req --test-static-check {dummy,pylance,ruff,command <cmd>} [FILES...]`, where `[FILES]` may be files, directories (direct children only), or glob patterns including `**` recursive expansion.
+A standalone testbed is available: `req test-static-check {dummy,pylance,ruff,command <cmd>} [FILES...]`, where `[FILES]` may be files, directories (direct children only), or glob patterns including `**` recursive expansion.
 
 ### Static-check installation audit
 
@@ -266,8 +266,8 @@ req audit    # audit static-check tool installation; --prj-base is optional
 
 `req` can be run from any directory. Two path arguments drive location resolution:
 
-- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`--docs-check`, `--set-*-dir`, and the project-scan subcommands `tokens`, `references`, `compress`, `find`, `static-check`, `files-static-check`); the `install` subcommand neither requires nor accepts it, while `audit` accepts it as optional context.
-- `--git-base <git-repository-folder>` — mandatory for the git commands (`--git-check`, `--git-wt-name`, `--git-wt-create`, `--git-wt-delete`); not required by any analysis subcommand.
+- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `references`, `compress`, `find`, `static-check`, `files-static-check`); the `install` subcommand neither requires nor accepts it, while `audit` accepts it as optional context.
+- `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); not required by any analysis subcommand.
 - `--prj-base` and `--git-base` are never persisted in `~/.config/usereq/config.json`.
 - The configuration commands `--print`, `--info`, `--print-raw`, `--get`, `--set`, and `--unset` require neither base argument; paths are resolved from the configuration schema, not from a project.
 
@@ -317,13 +317,13 @@ Notes:
 - **Zig**: FUNCTION, STRUCT, ENUM, UNION, CONSTANT, VARIABLE, IMPORT
 - **Elixir**: MODULE, FUNCTION, PROTOCOL, IMPL, STRUCT, IMPORT
 
-### Git and docs commands
+### Git and docs subcommands
 
-- `--git-check` — verify clean working tree and valid HEAD in the `--git-base` repository (requires `--git-base`).
-- `--docs-check` — verify existence of `REQUIREMENTS.md`, `WORKFLOW.md`, and `REFERENCES.md` in the configured `docs-dir` (requires `--prj-base`).
-- `--git-wt-name` — print a standardized worktree name `useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>` (requires `--git-base`).
-- `--git-wt-create WT_NAME` — create an isolated git worktree and branch with the given name under the `--git-base` repository; copies `.venv` from `--prj-base` into the new worktree when it exists (requires both `--git-base` and `--prj-base`).
-- `--git-wt-delete WT_NAME` — force-remove the exact target worktree and branch by name (requires `--git-base`).
+- `git-check` — verify clean working tree and valid HEAD in the `--git-base` repository (requires `--git-base`).
+- `docs-check` — verify existence of `REQUIREMENTS.md`, `WORKFLOW.md`, and `REFERENCES.md` in the configured `docs-dir` (requires `--prj-base`).
+- `git-wt-name` — print a standardized worktree name `useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>` (requires `--git-base`).
+- `git-wt-create WT_NAME` — create an isolated git worktree and branch with the given name under the `--git-base` repository; copies `.venv` from `--prj-base` into the new worktree when it exists (requires both `--git-base` and `--prj-base`).
+- `git-wt-delete WT_NAME` — force-remove the exact target worktree and branch by name (requires `--git-base`).
 
 ### Other flags
 

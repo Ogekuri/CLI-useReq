@@ -131,7 +131,7 @@
           - `apply_unset(...)`: apply the reset to a validated copy and compact array indices (SRS-530, SRS-533) [`src/usereq/config_cli.py`]
           - `write_config(...)`: atomically persist the payload (SRS-531) [`src/usereq/config_cli.py`]
         - `handle_print_raw(...)`: emit the unmodified configuration file bytes (SRS-528) [`src/usereq/config_cli.py`]
-    - `_is_directory_config_command(...)`: detect `--set-docs-dir`/`--set-src-dir`/`--set-tests-dir` command path [`src/usereq/cli.py`]
+    - `_is_directory_config_command(...)`: detect the `set-docs-dir`/`set-src-dir`/`set-tests-dir` bare subcommand path (SRS-657) [`src/usereq/cli.py`]
       - `run_set_directories(...)`: persist project-relative directory values into the user-global configuration while preserving unrelated keys [`src/usereq/cli.py`]
         - `_require_prj_base(...)`: resolve the mandatory `--prj-base` project base [`src/usereq/cli.py`]
         - `make_relative_if_contains_project(...)`: normalize supplied paths against the project base [`src/usereq/cli.py`]
@@ -152,6 +152,37 @@
           - `_validate_enable_static_check_command_executables(...)`: validate local executability of command-based checkers [`src/usereq/cli.py`]
         - `apply_disable_static_check_specs(...)`: remove exact identity-matching entries or whole language keys, persisting the `"static-check"` object even when empty so explicit configuration suppresses the SRS-424 defaults (SRS-414, SRS-424) [`src/usereq/cli.py`]
         - `apply_auto_install_config(...)`: persist the `"auto-install"` boolean (SRS-420) [`src/usereq/cli.py`]
+    - `_is_standalone_command(...)`: detect the standalone `test-static-check` bare subcommand path (SRS-240, SRS-657) [`src/usereq/cli.py`]
+      - external boundaries: `usereq.static_check.run_static_check` imported at dispatch
+    - `_is_project_scan_command(...)`: detect the project-scan bare subcommand path for the git and docs commands (SRS-657) [`src/usereq/cli.py`]
+      - `run_git_check(...)`: execute `git-check` verifying clean git status and valid HEAD in the `--git-base` repository, printing `ERROR: Git status unclear!` to stdout only on failure (SRS-312) [`src/usereq/cli.py`]
+        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
+          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
+          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
+        - external boundaries: `subprocess.run(["bash", "-c", ...])` git status command
+      - `run_docs_check(...)`: execute `docs-check` verifying existence of REQUIREMENTS.md, WORKFLOW.md, REFERENCES.md [`src/usereq/cli.py`]
+        - `_require_prj_base(...)`: resolve the mandatory `--prj-base` project base [`src/usereq/cli.py`]
+        - `load_full_config(...)`: load `docs-dir` from `~/.config/usereq/config.json` [`src/usereq/cli.py`]
+      - `run_git_wt_name(...)`: execute `git-wt-name` printing standardized worktree name `useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>` with PROJECT derived from the `--git-base` repository root [`src/usereq/cli.py`]
+        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
+          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
+          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
+        - `sanitize_branch_name(...)`: replace path-incompatible characters with `-` [`src/usereq/cli.py`]
+        - external boundaries: `subprocess.run(["git", "branch", "--show-current"], ...)` branch name resolution
+      - `run_git_wt_create(...)`: execute `git-wt-create` creating worktree+branch under the `--git-base` repository, copying `.venv` only from the mandatory `--prj-base` when present (SRS-320, SRS-335, SRS-395), never changing caller cwd, and rolling back exact created worktree/branch on post-create failure [`src/usereq/cli.py`]
+        - `validate_wt_name(...)`: validate worktree/branch name against invalid character regex [`src/usereq/cli.py`]
+        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
+          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
+          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
+        - `_require_prj_base(...)`: resolve the mandatory `--prj-base` project base supplying the `.venv` copy source [`src/usereq/cli.py`]
+        - `_rollback_worktree_create(...)`: force-remove exact worktree and branch on post-create failure [`src/usereq/cli.py`]
+        - external boundaries: `subprocess.run(["git", "worktree", "add", ...])` worktree creation, `shutil.copytree(...)` `.venv` copy
+      - `run_git_wt_delete(...)`: execute `git-wt-delete` by validating exact target path/ref only against `--git-base` paths, then force-removing the exact target worktree/branch even with pending target changes [`src/usereq/cli.py`]
+        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
+          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
+          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
+        - `_worktree_path_exists_exact(...)`: verify exact worktree path via `git worktree list --porcelain` [`src/usereq/cli.py`]
+        - external boundaries: `subprocess.run(["git", "worktree", "remove", ...])` and `subprocess.run(["git", "branch", "-D", ...])` worktree/branch removal
     - lifecycle subcommand dispatch on `args.command` for the bare `install`, `uninstall`, `show`, and `audit` subcommands (SRS-280, SRS-621) [`src/usereq/cli.py`]
       - `run_install(...)`: install or update the providers persisted under `"providers"` into user-level directories with the installation summary report; performs no project-side operations and does not consume `--prj-base` (SRS-418, SRS-447, SRS-448) [`src/usereq/cli.py`]
         - `run(...)`: config-driven installation/update flow [`src/usereq/cli.py`]
@@ -245,37 +276,6 @@
             - `_directory_command(...)`: build the checker subprocess argument vector; Command `cargo` crate-level commands omit the target path and exclusion tokens (SRS-633, SRS-634) [`src/usereq/static_check.py`]
             - `_directory_cwd(...)`: resolve the subprocess working directory; None inherits the process working directory, the scanned root for Command `cargo` (SRS-633) [`src/usereq/static_check.py`]
             - external boundaries: `subprocess.run(...)` recursive pyright/ruff/Command invocations on directory targets; Command `cargo` subprocesses execute with cwd at the scanned root
-    - `_is_standalone_command(...)`: detect the standalone `--test-static-check` command path (SRS-240) [`src/usereq/cli.py`]
-      - external boundaries: `usereq.static_check.run_static_check` imported at dispatch
-    - `_is_project_scan_command(...)`: detect project-scan command path for git and docs commands [`src/usereq/cli.py`]
-      - `run_git_check(...)`: execute `--git-check` verifying clean git status and valid HEAD in the `--git-base` repository, printing `ERROR: Git status unclear!` to stdout only on failure (SRS-312) [`src/usereq/cli.py`]
-        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
-          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
-          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
-        - external boundaries: `subprocess.run(["bash", "-c", ...])` git status command
-      - `run_docs_check(...)`: execute `--docs-check` verifying existence of REQUIREMENTS.md, WORKFLOW.md, REFERENCES.md [`src/usereq/cli.py`]
-        - `_require_prj_base(...)`: resolve the mandatory `--prj-base` project base [`src/usereq/cli.py`]
-        - `load_full_config(...)`: load `docs-dir` from `~/.config/usereq/config.json` [`src/usereq/cli.py`]
-      - `run_git_wt_name(...)`: execute `--git-wt-name` printing standardized worktree name `useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>` with PROJECT derived from the `--git-base` repository root [`src/usereq/cli.py`]
-        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
-          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
-          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
-        - `sanitize_branch_name(...)`: replace path-incompatible characters with `-` [`src/usereq/cli.py`]
-        - external boundaries: `subprocess.run(["git", "branch", "--show-current"], ...)` branch name resolution
-      - `run_git_wt_create(...)`: execute `--git-wt-create` creating worktree+branch under the `--git-base` repository, copying `.venv` only from the mandatory `--prj-base` when present (SRS-320, SRS-335, SRS-395), never changing caller cwd, and rolling back exact created worktree/branch on post-create failure [`src/usereq/cli.py`]
-        - `validate_wt_name(...)`: validate worktree/branch name against invalid character regex [`src/usereq/cli.py`]
-        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
-          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
-          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
-        - `_require_prj_base(...)`: resolve the mandatory `--prj-base` project base supplying the `.venv` copy source [`src/usereq/cli.py`]
-        - `_rollback_worktree_create(...)`: force-remove exact worktree and branch on post-create failure [`src/usereq/cli.py`]
-        - external boundaries: `subprocess.run(["git", "worktree", "add", ...])` worktree creation, `shutil.copytree(...)` `.venv` copy
-      - `run_git_wt_delete(...)`: execute `--git-wt-delete` by validating exact target path/ref only against `--git-base` paths, then force-removing the exact target worktree/branch even with pending target changes [`src/usereq/cli.py`]
-        - `_require_git_base(...)`: resolve the mandatory `--git-base` repository root [`src/usereq/cli.py`]
-          - `_require_git_base_value(...)`: validate `--git-base` presence and existence [`src/usereq/cli.py`]
-          - `resolve_git_root(...)`: execute `git rev-parse --show-toplevel` in `--git-base` [`src/usereq/cli.py`]
-        - `_worktree_path_exists_exact(...)`: verify exact worktree path via `git worktree list --porcelain` [`src/usereq/cli.py`]
-        - external boundaries: `subprocess.run(["git", "worktree", "remove", ...])` and `subprocess.run(["git", "branch", "-D", ...])` worktree/branch removal
     - `run(...)`: initialization command path installing the skills of persisted providers into user-level CLI directories only; loads the persisted `"providers"` names (SRS-064, SRS-279) and requires at least one enabled provider (SRS-035), installs `req-<prompt_name>/SKILL.md` artifacts under the user HOME hardcoded skills roots (SRS-381..SRS-386, SRS-464, SRS-486, SRS-493), substitutes home-relative packaged guidelines and templates paths (SRS-360, SRS-402, SRS-403, SRS-498) and configured directory tokens `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` (SRS-500..SRS-502) without following or resolving symbolic links in substitution sources (SRS-504..SRS-506), prints the compact packaged-resource report followed by the installation summary report (SRS-513..SRS-516, SRS-049), and never rewrites the user-global configuration file; `--prj-base` is neither defined nor consumed (SRS-447, SRS-448) and project scaffolding, containment validation, and directory persistence are removed legacy behaviors (SRS-363, SRS-407, SRS-449) [`src/usereq/cli.py`]
       - `load_persisted_providers(...)`: load persisted provider names from `~/.config/usereq/config.json` `"providers"` key, dropping invalid or legacy persisted entries with one English stderr warning each (SRS-064, SRS-279) [`src/usereq/cli.py`]
       - `resolve_provider_configs(...)`: resolve provider names into per-provider enablement maps keyed by provider name; enabling a provider implicitly enables its skills, the only supported artifact (SRS-275, SRS-364) [`src/usereq/cli.py`]
@@ -314,7 +314,7 @@
 - **Type**: Process
 - **Parent Process**: `-`
 - **Entrypoint(s)**: `scripts/test-install.sh` [`scripts/test-install.sh`]
-- **Lifecycle/Trigger**: starts on shell invocation, resolves the target installation path, isolates HOME to a disposable directory, removes generated user-level provider skills directories including `~/.pi/agent/skills` under the disposable HOME, recreates the expected folder scaffold, persists the project-relative docs/src/tests directories through `--set-docs-dir`/`--set-src-dir`/`--set-tests-dir`, prints the installation command, and then invokes `scripts/req.sh` with the canonical smoke-install provider/static-check configuration.
+- **Lifecycle/Trigger**: starts on shell invocation, resolves the target installation path, isolates HOME to a disposable directory, removes generated user-level provider skills directories including `~/.pi/agent/skills` under the disposable HOME, recreates the expected folder scaffold, persists the project-relative docs/src/tests directories through the `set-docs-dir`/`set-src-dir`/`set-tests-dir` bare subcommands, prints the installation command, and then invokes `scripts/req.sh` with the canonical smoke-install provider/static-check configuration.
 - **Internal Call-Trace Tree**
   - `test-install.sh(...)`: disposable installation smoke-test orchestrator [`scripts/test-install.sh`]
     - external boundaries: `rm -rf`, `mkdir -p`, shell directory tests, and child-process invocation of `scripts/req.sh`

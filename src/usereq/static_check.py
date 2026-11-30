@@ -2,7 +2,7 @@
 @file static_check.py
 @brief Static code analysis dispatch module implementing Dummy/Pylance/Ruff/Command check classes.
 @details Provides a class hierarchy for running static analysis tools against resolved file lists.
-  Exposes `run_static_check(argv)` as the primary entry point for `--test-static-check` called
+  Exposes `run_static_check(argv)` as the primary entry point for `test-static-check` called
   from cli.py. Also exposes `parse_enable_static_check`, `dispatch_static_check_for_file`,
   `dispatch_static_check_for_directory`, `dispatch_static_check_config_file`, `entry_scan_by_dir`,
   `entry_config_file_scan_spec`, `entry_config_file_scan_allows`,
@@ -1427,8 +1427,8 @@ class StaticCheckCommand(StaticCheckBase):
 
 def run_static_check(argv: Sequence[str]) -> int:
     """!
-    @brief Parse `--test-static-check` sub-argv and dispatch to the appropriate checker class.
-    @param argv Remaining argument tokens after `--test-static-check` (i.e. [subcommand, ...]).
+    @brief Parse `test-static-check` sub-argv and dispatch to the appropriate checker class.
+    @param argv Remaining argument tokens after `test-static-check` (i.e. [subcommand, ...]).
     @return Process exit code from the selected checker's `run()` method.
     @throws ReqError If subcommand is missing, unknown, or `command` subcommand is missing `cmd`.
     @details
@@ -1452,7 +1452,7 @@ def run_static_check(argv: Sequence[str]) -> int:
     tokens = list(argv)
     if not tokens:
         raise ReqError(
-            "Error: --test-static-check requires a subcommand: dummy, pylance, ruff, command.",
+            "Error: test-static-check requires a subcommand: dummy, pylance, ruff, command.",
             1,
         )
 
@@ -1474,7 +1474,7 @@ def run_static_check(argv: Sequence[str]) -> int:
     elif subcommand == "command":
         if not remaining:
             raise ReqError(
-                "Error: --test-static-check command requires a <cmd> argument.", 1
+                "Error: test-static-check command requires a <cmd> argument.", 1
             )
         cmd = remaining[0]
         remaining = remaining[1:]
@@ -1484,7 +1484,7 @@ def run_static_check(argv: Sequence[str]) -> int:
         )
     else:
         raise ReqError(
-            f"Error: unknown --test-static-check subcommand '{subcommand}'. "
+            f"Error: unknown test-static-check subcommand '{subcommand}'. "
             "Valid subcommands: dummy, pylance, ruff, command.",
             1,
         )

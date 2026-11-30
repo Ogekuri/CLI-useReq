@@ -957,7 +957,7 @@ class TestUserLevelPathHelpers(unittest.TestCase):
 
 
 class TestGitCheckCommand(HomeIsolatedTestCase):
-    """SRS-311/SRS-312/SRS-391: --git-check executes git in --git-base."""
+    """SRS-311/SRS-312/SRS-391: git-check executes git in --git-base."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -974,7 +974,7 @@ class TestGitCheckCommand(HomeIsolatedTestCase):
                 patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
                 patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
             ):
-                rc = cli.main(["--git-check", "--git-base", str(self.TEST_DIR)])
+                rc = cli.main(["git-check", "--git-base", str(self.TEST_DIR)])
             self.assertEqual(rc, 0)
             self.assertEqual(mock_stdout.getvalue(), "")
             self.assertEqual(mock_stderr.getvalue(), "")
@@ -992,7 +992,7 @@ class TestGitCheckCommand(HomeIsolatedTestCase):
                 patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
                 patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
             ):
-                rc = cli.main(["--git-check", "--git-base", str(self.TEST_DIR)])
+                rc = cli.main(["git-check", "--git-base", str(self.TEST_DIR)])
             self.assertNotEqual(rc, 0)
             self.assertIn("ERROR: Git status unclear!", mock_stdout.getvalue())
             self.assertEqual(
@@ -1002,12 +1002,12 @@ class TestGitCheckCommand(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_git_check_requires_git_base(self) -> None:
-        """SRS-397/SRS-405: --git-check without --git-base exits with code 1."""
+        """SRS-397/SRS-405: git-check without --git-base exits with code 1."""
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
             patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
         ):
-            rc = cli.main(["--git-check"])
+            rc = cli.main(["git-check"])
         self.assertEqual(rc, 1)
         self.assertIn("--git-base", mock_stderr.getvalue())
 
@@ -1018,14 +1018,14 @@ class TestGitCheckCommand(HomeIsolatedTestCase):
         try:
             os.chdir(non_git)
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
-                rc = cli.main(["--git-check", "--git-base", str(non_git)])
+                rc = cli.main(["git-check", "--git-base", str(non_git)])
             self.assertNotEqual(rc, 0)
         finally:
             os.chdir(prev_cwd)
 
 
 class TestDocsCheckCommand(HomeIsolatedTestCase):
-    """SRS-313..SRS-317: --docs-check uses docs-dir from the global configuration."""
+    """SRS-313..SRS-317: docs-check uses docs-dir from the global configuration."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -1048,7 +1048,7 @@ class TestDocsCheckCommand(HomeIsolatedTestCase):
         for name in ("REQUIREMENTS.md", "WORKFLOW.md", "REFERENCES.md"):
             (self.TEST_DIR / "docs" / name).write_text("doc\n", encoding="utf-8")
         with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
-            rc = cli.main(["--docs-check", "--prj-base", str(self.TEST_DIR)])
+            rc = cli.main(["docs-check", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
 
     def test_docs_check_missing_requirements(self) -> None:
@@ -1058,23 +1058,23 @@ class TestDocsCheckCommand(HomeIsolatedTestCase):
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
             patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
         ):
-            rc = cli.main(["--docs-check", "--prj-base", str(self.TEST_DIR)])
+            rc = cli.main(["docs-check", "--prj-base", str(self.TEST_DIR)])
         self.assertNotEqual(rc, 0)
         self.assertIn("REQUIREMENTS.md", mock_stdout.getvalue())
 
     def test_docs_check_requires_prj_base(self) -> None:
-        """SRS-396/SRS-405: --docs-check without --prj-base exits with code 1."""
+        """SRS-396/SRS-405: docs-check without --prj-base exits with code 1."""
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
             patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
         ):
-            rc = cli.main(["--docs-check"])
+            rc = cli.main(["docs-check"])
         self.assertEqual(rc, 1)
         self.assertIn("--prj-base", mock_stderr.getvalue())
 
 
 class TestGitWtNameCommand(HomeIsolatedTestCase):
-    """SRS-318/SRS-319/SRS-391: --git-wt-name uses --git-base."""
+    """SRS-318/SRS-319/SRS-391: git-wt-name uses --git-base."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -1090,7 +1090,7 @@ class TestGitWtNameCommand(HomeIsolatedTestCase):
                 patch("usereq.cli.maybe_notify_newer_version", autospec=True),
                 patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
             ):
-                rc = cli.main(["--git-wt-name", "--git-base", str(self.TEST_DIR)])
+                rc = cli.main(["git-wt-name", "--git-base", str(self.TEST_DIR)])
             self.assertEqual(rc, 0)
             value = mock_stdout.getvalue().strip()
         finally:
@@ -1107,7 +1107,7 @@ class TestGitWtNameCommand(HomeIsolatedTestCase):
         try:
             os.chdir(non_git)
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
-                rc = cli.main(["--git-wt-name", "--git-base", str(non_git)])
+                rc = cli.main(["git-wt-name", "--git-base", str(non_git)])
             self.assertNotEqual(rc, 0)
         finally:
             os.chdir(prev_cwd)
@@ -1136,7 +1136,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(self.TEST_DIR)
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 rc = cli.main(
-                    ["--git-wt-create", "bad/name", "--git-base", str(self.TEST_DIR)]
+                    ["git-wt-create", "bad/name", "--git-base", str(self.TEST_DIR)]
                 )
             self.assertNotEqual(rc, 0)
         finally:
@@ -1148,7 +1148,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(self.TEST_DIR)
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 cli.main(
-                    ["--git-wt-create", "in valid", "--git-base", str(self.TEST_DIR)]
+                    ["git-wt-create", "in valid", "--git-base", str(self.TEST_DIR)]
                 )
             self.assertEqual(Path.cwd(), self.TEST_DIR)
         finally:
@@ -1162,7 +1162,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 rc = cli.main(
                     [
-                        "--git-wt-create",
+                        "git-wt-create",
                         "usereq-roundtrip-wt",
                         "--git-base",
                         str(self.TEST_DIR),
@@ -1175,7 +1175,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(Path.cwd(), self.TEST_DIR)
             rc = cli.main(
                 [
-                    "--git-wt-delete",
+                    "git-wt-delete",
                     "usereq-roundtrip-wt",
                     "--git-base",
                     str(self.TEST_DIR),
@@ -1203,7 +1203,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 rc = cli.main(
                     [
-                        "--git-wt-create",
+                        "git-wt-create",
                         "usereq-partial-full",
                         "--git-base",
                         str(self.TEST_DIR),
@@ -1213,7 +1213,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                 )
             self.assertEqual(rc, 0)
             rc = cli.main(
-                ["--git-wt-delete", "usereq-partial", "--git-base", str(self.TEST_DIR)]
+                ["git-wt-delete", "usereq-partial", "--git-base", str(self.TEST_DIR)]
             )
             self.assertNotEqual(rc, 0)
         finally:
@@ -1242,7 +1242,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 rc = cli.main(
                     [
-                        "--git-wt-delete",
+                        "git-wt-delete",
                         "does-not-exist",
                         "--git-base",
                         str(self.TEST_DIR),
@@ -1253,7 +1253,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_wt_create_requires_prj_base(self) -> None:
-        """SRS-320/SRS-395/SRS-461: --git-wt-create without --prj-base exits non-zero."""
+        """SRS-320/SRS-395/SRS-461: git-wt-create without --prj-base exits non-zero."""
         prev_cwd = Path.cwd()
         wt_path = self.TEST_DIR.parent / "usereq-noprj-wt"
         try:
@@ -1264,7 +1264,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             ):
                 rc = cli.main(
                     [
-                        "--git-wt-create",
+                        "git-wt-create",
                         "usereq-noprj-wt",
                         "--git-base",
                         str(self.TEST_DIR),
@@ -1290,7 +1290,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 rc = cli.main(
                     [
-                        "--git-wt-create",
+                        "git-wt-create",
                         "usereq-venv-wt",
                         "--git-base",
                         str(self.TEST_DIR),
@@ -1324,7 +1324,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 rc = cli.main(
                     [
-                        "--git-wt-create",
+                        "git-wt-create",
                         "usereq-noven-wt",
                         "--git-base",
                         str(self.TEST_DIR),
@@ -1361,7 +1361,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
                 rc = cli.main(
                     [
-                        "--git-wt-create",
+                        "git-wt-create",
                         "usereq-nofb-wt",
                         "--git-base",
                         str(self.TEST_DIR),
@@ -1496,7 +1496,7 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         return json.loads(config_path.read_text(encoding="utf-8"))
 
     def test_set_docs_dir_persists_value(self) -> None:
-        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "--set-docs-dir", "docs"])
+        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "set-docs-dir", "docs"])
         self.assertEqual(rc, 0)
         self.assertEqual(self.read_config()["docs-dir"], "docs")
 
@@ -1505,9 +1505,8 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
             [
                 "--prj-base",
                 str(self.TEST_DIR),
-                "--set-src-dir",
+                "set-src-dir",
                 "src",
-                "--set-src-dir",
                 "app",
             ]
         )
@@ -1516,7 +1515,7 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
 
     def test_set_tests_dir_persists_value(self) -> None:
         rc = self.run_cli(
-            ["--prj-base", str(self.TEST_DIR), "--set-tests-dir", "tests"]
+            ["--prj-base", str(self.TEST_DIR), "set-tests-dir", "tests"]
         )
         self.assertEqual(rc, 0)
         self.assertEqual(self.read_config()["tests-dir"], "tests")
@@ -1533,7 +1532,7 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
                 "Python=Pylance",
             ]
         )
-        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "--set-docs-dir", "docs"])
+        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "set-docs-dir", "docs"])
         self.assertEqual(rc, 0)
         data = self.read_config()
         self.assertEqual(data["docs-dir"], "docs")
@@ -1541,9 +1540,9 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.assertEqual(data["static-check"], {"Python": [{"module": "Pylance"}]})
 
     def test_set_directory_requires_prj_base(self) -> None:
-        """SRS-396/SRS-405: --set-docs-dir without --prj-base exits with code 1."""
+        """SRS-396/SRS-405: set-docs-dir without --prj-base exits with code 1."""
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-            rc = self.run_cli(["--set-docs-dir", "docs"])
+            rc = self.run_cli(["set-docs-dir", "docs"])
         self.assertEqual(rc, 1)
         self.assertIn("--prj-base", mock_stderr.getvalue())
 
@@ -1601,6 +1600,25 @@ class TestPrjBaseRequirements(HomeIsolatedTestCase):
             ["--compress"],
             ["--find", "FUNCTION", "x"],
             ["--static-check"],
+        ):
+            with (
+                patch("sys.stderr", new_callable=io.StringIO),
+                self.assertRaises(SystemExit),
+            ):
+                cli.main(legacy)
+
+    def test_legacy_command_flags_are_not_parsed(self) -> None:
+        """SRS-658/SRS-663: legacy --prefixed command forms are rejected."""
+        for legacy in (
+            ["--set-docs-dir", "docs"],
+            ["--set-src-dir", "src"],
+            ["--set-tests-dir", "tests"],
+            ["--test-static-check", "dummy"],
+            ["--git-check"],
+            ["--docs-check"],
+            ["--git-wt-name"],
+            ["--git-wt-create", "wt"],
+            ["--git-wt-delete", "wt"],
         ):
             with (
                 patch("sys.stderr", new_callable=io.StringIO),
