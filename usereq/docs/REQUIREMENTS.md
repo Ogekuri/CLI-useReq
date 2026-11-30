@@ -1,8 +1,8 @@
 ---
 title: "useReq Requirements"
 description: "Software Requirements Specification"
-date: "2026-11-26"
-version: 1.29
+date: "2026-11-30"
+version: 1.30
 author: "Ogekuri"
 scope:
   paths:
@@ -214,6 +214,8 @@ No explicit performance optimizations identified.
 - **SRS-636**: MUST render the top and bottom borders of every CLI-generated table with rounded corner glyphs `╭`, `╮`, `╰`, `╯` joined by `─` segments and `┬`/`┴` column junctions.
 - **SRS-637**: MUST render the header-to-content separator of every CLI-generated table as one double line composed of `╞`, repeated `═` segments, `╪` column junctions, and `╡`.
 - **SRS-638**: MUST render inter-row separators of CLI-generated tables, when a table emits them, as single `├`/`┼`/`┤` lines so only the header separator is double.
+- **SRS-641**: MUST render every structural character of every CLI-generated table using exclusively the base glyph set `╭ ╮ ╰ ╯ │ ─ ┬ ┴ ├ ┼ ┤` plus the separator glyph set `═ ╤ ╧ ╞ ╪ ╡`.
+- **SRS-642**: MUST NOT constrain the color or font of CLI-generated table cell content; table style requirements govern only structural border and separator glyphs.
 
 ### 3.3 Provider Resource Generation
 - **SRS-381**: MUST install provider skills into user-level CLI configuration directories under the user HOME directory and MUST NOT write into project or git-repository directories.

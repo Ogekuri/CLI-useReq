@@ -81,6 +81,52 @@ TABLE_BORDER_GLYPHS = frozenset(
 @details Cell payload characters never appear in this set, so colorization preserves payload text.
 """
 
+TABLE_HEADER_DOWN_JUNCTION = "╤"
+"""! @brief Downward single-vertical double-horizontal junction glyph reserved by the SRS-641 separator vocabulary."""
+
+TABLE_HEADER_UP_JUNCTION = "╧"
+"""! @brief Upward single-vertical double-horizontal junction glyph reserved by the SRS-641 separator vocabulary."""
+
+TABLE_BASE_GLYPHS = frozenset(
+    TABLE_TOP_LEFT
+    + TABLE_TOP_RIGHT
+    + TABLE_BOTTOM_LEFT
+    + TABLE_BOTTOM_RIGHT
+    + TABLE_HORIZONTAL
+    + TABLE_VERTICAL
+    + TABLE_TOP_JUNCTION
+    + TABLE_BOTTOM_JUNCTION
+    + TABLE_ROW_LEFT
+    + TABLE_ROW_JUNCTION
+    + TABLE_ROW_RIGHT
+)
+"""!
+@brief Single-line base glyph set permitted in every CLI-generated table (SRS-641).
+@details Rounded corners `╭╮╰╯`, content separator `│`, horizontal filler `─`, top and bottom column junctions `┬┴`, and inter-row separator junctions `├┼┤`; table cell payload characters never belong to this set.
+@satisfies SRS-641
+"""
+
+TABLE_SEPARATOR_GLYPHS = frozenset(
+    TABLE_HEADER_FILL
+    + TABLE_HEADER_LEFT
+    + TABLE_HEADER_JUNCTION
+    + TABLE_HEADER_RIGHT
+    + TABLE_HEADER_DOWN_JUNCTION
+    + TABLE_HEADER_UP_JUNCTION
+)
+"""!
+@brief Double-line separator glyph set permitted in every CLI-generated table (SRS-641).
+@details Header-separator glyphs `═╞╪╡` emitted by `header_separator` plus the vocabulary-reserved junctions `╤` and `╧`; no composer emits the reserved junctions today.
+@satisfies SRS-641
+"""
+
+TABLE_STRUCTURAL_GLYPHS = TABLE_BASE_GLYPHS | TABLE_SEPARATOR_GLYPHS
+"""!
+@brief Complete structural glyph vocabulary of every CLI-generated table (SRS-641).
+@details Union of `TABLE_BASE_GLYPHS` and `TABLE_SEPARATOR_GLYPHS`; every structural character of every CLI-generated table MUST belong to this 17-glyph set (SRS-641), while cell content colors and fonts stay unconstrained (SRS-642).
+@satisfies SRS-641, SRS-642
+"""
+
 
 def top_border(widths: Sequence[int]) -> str:
     """!

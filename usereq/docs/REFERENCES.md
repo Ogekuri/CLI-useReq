@@ -3076,7 +3076,7 @@ subprocess working directory resolved by `_directory_cwd` (SRS-633).
 
 ---
 
-# table_style.py | Python | 153L | 20 symbols | 2 imports | 21 comments
+# table_style.py | Python | 199L | 25 symbols | 2 imports | 26 comments
 > Path: `src/usereq/table_style.py`
 - @brief Canonical glyph set and border composers for every CLI-generated table.
 - @details Single authoritative definition of the CLI table rendering style (SRS-636,
@@ -3126,30 +3126,46 @@ from typing import Sequence
 - @brief Double-line column junction glyph of the header separator (SRS-637)."""
 - var `TABLE_BORDER_GLYPHS = frozenset(` (L62)
 - @brief Double-line right junction glyph of the header separator (SRS-637)."""
-### fn `def top_border(widths: Sequence[int]) -> str` (L85-101)
+- var `TABLE_HEADER_DOWN_JUNCTION = "╤"` (L84)
 - @brief Every structural table glyph subject to ANSI border colorization (SRS-049).
-- @brief Render the rounded top border line of one table.
 - @details Cell payload characters never appear in this set, so colorization preserves payload text.
+- var `TABLE_HEADER_UP_JUNCTION = "╧"` (L87)
+- @brief Downward single-vertical double-horizontal junction glyph reserved by the SRS-641 separator vocabulary."""
+- var `TABLE_BASE_GLYPHS = frozenset(` (L90)
+- @brief Upward single-vertical double-horizontal junction glyph reserved by the SRS-641 separator vocabulary."""
+- var `TABLE_SEPARATOR_GLYPHS = frozenset(` (L109)
+- @brief Single-line base glyph set permitted in every CLI-generated table (SRS-641).
+- @details Rounded corners `╭╮╰╯`, content separator `│`, horizontal filler `─`, top and bottom column junctions `┬┴`, and inter-row separator junctions `├┼┤`; table cell payload characters never belong to this set.
+- @satisfies SRS-641
+- var `TABLE_STRUCTURAL_GLYPHS = TABLE_BASE_GLYPHS | TABLE_SEPARATOR_GLYPHS` (L123)
+- @brief Double-line separator glyph set permitted in every CLI-generated table (SRS-641).
+- @details Header-separator glyphs `═╞╪╡` emitted by `header_separator` plus the vocabulary-reserved junctions `╤` and `╧`; no composer emits the reserved junctions today.
+- @satisfies SRS-641
+### fn `def top_border(widths: Sequence[int]) -> str` (L131-147)
+- @brief Complete structural glyph vocabulary of every CLI-generated table (SRS-641).
+- @brief Render the rounded top border line of one table.
+- @details Union of `TABLE_BASE_GLYPHS` and `TABLE_SEPARATOR_GLYPHS`; every structural character of every CLI-generated table MUST belong to this 17-glyph set (SRS-641), while cell content colors and fonts stay unconstrained (SRS-642).
 - @details Composes TABLE_TOP_LEFT, one TABLE_HORIZONTAL filler segment of `width + 2` cells per column (one padding space per cell side), TABLE_TOP_JUNCTION between adjacent columns, and TABLE_TOP_RIGHT (SRS-636).
 - @param widths {Sequence[int]} Column widths, one entry per table column.
 - @return {str} Top border line such as `╭─────┬───────╮`.
+- @satisfies SRS-641, SRS-642
 - @satisfies SRS-636
 
-### fn `def header_separator(widths: Sequence[int]) -> str` (L102-121)
+### fn `def header_separator(widths: Sequence[int]) -> str` (L148-167)
 - @brief Render the double-line separator between the header row and the content rows.
 - @details Composes TABLE_HEADER_LEFT, one TABLE_HEADER_FILL segment of `width + 2` cells per column, TABLE_HEADER_JUNCTION between adjacent columns, and TABLE_HEADER_RIGHT (SRS-637). Rendered exactly once per table, directly below the header row, so it stays the only double line of the table.
 - @param widths {Sequence[int]} Column widths, one entry per table column.
 - @return {str} Header separator line such as `╞═════╪═══════╡`.
 - @satisfies SRS-637
 
-### fn `def row_separator(widths: Sequence[int]) -> str` (L122-138)
+### fn `def row_separator(widths: Sequence[int]) -> str` (L168-184)
 - @brief Render the single-line separator between two content rows.
 - @details Composes TABLE_ROW_LEFT, one TABLE_HORIZONTAL filler segment of `width + 2` cells per column, TABLE_ROW_JUNCTION between adjacent columns, and TABLE_ROW_RIGHT (SRS-638). Emitted only by tables that separate content rows.
 - @param widths {Sequence[int]} Column widths, one entry per table column.
 - @return {str} Inter-row separator line such as `├─────┼───────┤`.
 - @satisfies SRS-638
 
-### fn `def bottom_border(widths: Sequence[int]) -> str` (L139-154)
+### fn `def bottom_border(widths: Sequence[int]) -> str` (L185-200)
 - @brief Render the rounded bottom border line of one table.
 - @details Composes TABLE_BOTTOM_LEFT, one TABLE_HORIZONTAL filler segment of `width + 2` cells per column, TABLE_BOTTOM_JUNCTION between adjacent columns, and TABLE_BOTTOM_RIGHT (SRS-636).
 - @param widths {Sequence[int]} Column widths, one entry per table column.
@@ -3175,10 +3191,15 @@ from typing import Sequence
 |`TABLE_HEADER_JUNCTION`|var|pub|56||
 |`TABLE_HEADER_RIGHT`|var|pub|59||
 |`TABLE_BORDER_GLYPHS`|var|pub|62||
-|`top_border`|fn|pub|85-101|def top_border(widths: Sequence[int]) -> str|
-|`header_separator`|fn|pub|102-121|def header_separator(widths: Sequence[int]) -> str|
-|`row_separator`|fn|pub|122-138|def row_separator(widths: Sequence[int]) -> str|
-|`bottom_border`|fn|pub|139-154|def bottom_border(widths: Sequence[int]) -> str|
+|`TABLE_HEADER_DOWN_JUNCTION`|var|pub|84||
+|`TABLE_HEADER_UP_JUNCTION`|var|pub|87||
+|`TABLE_BASE_GLYPHS`|var|pub|90||
+|`TABLE_SEPARATOR_GLYPHS`|var|pub|109||
+|`TABLE_STRUCTURAL_GLYPHS`|var|pub|123||
+|`top_border`|fn|pub|131-147|def top_border(widths: Sequence[int]) -> str|
+|`header_separator`|fn|pub|148-167|def header_separator(widths: Sequence[int]) -> str|
+|`row_separator`|fn|pub|168-184|def row_separator(widths: Sequence[int]) -> str|
+|`bottom_border`|fn|pub|185-200|def bottom_border(widths: Sequence[int]) -> str|
 
 
 ---
