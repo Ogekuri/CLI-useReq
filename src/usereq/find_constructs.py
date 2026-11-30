@@ -11,10 +11,9 @@ import os
 import re
 import sys
 
+from .compress import detect_language
 from .doxygen_parser import format_doxygen_fields_as_markdown, parse_doxygen_comment
 from .source_analyzer import SourceAnalyzer
-from .compress import detect_language
-
 
 # ── Language-specific TAG support map ────────────────────────────────────────
 LANGUAGE_TAGS = {
@@ -185,8 +184,7 @@ def format_construct(
     code_lines = source_lines[element.line_start - 1:element.line_end]
     numbered_lines = []
     for offset, line in enumerate(code_lines):
-        if line.endswith("\n"):
-            line = line[:-1]
+        line = line.removesuffix("\n")
         numbered_lines.append(f"{element.line_start + offset}: {line}")
     formatted = "\n".join(numbered_lines)
 
@@ -281,7 +279,7 @@ def find_constructs_in_files(
                     print(f"  SKIP  {fpath} (no matches)", file=sys.stderr)
                 skip_count += 1
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- per-file resilience guard
             if verbose:
                 print(f"  FAIL  {fpath} ({e})", file=sys.stderr)
             fail_count += 1

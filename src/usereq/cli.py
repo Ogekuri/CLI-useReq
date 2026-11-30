@@ -9,25 +9,27 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
+import copy
 import json
 import os
 import platform
 import re
 import shutil
-import sys
 import subprocess
+import sys
 import textwrap
 import time
 import tomllib
 import urllib.error
 import urllib.request
-import copy
-import yaml
 from argparse import Namespace
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any
+
+import yaml
 
 from . import config_cli
 from .config_schema import (
@@ -932,7 +934,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def parse_args(argv: Optional[list[str]] = None) -> Namespace:
+def parse_args(argv: list[str] | None = None) -> Namespace:
     """!
     @brief Parses command-line arguments into a namespace.
         @param argv List of arguments (defaults to sys.argv).
@@ -951,13 +953,13 @@ def load_package_version() -> str:
     """
     init_path = Path(__file__).resolve().parent / "__init__.py"
     text = init_path.read_text(encoding="utf-8")
-    match = re.search(r'^__version__\s*=\s*"([^"]+)"\s*$', text, re.M)
+    match = re.search(r'^__version__\s*=\s*"([^"]+)"\s*$', text, re.MULTILINE)
     if not match:
         raise ReqError("Error: unable to determine package version", 6)
     return match.group(1)
 
 
-def maybe_print_version(argv: list[str], pypi_latest: Optional[str] = None) -> bool:
+def maybe_print_version(argv: list[str], pypi_latest: str | None = None) -> bool:
     """!
     @brief Handles --ver/--version by printing installed, PyPI latest, and GitHub latest versions in aligned columns.
         @param argv Command line arguments to check.
@@ -986,7 +988,7 @@ def maybe_print_version(argv: list[str], pypi_latest: Optional[str] = None) -> b
             ):
                 pypi_latest = None
         try:
-            github_latest: Optional[str] = fetch_github_latest_version(
+            github_latest: str | None = fetch_github_latest_version(
                 RELEASE_CHECK_TIMEOUT_SECONDS
             )
         except (
@@ -1374,7 +1376,7 @@ def resolve_pypi_latest_version_url() -> str:
 
 def fetch_pypi_latest_version(
     timeout_seconds: float = RELEASE_CHECK_TIMEOUT_SECONDS,
-) -> Optional[str]:
+) -> str | None:
     """!
     @brief Fetch the latest published version of `cli-usereq` from the PyPI JSON API.
         @param timeout_seconds {float} Timeout for the HTTP GET request.
@@ -1413,7 +1415,7 @@ def fetch_github_latest_version(
     timeout_seconds: float = RELEASE_CHECK_TIMEOUT_SECONDS,
     *,
     raw_tag: bool = False,
-) -> Optional[str]:
+) -> str | None:
     """!
     @brief Fetch the latest GitHub release version from the GitHub latest-release API.
         @param timeout_seconds {float} Timeout for the HTTP GET request.
@@ -1460,7 +1462,7 @@ def format_unix_timestamp_utc(timestamp_seconds: int) -> str:
     """
     return datetime.fromtimestamp(
         timestamp_seconds,
-        tz=timezone.utc,
+        tz=UTC,
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -1521,7 +1523,7 @@ def read_release_check_idle_state(file_path: Path) -> dict[str, int | str] | Non
 
     payload = json.loads(file_path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
-        raise ValueError("idle-state JSON root must be an object")
+        raise ValueError("idle-state JSON root must be an object")  # noqa: TRY004
 
     required_keys = (
         "last_success_timestamp",
@@ -1541,9 +1543,9 @@ def read_release_check_idle_state(file_path: Path) -> dict[str, int | str] | Non
     idle_until_human_readable_timestamp = payload["idle_until_human_readable_timestamp"]
 
     if not isinstance(last_success_timestamp, (int, float)):
-        raise ValueError("idle-state key 'last_success_timestamp' must be numeric")
+        raise ValueError("idle-state key 'last_success_timestamp' must be numeric")  # noqa: TRY004
     if not isinstance(idle_until_timestamp, (int, float)):
-        raise ValueError("idle-state key 'idle_until_timestamp' must be numeric")
+        raise ValueError("idle-state key 'idle_until_timestamp' must be numeric")  # noqa: TRY004
     if (
         not isinstance(last_success_human_readable_timestamp, str)
         or not last_success_human_readable_timestamp.strip()
@@ -1620,7 +1622,7 @@ def parse_retry_after_seconds(
     if parsed_datetime is None:
         return None
     if parsed_datetime.tzinfo is None:
-        parsed_datetime = parsed_datetime.replace(tzinfo=timezone.utc)
+        parsed_datetime = parsed_datetime.replace(tzinfo=UTC)
     return max(0, int(parsed_datetime.timestamp()) - now_timestamp)
 
 
@@ -1740,7 +1742,7 @@ def persist_failed_release_check_idle_state(
 
 def maybe_notify_newer_version(
     timeout_seconds: float = RELEASE_CHECK_TIMEOUT_SECONDS,
-) -> Optional[str]:
+) -> str | None:
     """!
     @brief Executes idle-gated online PyPI version check and prints bright colored status messages.
         @param timeout_seconds Time to wait for the version check response.
@@ -2000,7 +2002,7 @@ def make_relative_if_contains_project(path_value: str, project_base: Path) -> st
     return path_value
 
 
-def resolve_absolute(normalized: str, project_base: Path) -> Optional[Path]:
+def resolve_absolute(normalized: str, project_base: Path) -> Path | None:
     """!
     @brief Resolves the absolute path starting from a normalized value.
         @param normalized The normalized relative path string.
@@ -2027,6 +2029,7 @@ def resolve_git_root(target_path: Path) -> Path:
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(target_path),
@@ -2091,8 +2094,8 @@ def save_config(
     doc_dir_value: str,
     test_dir_value: str,
     src_dir_values: list[str],
-    static_check_config: Optional[dict] = None,
-    providers: Optional[list[str]] = None,
+    static_check_config: dict | None = None,
+    providers: list[str] | None = None,
 ) -> None:
     """!
     @brief Saves normalized directory parameters to the user-global configuration file.
@@ -2123,9 +2126,9 @@ def save_config(
 
 
 def update_directory_config(
-    docs_dir_value: Optional[str] = None,
-    tests_dir_value: Optional[str] = None,
-    src_dir_values: Optional[list[str]] = None,
+    docs_dir_value: str | None = None,
+    tests_dir_value: str | None = None,
+    src_dir_values: list[str] | None = None,
 ) -> None:
     """!
     @brief Persist one or more directory configuration keys while preserving unrelated keys.
@@ -2255,7 +2258,7 @@ def load_static_check_from_config() -> dict:
 
 def _static_check_entry_identity(
     canonical_lang: str, entry: Mapping[str, Any]
-) -> tuple[str, str, Optional[str], tuple[str, ...]]:
+) -> tuple[str, str, str | None, tuple[str, ...]]:
     """!
     @brief Build the canonical identity tuple for one static-check entry.
     @param canonical_lang Canonical language key that owns the entry.
@@ -2495,6 +2498,8 @@ def apply_disable_static_check_specs(specs: list[str]) -> None:
     """
     from .static_check import (
         STATIC_CHECK_LANG_CANONICAL,
+    )
+    from .static_check import (
         parse_enable_static_check as _parse_sc,
     )
 
@@ -2746,7 +2751,7 @@ def extract_frontmatter(content: str) -> tuple[str, str]:
     @param content Input parameter `content`.
     @return {tuple[str, str]} Function return value.
     """
-    match = re.match(r"^\s*---\s*\n(.*?)\n---\s*\n(.*)$", content, re.S)
+    match = re.match(r"^\s*---\s*\n(.*?)\n---\s*\n(.*)$", content, re.DOTALL)
     if not match:
         raise ReqError("No leading '---' block found at start of Markdown file.", 4)
     # Explicitly return two strings to satisfy type annotation.
@@ -3223,7 +3228,7 @@ def run_set_directories(args: Namespace) -> None:
     tests_value = getattr(args, "set_tests_dir", None)
     src_values = getattr(args, "set_src_dir", None)
 
-    normalized_docs: Optional[str] = None
+    normalized_docs: str | None = None
     if docs_value is not None:
         normalized_docs = make_relative_if_contains_project(
             docs_value, project_base
@@ -3233,7 +3238,7 @@ def run_set_directories(args: Namespace) -> None:
         if abs_docs and not abs_docs.resolve().is_relative_to(project_base):
             raise ReqError("Error: docs-dir must be under the project base", 4)
 
-    normalized_tests: Optional[str] = None
+    normalized_tests: str | None = None
     if tests_value is not None:
         normalized_tests = make_relative_if_contains_project(
             tests_value, project_base
@@ -3243,7 +3248,7 @@ def run_set_directories(args: Namespace) -> None:
         if abs_tests and not abs_tests.resolve().is_relative_to(project_base):
             raise ReqError("Error: tests-dir must be under the project base", 4)
 
-    normalized_srcs: Optional[list[str]] = None
+    normalized_srcs: list[str] | None = None
     if src_values:
         normalized_srcs = []
         for src_value in src_values:
@@ -3653,8 +3658,7 @@ def _collect_source_files(src_dirs: list[str], project_base: Path) -> list[str]:
     collected: set[str] = set()
     for rel_path in output.splitlines():
         rel_posix = Path(rel_path.strip()).as_posix()
-        if rel_posix.startswith("./"):
-            rel_posix = rel_posix[2:]
+        rel_posix = rel_posix.removeprefix("./")
         if not rel_posix:
             continue
         if not any(
@@ -3855,6 +3859,7 @@ def run_git_check(args: Namespace) -> None:
     try:
         result = subprocess.run(
             ["bash", "-c", cmd],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
@@ -3910,6 +3915,7 @@ def run_git_wt_name(args: Namespace) -> None:
     try:
         branch_result = subprocess.run(
             ["git", "branch", "--show-current"],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
@@ -3935,6 +3941,7 @@ def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool:
     try:
         wt_list = subprocess.run(
             ["git", "worktree", "list", "--porcelain"],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
@@ -3966,6 +3973,7 @@ def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> No
     try:
         remove_result = subprocess.run(
             ["git", "worktree", "remove", str(wt_path), "--force"],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
@@ -3973,6 +3981,7 @@ def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> No
         )
         branch_result = subprocess.run(
             ["git", "branch", "-D", wt_name],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
@@ -4013,6 +4022,7 @@ def run_git_wt_create(args: Namespace) -> None:
     try:
         result = subprocess.run(
             ["git", "worktree", "add", str(wt_dest), "-b", wt_name],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
@@ -4066,6 +4076,7 @@ def run_git_wt_delete(args: Namespace) -> None:
     try:
         br = subprocess.run(
             ["git", "show-ref", "--verify", f"refs/heads/{wt_name}"],
+            check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
@@ -4090,6 +4101,7 @@ def run_git_wt_delete(args: Namespace) -> None:
         try:
             r1 = subprocess.run(
                 ["git", "worktree", "remove", str(wt_path), "--force"],
+                check=False,
                 capture_output=True,
                 text=True,
                 cwd=str(base_path),
@@ -4103,6 +4115,7 @@ def run_git_wt_delete(args: Namespace) -> None:
         try:
             r2 = subprocess.run(
                 ["git", "branch", "-D", wt_name],
+                check=False,
                 capture_output=True,
                 text=True,
                 cwd=str(base_path),
@@ -4461,7 +4474,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     project_base, src_dirs = _resolve_project_src_dirs(args)
     sc_config = load_static_check_from_config()
     selection_dirs = list(src_dirs)
-    tests_dir_rel: Optional[str] = None
+    tests_dir_rel: str | None = None
 
     # SRS-336: append tests-dir to file selection; skip silently if missing/invalid
     try:
@@ -4785,7 +4798,7 @@ def run_config_schema_command(args: Namespace) -> int:
         return exc.code
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """!
     @brief CLI entry point for console_scripts and `-m` execution.
         @details Returns an exit code (0 success, non-zero on error).
@@ -4800,7 +4813,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         global FORCE_ONLINE_RELEASE_CHECK
         previous_force_online_release_check = FORCE_ONLINE_RELEASE_CHECK
         FORCE_ONLINE_RELEASE_CHECK = force_online_release_check
-        pypi_latest_from_check: Optional[str] = None
+        pypi_latest_from_check: str | None = None
         try:
             pypi_latest_from_check = maybe_notify_newer_version(
                 timeout_seconds=RELEASE_CHECK_TIMEOUT_SECONDS
@@ -4905,7 +4918,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     except ReqError as e:
         print(e.message, file=sys.stderr)
         return e.code
-    except Exception as e:  # Unexpected error
+    # Intentional top-level guard: any unexpected error must degrade to an English
+    # one-line diagnostic and exit code 1 without leaking a stack trace in normal mode.
+    except Exception as e:  # noqa: BLE001
         print(f"Unexpected error: {e}", file=sys.stderr)
         if DEBUG:
             import traceback

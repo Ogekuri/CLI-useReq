@@ -33,7 +33,7 @@ class TokenCounter:
         """
         try:
             return len(self.encoding.encode(content, disallowed_special=()))
-        except Exception:
+        except Exception:  # noqa: BLE001 -- tokenization fallback must never propagate
             return 0
 
     @staticmethod
@@ -82,7 +82,7 @@ def count_files_metrics(file_paths: list,
                 "tokens": counter.count_tokens(content),
                 "chars": counter.count_chars(content),
             })
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- per-file resilience guard
             results.append({
                 "file": path,
                 "tokens": 0,

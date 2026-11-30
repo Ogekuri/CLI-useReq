@@ -236,26 +236,30 @@ def compress_source(source: str, language: str) -> str:
             # after optional whitespace).
             if is_python:
                 for q in ('"""', "'''"):
-                    if stripped.startswith(q):
+                    if (
+                        stripped.startswith(q)
+                        and stripped.count(q) >= 2
+                        and stripped.endswith(q)
+                        and len(stripped) > 3
+                    ):
                         # Single-line docstring: """..."""
-                        if stripped.count(q) >= 2 and stripped.endswith(q) and len(stripped) > 3:
-                            # Check it's not a variable assignment like x = """..."""
-                            leading = line[:len(line) - len(line.lstrip())]
-                            code_before = line[:line.index(q)].strip()
-                            if not code_before or code_before.endswith('='):
-                                # Standalone docstring or assigned — skip if standalone
-                                if not code_before:
-                                    line = None
-                                    break
-                            # If code before and not assignment, keep line
-                        elif stripped.startswith(q) and stripped.count(q) == 1:
-                            # Multi-line docstring start
-                            code_before = line[:line.index(q)].strip()
-                            if not code_before:
-                                in_python_docstring = True
-                                python_docstring_delim = q
-                                line = None
-                                break
+                        # Check it's not a variable assignment like x = """..."""
+                        leading = line[:len(line) - len(line.lstrip())]
+                        code_before = line[:line.index(q)].strip()
+                        # Skip standalone docstrings; docstrings assigned to a
+                        # variable keep the line (outer filter is behavior-neutral).
+                        if not code_before:
+                            line = None
+                            break
+                        # If code before and not assignment, keep line
+                    elif stripped.startswith(q) and stripped.count(q) == 1:
+                        # Multi-line docstring start
+                        code_before = line[:line.index(q)].strip()
+                        if not code_before:
+                            in_python_docstring = True
+                            python_docstring_delim = q
+                            line = None
+                            break
                 if line is None:
                     i += 1
                     continue

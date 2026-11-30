@@ -120,7 +120,7 @@ def generate_markdown(
             if verbose:
                 print(f"  OK    {fpath}", file=sys.stderr)
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- per-file resilience guard
             if verbose:
                 print(f"  FAIL  {fpath} ({e})", file=sys.stderr)
             fail_count += 1

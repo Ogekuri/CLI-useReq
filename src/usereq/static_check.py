@@ -36,12 +36,11 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import List, Mapping, Optional, Sequence
 
 from .cli import ReqError
 from .config_schema import static_check_dir_scan_default
-
 
 # ---------------------------------------------------------------------------
 # Language configuration constants (SRS-258, SRS-259)
@@ -181,7 +180,7 @@ _CONFIG_FILE_SCAN_COMMANDS: dict[str, dict[str, object]] = {
 """
 
 
-def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> Optional[dict]:
+def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> dict | None:
     """!
     @brief Resolve the config-file scan specification of one static-check entry.
     @param lang_config {Mapping[str, object]} Entry mapping with optional `"module"` and
@@ -203,7 +202,7 @@ def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> Optional[d
 
 
 def entry_config_file_scan_allows(
-    lang_config: Mapping[str, object], project_base: Optional[Path]
+    lang_config: Mapping[str, object], project_base: Path | None
 ) -> bool:
     """!
     @brief Resolve whether one config-file-scan-capable entry may dispatch its project scan.
@@ -368,7 +367,7 @@ def dispatch_static_check_for_file(
     lang_config: dict,
     *,
     fail_only: bool = False,
-    project_base: Optional[Path] = None,
+    project_base: Path | None = None,
 ) -> int:
     """!
     @brief Dispatch static-check for a single file based on a language config dict.
@@ -395,8 +394,8 @@ def dispatch_static_check_for_file(
     @see SRS-261, SRS-253, SRS-256, SRS-341, SRS-645, SRS-654
     """
     module = lang_config.get("module", "")
-    params: List[str] = lang_config.get("params", [])
-    cmd: Optional[str] = lang_config.get("cmd")
+    params: list[str] = lang_config.get("params", [])
+    cmd: str | None = lang_config.get("cmd")
 
     module_key = module.lower()
     checker: StaticCheckBase
@@ -418,7 +417,7 @@ def dispatch_static_check_for_file(
                 1,
             )
         spec = entry_config_file_scan_spec(lang_config)
-        file_args: List[str] = list(spec["file-args"]) if spec else []
+        file_args: list[str] = list(spec["file-args"]) if spec else []
         checker = StaticCheckCommand(
             cmd=cmd,
             inputs=[filepath],
@@ -440,7 +439,7 @@ def dispatch_static_check_for_directory(
     lang_config: dict,
     *,
     fail_only: bool = False,
-    project_base: Optional[Path] = None,
+    project_base: Path | None = None,
     exclude_dirs: Sequence[str] = (),
 ) -> int:
     """!
@@ -464,8 +463,8 @@ def dispatch_static_check_for_directory(
     @satisfies SRS-588, SRS-589, SRS-590, SRS-645
     """
     module = lang_config.get("module", "")
-    params: List[str] = lang_config.get("params", [])
-    cmd: Optional[str] = lang_config.get("cmd")
+    params: list[str] = lang_config.get("params", [])
+    cmd: str | None = lang_config.get("cmd")
 
     module_key = module.lower()
     checker: StaticCheckBase
@@ -530,7 +529,7 @@ def dispatch_static_check_config_file(
     lang_config: dict,
     *,
     fail_only: bool = False,
-    project_base: Optional[Path] = None,
+    project_base: Path | None = None,
 ) -> int:
     """!
     @brief Dispatch one project-scoped config-file static-check invocation for a Command entry.
@@ -553,8 +552,8 @@ def dispatch_static_check_config_file(
     @satisfies SRS-650, SRS-651, SRS-652, SRS-645
     """
     module = lang_config.get("module", "")
-    params: List[str] = lang_config.get("params", [])
-    cmd: Optional[str] = lang_config.get("cmd")
+    params: list[str] = lang_config.get("params", [])
+    cmd: str | None = lang_config.get("cmd")
     spec = entry_config_file_scan_spec(lang_config)
     if str(module).lower() != "command" or spec is None or not cmd:
         raise ReqError(
@@ -569,7 +568,7 @@ def dispatch_static_check_config_file(
         project_base=project_base,
     )
     config_file = str(spec["config-file"])
-    config_args: List[str] = list(spec["config-args"])
+    config_args: list[str] = list(spec["config-args"])
     display_path = str(project_base / config_file) if project_base else config_file
     return checker.run_config_file(display_path, config_args)
 
@@ -579,8 +578,8 @@ def dispatch_static_check_config_file(
 # ---------------------------------------------------------------------------
 
 def _resolve_command_installation(
-    cmd: str, prj_base: Optional[str] = None
-) -> Optional[str]:
+    cmd: str, prj_base: str | None = None
+) -> str | None:
     """!
     @brief Resolve one external command binary through `PATH` with the project-local fallback.
     @param cmd {str} External command name to resolve.
@@ -607,7 +606,7 @@ def _resolve_command_installation(
 
 
 def _audit_command_entry_installation(
-    entry: Mapping[str, object], prj_base: Optional[str] = None
+    entry: Mapping[str, object], prj_base: str | None = None
 ) -> tuple[bool, str]:
     """!
     @brief Resolve the installation state and the complete audit command of one `Command` static-check entry.
@@ -632,7 +631,7 @@ def _audit_command_entry_installation(
     cmd_value = entry.get("cmd") if isinstance(entry, Mapping) else None
     if not isinstance(cmd_value, str) or not cmd_value:
         return False, ""
-    parts: List[str] = [cmd_value]
+    parts: list[str] = [cmd_value]
     params = entry.get("params")
     if isinstance(params, (list, tuple)):
         parts.extend(str(param) for param in params)
@@ -642,7 +641,7 @@ def _audit_command_entry_installation(
 
 def audit_static_check_installation(
     static_check_config: Mapping[str, Sequence[Mapping[str, object]]],
-    prj_base: Optional[str] = None,
+    prj_base: str | None = None,
 ) -> list[tuple[str, str, bool]]:
     """!
     @brief Resolve the installation audit rows of the configured `Command` static-check entries.
@@ -681,7 +680,7 @@ def audit_static_check_installation(
 # File resolution helpers
 # ---------------------------------------------------------------------------
 
-def _resolve_files(inputs: Sequence[str]) -> List[str]:
+def _resolve_files(inputs: Sequence[str]) -> list[str]:
     """!
     @brief Resolve a mixed list of paths, glob patterns, and directories into regular files.
     @param inputs Sequence of raw path strings (file, directory, or glob pattern).
@@ -743,7 +742,7 @@ class StaticCheckBase:
     def __init__(
         self,
         inputs: Sequence[str],
-        extra_args: Optional[Sequence[str]] = None,
+        extra_args: Sequence[str] | None = None,
         *,
         fail_only: bool = False,
     ) -> None:
@@ -757,7 +756,7 @@ class StaticCheckBase:
                   no separate recursive flag exists (SRS-240, SRS-245).
         @return {None} Function return value.
         """
-        self._extra_args: List[str] = list(extra_args) if extra_args else []
+        self._extra_args: list[str] = list(extra_args) if extra_args else []
         self._fail_only: bool = fail_only
         self._files = _resolve_files(inputs)
 
@@ -838,7 +837,7 @@ class StaticCheckBase:
             # output, contributes no failure, and dispatch continues with the next configured
             # static-check entry.
             return 0
-        exclude_args: List[str] = []
+        exclude_args: list[str] = []
         for exclude_dir in exclude_dirs:
             exclude_args.extend(self._dir_exclude_tokens(exclude_dir))
         cmd = self._directory_command(target, exclude_args)
@@ -853,7 +852,11 @@ class StaticCheckBase:
             return 1
         try:
             result = subprocess.run(
-                cmd, capture_output=True, text=True, cwd=self._directory_cwd(target)
+                cmd,
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=self._directory_cwd(target),
             )
         except FileNotFoundError:
             self._emit_line(self._header_line(target))
@@ -878,7 +881,7 @@ class StaticCheckBase:
 
     def _directory_command(
         self, target: str, exclude_args: Sequence[str]
-    ) -> Optional[List[str]]:
+    ) -> list[str] | None:
         """!
         @brief Build the checker command for one recursive directory-scan invocation.
         @param target {str} Absolute root directory path passed as the checker target.
@@ -889,7 +892,7 @@ class StaticCheckBase:
         """
         return None
 
-    def _directory_cwd(self, target: str) -> Optional[str]:
+    def _directory_cwd(self, target: str) -> str | None:
         """!
         @brief Resolve the subprocess working directory for one directory-scan invocation.
         @param target {str} Absolute root directory path passed as the checker target.
@@ -903,7 +906,7 @@ class StaticCheckBase:
         """
         return None
 
-    def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]:
+    def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]:
         """!
         @brief Build the module-native exclusion tokens for one excluded directory.
         @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
@@ -989,10 +992,10 @@ class StaticCheckPylance(StaticCheckBase):
     def __init__(
         self,
         inputs: Sequence[str],
-        extra_args: Optional[Sequence[str]] = None,
+        extra_args: Sequence[str] | None = None,
         *,
         fail_only: bool = False,
-        project_base: Optional[Path] = None,
+        project_base: Path | None = None,
     ) -> None:
         """!
         @brief Initialize Pylance checker with runtime context.
@@ -1035,6 +1038,7 @@ class StaticCheckPylance(StaticCheckBase):
         try:
             result = subprocess.run(
                 cmd,
+                check=False,
                 capture_output=True,
                 text=True,
             )
@@ -1060,7 +1064,7 @@ class StaticCheckPylance(StaticCheckBase):
 
     def _directory_command(
         self, target: str, exclude_args: Sequence[str]
-    ) -> Optional[List[str]]:
+    ) -> list[str] | None:
         """!
         @brief Build the pyright command for one recursive directory-scan invocation.
         @param target {str} Absolute root directory path passed as the pyright target.
@@ -1136,6 +1140,7 @@ class StaticCheckRuff(StaticCheckBase):
         try:
             result = subprocess.run(
                 cmd,
+                check=False,
                 capture_output=True,
                 text=True,
             )
@@ -1161,7 +1166,7 @@ class StaticCheckRuff(StaticCheckBase):
 
     def _directory_command(
         self, target: str, exclude_args: Sequence[str]
-    ) -> Optional[List[str]]:
+    ) -> list[str] | None:
         """!
         @brief Build the ruff command for one recursive directory-scan invocation.
         @param target {str} Absolute root directory path passed as the ruff target.
@@ -1212,10 +1217,10 @@ class StaticCheckCommand(StaticCheckBase):
         self,
         cmd: str,
         inputs: Sequence[str],
-        extra_args: Optional[Sequence[str]] = None,
+        extra_args: Sequence[str] | None = None,
         *,
         fail_only: bool = False,
-        project_base: Optional[Path] = None,
+        project_base: Path | None = None,
     ) -> None:
         """!
         @brief Initialize the command checker with optional project-local resolution context.
@@ -1236,7 +1241,7 @@ class StaticCheckCommand(StaticCheckBase):
         self._cmd = cmd
         self.LABEL = f"Command[{cmd}]"
         self._project_base = project_base.resolve() if project_base is not None else None
-        self._resolved_cmd: Optional[str] = None
+        self._resolved_cmd: str | None = None
         super().__init__(inputs=inputs, extra_args=extra_args, fail_only=fail_only)
 
     def is_available(self) -> tuple[bool, str]:
@@ -1286,7 +1291,7 @@ class StaticCheckCommand(StaticCheckBase):
         """
         executable = self._resolved_cmd or self._cmd
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
-            cwd: Optional[str] = str(Path(filepath).parent)
+            cwd: str | None = str(Path(filepath).parent)
             cmd = [executable] + self._extra_args
         else:
             cwd = None
@@ -1294,6 +1299,7 @@ class StaticCheckCommand(StaticCheckBase):
         try:
             result = subprocess.run(
                 cmd,
+                check=False,
                 capture_output=True,
                 text=True,
                 cwd=cwd,
@@ -1318,7 +1324,7 @@ class StaticCheckCommand(StaticCheckBase):
             self._emit_line(evidence.rstrip())
             return 1
 
-    def _dir_exclude_tokens(self, exclude_dir: str) -> List[str]:
+    def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]:
         """!
         @brief Build the cmd-native exclusion tokens for one excluded directory.
         @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
@@ -1331,7 +1337,7 @@ class StaticCheckCommand(StaticCheckBase):
 
     def _directory_command(
         self, target: str, exclude_args: Sequence[str]
-    ) -> Optional[List[str]]:
+    ) -> list[str] | None:
         """!
         @brief Build the external command for one recursive directory-scan invocation.
         @param target {str} Absolute root directory path passed as the command target.
@@ -1351,7 +1357,7 @@ class StaticCheckCommand(StaticCheckBase):
             return [executable, *self._extra_args]
         return [executable, *self._extra_args, *exclude_args, target]
 
-    def _directory_cwd(self, target: str) -> Optional[str]:
+    def _directory_cwd(self, target: str) -> str | None:
         """!
         @brief Resolve the subprocess working directory for one Command directory-scan invocation.
         @param target {str} Absolute root directory path passed as the checker target.
@@ -1398,7 +1404,9 @@ class StaticCheckCommand(StaticCheckBase):
         cmd = [executable, *self._extra_args, *config_args]
         cwd = str(self._project_base) if self._project_base is not None else None
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+            result = subprocess.run(
+                cmd, check=False, capture_output=True, text=True, cwd=cwd
+            )
         except FileNotFoundError:
             self._emit_line(self._header_line(config_path))
             self._emit_line("Result: FAIL")

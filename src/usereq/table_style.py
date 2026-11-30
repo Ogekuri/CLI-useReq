@@ -12,7 +12,7 @@ can both consume it.
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 TABLE_TOP_LEFT = "╭"
 """! @brief Rounded top-left corner glyph of the top border (SRS-636)."""

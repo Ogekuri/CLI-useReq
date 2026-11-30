@@ -13,7 +13,7 @@ parameter lists (SRS-521, SRS-542).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 KIND_SECTION = "section"
 """! @brief Schema node kind for a named configuration section (SRS-523)."""
@@ -227,13 +227,13 @@ class SchemaNode:
     default: Any = NO_DEFAULT
     non_empty: bool = False
     optional: bool = False
-    enum: Optional[tuple[str, ...]] = None
-    enum_meanings: Optional[dict[str, str]] = None
-    example: Optional[str] = None
-    key_enum: Optional[tuple[str, ...]] = None
-    item: Optional["SchemaNode"] = None
-    fields: tuple["SchemaNode", ...] = ()
-    children: tuple["SchemaNode", ...] = ()
+    enum: tuple[str, ...] | None = None
+    enum_meanings: dict[str, str] | None = None
+    example: str | None = None
+    key_enum: tuple[str, ...] | None = None
+    item: SchemaNode | None = None
+    fields: tuple[SchemaNode, ...] = ()
+    children: tuple[SchemaNode, ...] = ()
 
     @property
     def has_default(self) -> bool:
@@ -395,7 +395,7 @@ CONFIG_KEYS: tuple[str, ...] = tuple(child.token for child in CONFIG_SECTION.chi
 """! @brief Canonical persisted configuration keys in schema order (SRS-288, SRS-521)."""
 
 
-def find_field(node: SchemaNode, token: str) -> Optional[SchemaNode]:
+def find_field(node: SchemaNode, token: str) -> SchemaNode | None:
     """!
     @brief Look up one ordered child field of a section or dictionary node.
     @param node {SchemaNode} Section or dictionary node providing the candidate fields.

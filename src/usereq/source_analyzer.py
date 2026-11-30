@@ -13,7 +13,6 @@ import re
 import sys
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Optional
 
 try:
     from .doxygen_parser import parse_doxygen_comment
@@ -62,13 +61,13 @@ class SourceElement:
     line_end: int
     extract: str
     """! @brief Truncated display text of the element (max 5 lines per SRS-133)."""
-    name: Optional[str] = None
-    signature: Optional[str] = None
-    visibility: Optional[str] = None
-    parent_name: Optional[str] = None
-    inherits: Optional[str] = None
+    name: str | None = None
+    signature: str | None = None
+    visibility: str | None = None
+    parent_name: str | None = None
+    inherits: str | None = None
     depth: int = 0
-    comment_source: Optional[str] = None
+    comment_source: str | None = None
     """! @brief Full untruncated comment text for COMMENT_MULTI elements.
     @details Preserves the complete multi-line comment content for Doxygen field
     extraction (SRS-143) while allowing extract to remain truncated (SRS-133).
@@ -120,9 +119,9 @@ class LanguageSpec:
     @details Holds regex patterns and configuration for parsing a specific programming language.
     """
     name: str
-    single_comment: Optional[str] = None
-    multi_comment_start: Optional[str] = None
-    multi_comment_end: Optional[str] = None
+    single_comment: str | None = None
+    multi_comment_start: str | None = None
+    multi_comment_end: str | None = None
     string_delimiters: tuple = ("\"", "'")
     patterns: list = field(default_factory=list)
 
@@ -902,7 +901,7 @@ class SourceAnalyzer:
             i += 1
         return in_string
 
-    def _find_comment(self, line: str, spec: LanguageSpec) -> Optional[int]:
+    def _find_comment(self, line: str, spec: LanguageSpec) -> int | None:
         """!
         @brief Find position of single-line comment, ignoring strings.
                 @param line The line of code.
@@ -1024,7 +1023,7 @@ class SourceAnalyzer:
     # ── Enrichment methods for LLM-optimized output ───────────────────
 
     def enrich(self, elements: list, language: str,
-               filepath: Optional[str] = None) -> list:
+               filepath: str | None = None) -> list:
         """!
         @brief Enrich elements with signatures, hierarchy, visibility, inheritance.
                 @details Call after analyze() to add metadata for LLM-optimized markdown output. Modifies elements in-place and returns them. If filepath is provided, also extracts body comments and exit points.
@@ -1118,15 +1117,19 @@ class SourceAnalyzer:
             for c in containers:
                 if c is elem:
                     continue
-                if (c.line_start <= elem.line_start
-                        and c.line_end >= elem.line_end):
-                    if best is None:
-                        best = c
-                    elif c.line_start > best.line_start:
-                        best = c
-                    elif (c.line_start == best.line_start
-                          and c.line_end < best.line_end):
-                        best = c
+                if (
+                    c.line_start <= elem.line_start
+                    and c.line_end >= elem.line_end
+                    and (
+                        best is None
+                        or c.line_start > best.line_start
+                        or (
+                            c.line_start == best.line_start
+                            and c.line_end < best.line_end
+                        )
+                    )
+                ):
+                    best = c
             if best is not None:
                 elem.parent_name = best.name
                 elem.depth = 1
@@ -1149,8 +1152,8 @@ class SourceAnalyzer:
             if vis:
                 elem.visibility = vis
 
-    def _parse_visibility(self, sig: str, name: Optional[str],
-                          language: str) -> Optional[str]:
+    def _parse_visibility(self, sig: str, name: str | None,
+                          language: str) -> str | None:
         """!
         @brief Parse visibility modifier from a signature line.
         @details Implements the _parse_visibility function behavior with deterministic control flow.
@@ -1219,7 +1222,7 @@ class SourceAnalyzer:
                 elem.inherits = inh
 
     def _parse_inheritance(self, first_line: str,
-                           language: str) -> Optional[str]:
+                           language: str) -> str | None:
         """!
         @brief Parse inheritance info from a class/struct declaration line.
         @details Implements the _parse_inheritance function behavior with deterministic control flow.
@@ -1277,7 +1280,7 @@ class SourceAnalyzer:
         try:
             with open(filepath, "r", encoding="utf-8", errors="replace") as f:
                 all_lines = f.readlines()
-        except (OSError, IOError):
+        except OSError:
             return
 
         # Only process definitions that span multiple lines
@@ -1379,10 +1382,7 @@ class SourceAnalyzer:
                                     (line_idx + 1, line_idx + 1, cleaned))
 
                 # Exit points
-                if self._EXIT_PATTERNS_RETURN.match(stripped):
-                    exit_text = stripped.strip()
-                    exit_points.append((line_idx + 1, exit_text))
-                elif self._EXIT_PATTERNS_IMPLICIT.match(stripped):
+                if self._EXIT_PATTERNS_RETURN.match(stripped) or self._EXIT_PATTERNS_IMPLICIT.match(stripped):
                     exit_text = stripped.strip()
                     exit_points.append((line_idx + 1, exit_text))
 
@@ -1444,10 +1444,11 @@ class SourceAnalyzer:
                     and not _is_file_level_comment(comment)
                 ]
                 if preceding_candidates:
-                    def _has_blocking_element(comment) -> bool:
+                    def _has_blocking_element(comment, elem=elem) -> bool:
                         """! @brief Validate that no non-comment construct exists between comment and target symbol.
                         @details Evaluates direct-span and overlap-span blockers in `non_comment_elements`; returns True when any unrelated construct occupies the interval between `comment.line_end` and `elem.line_start`.
                         @param comment {SourceElement} Candidate preceding comment element.
+                        @param elem {SourceElement} Target construct bound at definition time via default argument so the closure never reads a stale loop variable.
                         @return {bool} True when association must be rejected due to an intervening non-comment element.
                         """
                         return any(
@@ -1724,7 +1725,7 @@ def _build_comment_maps(elements: list) -> tuple:
 
 
 def _render_body_annotations(out: list, elem, indent: str = "",
-                             exclude_ranges: Optional[list] = None):
+                             exclude_ranges: list | None = None):
     """!
     @brief Render body comments and exit points for a definition element.
         @details Merges body_comments and exit_points in line-number order, outputting each as L<N>> text. When both a comment and exit point exist on the same line, merges them as: L<N>> `return` — comment text. Skips annotations within exclude_ranges.
@@ -1972,8 +1973,7 @@ def format_markdown(
                 doxygen_markdown = format_doxygen_fields_as_markdown(aggregate_doxygen_fields)
                 # Use brief as inline doc_text if available
                 if (
-                    "brief" in aggregate_doxygen_fields
-                    and aggregate_doxygen_fields["brief"]
+                    aggregate_doxygen_fields.get("brief")
                 ):
                     doc_text = aggregate_doxygen_fields["brief"][0]
                     if len(doc_text) > 150:

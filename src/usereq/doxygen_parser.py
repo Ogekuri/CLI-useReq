@@ -8,8 +8,6 @@
 """
 
 import re
-from typing import Dict, List
-
 
 # Supported Doxygen tags in extraction order
 DOXYGEN_TAGS = [
@@ -48,7 +46,7 @@ DOXYGEN_TAG_PATTERN = re.compile(
 """! @brief Compiled regex that matches supported @tag / \\tag tokens."""
 
 
-def parse_doxygen_comment(comment_text: str) -> Dict[str, List[str]]:
+def parse_doxygen_comment(comment_text: str) -> dict[str, list[str]]:
     """!
     @brief Extract Doxygen fields from a documentation comment block.
     @details Parses both @tag and \\tag syntax. Each tag's content extends until the next tag or end of comment. Multiple occurrences of the same tag accumulate in the returned list. Whitespace is normalized.
@@ -60,7 +58,7 @@ def parse_doxygen_comment(comment_text: str) -> Dict[str, List[str]]:
     if not comment_text or not comment_text.strip():
         return {}
 
-    result: Dict[str, List[str]] = {}
+    result: dict[str, list[str]] = {}
 
     # Normalize line endings and strip comment delimiters
     text = comment_text.replace('\r\n', '\n').replace('\r', '\n')
@@ -152,7 +150,7 @@ def _normalize_whitespace(text: str) -> str:
     return '\n'.join(normalized_lines).strip()
 
 
-def format_doxygen_fields_as_markdown(doxygen_fields: Dict[str, List[str]]) -> List[str]:
+def format_doxygen_fields_as_markdown(doxygen_fields: dict[str, list[str]]) -> list[str]:
     """!
     @brief Format extracted Doxygen fields as Markdown bulleted list.
     @details Emits fields in fixed order (DOXYGEN_TAGS) preserving original Doxygen tag tokens with `@` prefix and no `:` suffix. Skips tags not present in input. Each extracted field occurrence is emitted as an independent markdown bullet.

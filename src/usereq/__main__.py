@@ -5,9 +5,9 @@
 @author GitHub Copilot
 @version 0.0.70
 """
-from .cli import main
 import sys
 
+from .cli import main
 
 if __name__ == "__main__":
     """!

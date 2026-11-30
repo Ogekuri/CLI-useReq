@@ -19,9 +19,10 @@ import shlex
 import stat
 import tempfile
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Any
 
 from .config_schema import (
     CONFIG_KEYS,
@@ -87,7 +88,7 @@ class RenderNode:
     kind: str
     heading: str
     details: list[list[str]] = field(default_factory=list)
-    children: list["RenderNode"] = field(default_factory=list)
+    children: list[RenderNode] = field(default_factory=list)
 
 
 @dataclass
@@ -322,7 +323,7 @@ def write_config(config_path: Path, config: dict[str, Any]) -> None:
         raise ConfigError(
             f"Error: cannot create configuration directory '{config_path.parent}': {exc}"
         ) from exc
-    tmp_name: Optional[str] = None
+    tmp_name: str | None = None
     try:
         fd, tmp_name = tempfile.mkstemp(
             dir=str(config_path.parent), prefix=config_path.name + ".", suffix=".tmp"
@@ -508,7 +509,7 @@ def resolve_target(config: dict[str, Any], path: str) -> Target:
                 return Target(
                     "map_key",
                     spec.item,
-                    value[token] if token in value else MISSING,
+                    value.get(token, MISSING),
                     value,
                     token,
                 )
@@ -530,7 +531,7 @@ def resolve_target(config: dict[str, Any], path: str) -> Target:
                 return Target(
                     "dict_field",
                     child,
-                    value[token] if token in value else MISSING,
+                    value.get(token, MISSING),
                     value,
                     token,
                 )
@@ -732,7 +733,7 @@ def _sanitize_cell(text: str) -> str:
         elif char == "\t":
             out.append("\\t")
         elif ord(char) < 0x20 or ord(char) == 0x7F:
-            out.append("\\x{:02x}".format(ord(char)))
+            out.append(f"\\x{ord(char):02x}")
         else:
             out.append(char)
     return "".join(out)
@@ -1093,8 +1094,10 @@ def _info_parameter_details(spec: SchemaNode, path: str) -> list[list[str]]:
     if spec.has_default:
         details.append(
             [
-                f"Default : {_json_value(spec.default)} "
-                f"(restored via: --unset {path})"
+                (
+                    f"Default : {_json_value(spec.default)} "
+                    f"(restored via: --unset {path})"
+                )
             ]
         )
     if spec.kind in (KIND_STRING, KIND_BOOLEAN):
@@ -1377,7 +1380,7 @@ def handle_print_raw(config_path: Path) -> bytes:
         ) from exc
 
 
-def handle_display(config_path: Path, path: Optional[str], info: bool) -> str:
+def handle_display(config_path: Path, path: str | None, info: bool) -> str:
     """!
     @brief Execute one `--print` or `--info` display request.
     @param config_path {Path} Absolute global configuration file path.

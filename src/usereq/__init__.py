@@ -10,13 +10,16 @@ import of `usereq.cli` during package initialization.
 from __future__ import annotations
 
 import importlib
-from . import compress  # usereq.compress submodule
-from . import compress_files  # usereq.compress_files submodule
-from . import find_constructs  # usereq.find_constructs submodule
-from . import generate_markdown  # usereq.generate_markdown submodule
-from . import source_analyzer  # usereq.source_analyzer submodule
-from . import token_counter  # usereq.token_counter submodule
 from typing import Any
+
+from . import (
+    compress,  # usereq.compress submodule
+    compress_files,  # usereq.compress_files submodule
+    find_constructs,  # usereq.find_constructs submodule
+    generate_markdown,  # usereq.generate_markdown submodule
+    source_analyzer,  # usereq.source_analyzer submodule
+    token_counter,  # usereq.token_counter submodule
+)
 
 __version__ = "0.76.0"
 """! @brief Semantic version string of the package."""
@@ -55,8 +58,14 @@ def __getattr__(name: str) -> Any:
 
 
 __all__ = [
-    "__version__", "main", "cli",
-    "source_analyzer", "token_counter", "generate_markdown",
-    "compress", "compress_files", "find_constructs",
+    "__version__",
+    "cli",
+    "compress",
+    "compress_files",
+    "find_constructs",
+    "generate_markdown",
+    "main",
+    "source_analyzer",
+    "token_counter",
 ]
 """! @brief List of public symbols exported by the package."""
