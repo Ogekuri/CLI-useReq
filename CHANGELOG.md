@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.3](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.3) - 2026-12-01
+## [0.76.4](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.4) - 2026-12-01
 ### 🐛  Bug Fixes
 - resolve ruff default-rule lint findings across usereq modules [useReq] *(core)*
   Static-check with the distributed ruff 0.17.6 default rule set reported
@@ -13,6 +13,51 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- BREAKING CHANGE: emit default bandit output as JSON [useReq] *(static-check)*
+  Update SRS-620 and DEFAULT_STATIC_CHECK so the default Python bandit checker runs 'bandit -f json --tests B602,B605,B606,B506', producing a JSON report instead of plain text while keeping the pyright/ruff/bandit order. Synchronize the static-check report and audit pinning tests and the README defaults table; regenerate REFERENCES.md.
+- BREAKING CHANGE: wrap checker output in markdown code fences [useReq] *(static-check)*
+  Command-report blocks of static-check/files-static-check now emit the
+  captured checker stdout+stderr between ``` fences immediately after the
+  SRS-673 header (SRS-689), omit fences for empty output (SRS-700), print
+  the Result line after the fenced evidence (SRS-688), and close each
+  block with exactly one blank line (SRS-701). Updates SRS, unit tests,
+  WORKFLOW.md, and REFERENCES.md accordingly.
+- BREAKING CHANGE: embed scan-type token in command-report headers [useReq] *(static-check)*
+  SRS-673 headers now render as '# Static-Check(Command[<cmd>] (<scan-type>)): <argv>'.
+  New SRS-699 maps the token: scan-by-config (config-file dispatch), scan-by-dir (directory dispatch), scan-by-file (per-file dispatch).
+  static_check.py adds SCAN_TYPE_* constants and threads scan_type through _execute/_render_block per execution path.
+  Unit tests and the activation SRS-673 header regex updated to the new format; behavior otherwise preserved.
+  Docs updated: REQUIREMENTS.md (SRS-673 + SRS-699), WORKFLOW.md call-traces, REFERENCES.md regenerated.
+- Emit command-report checker output after Result blank line [useReq] *(static-check)*
+  SRS-688/SRS-689 reworded: command-report blocks print the SRS-673 header, then the Result: OK/Result: ERROR line, then exactly one blank line, and finally the checker stdout+stderr output when non-empty as the last lines of the block with no trailing blank line, on pass and on fail. StaticCheckBase._render_block emission order updated accordingly; SRS-676 unit-test exact-output assertions and static-check/cli docstrings updated; WORKFLOW.md call-trace nodes updated.
+- fail activation tests on missing checkers instead of skipping [useReq] *(static-check)*
+  Replace the SRS-693 skip gate with a hard failure gate (SRS-693, SRS-698):
+  when the pre-flight audit resolves any configured checker as not installed,
+  every gated activation test fails with an English diagnostic naming the
+  missing tools and declaring their installation as the only recovery. Add
+  missing_checker_labels/pre_flight_failure_message helpers, the stable
+  PRE_FLIGHT_DIAGNOSTIC_PREFIX, TestPreFlightFailureDiagnostic mocked contract
+  tests, and enforce the gate in setUp. Fix fixture cwd-escape robustness so
+  subTest rounds never rmtree the process cwd. Update REQUIREMENTS.md 5.6.
+- add 20-language external checker activation integration tests [useReq] *(static-check)*
+  Add tests/test_static_check_activation.py (SRS-690..SRS-697) verifying unmocked
+  static-check and files-static-check external command activation across all 20
+  canonical languages: pre-flight audit gate (Installed=yes for every entry,
+  SRS-693), SRS-655 priority coverage via SRS-673 headers (config-file once per
+  run, scan-by-dir once per scan root, per-file once per selected file, SRS-694),
+  complete multi-entry execution coverage (SRS-695), files-static-check per-file
+  dispatch including scan-by-dir entries and crate-level cargo argv (SRS-696),
+  and SRS-674 exit-code consistency (SRS-697). Add fixture project under
+  tests/fixtures/static_check_activation with per-language sources under src/
+  and tests/ roots plus Cargo.toml, tsconfig.json, eslint.config.cjs (SRS-691,
+  SRS-692). Extend usereq/docs/REQUIREMENTS.md section 5.6 with SRS-690..697.
+- Print command-report Result line after captured checker output [useReq] *(static-check)*
+  static-check and files-static-check command-report blocks now print
+  "Result: OK"/"Result: ERROR" after the captured checker output,
+  followed by exactly one blank line: SRS-673 markdown comment header,
+  checker stdout+stderr when non-empty, Result line, one blank line.
+  Requirements: SRS-688 and SRS-689 reworded for the new emission order.
+  Tests: SRS-676 exact-output assertions updated (2121 passed).
 - Render command-report blocks as markdown comment header with Result line [useReq] *(static-check)*
   static-check and files-static-check now render every executed checker
   invocation as the markdown comment header
@@ -1831,7 +1876,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.3\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.3
+- \[0.76.4\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.4
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -1908,4 +1953,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.3]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.3
+[0.76.4]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.4
