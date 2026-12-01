@@ -1,0 +1,11 @@
+[package]
+name = "activation_fixture"
+version = "0.1.0"
+edition = "2018"
+
+[lib]
+path = "src/sample.rs"
+
+[[test]]
+name = "activation_fixture_it"
+path = "tests/sample.rs"
