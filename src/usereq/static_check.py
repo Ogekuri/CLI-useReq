@@ -19,8 +19,10 @@
   - fail-only (`fail_only=True`): passing checks produce no output; failing checks emit the
     SRS-244 failure block (SRS-244).
   - command-report (`report_commands=True`): every executed checker invocation prints the
-    executed command line, the checker stdout+stderr output when non-empty, and exactly one
-    blank line, on pass and on fail (SRS-673); drives `static-check` and `files-static-check`.
+    markdown comment header `# Static-Check(Command[<cmd>]): <executed argv joined by single
+    spaces>` (SRS-673), the `Result: OK`/`Result: ERROR` line resolved from the checker exit
+    code (SRS-688), the checker stdout+stderr output when non-empty, and exactly one trailing
+    blank line, on pass and on fail (SRS-689); drives `static-check` and `files-static-check`.
   File resolution supports: explicit file paths, glob patterns (with full `**` recursive expansion),
   and direct-children-only directory traversal. No custom `--recursive` flag; recursive traversal
   is expressed via `**` glob syntax (e.g., `src/**/*.py`).
@@ -766,8 +768,10 @@ class StaticCheckBase(abc.ABC):
       - fail-only: `fail_only=True`; a passing check emits nothing, a failing check emits
         the SRS-244 failure block (SRS-244).
       - command-report: `report_commands=True`; every executed invocation emits the
-        space-joined argv, the checker stdout+stderr output when non-empty, and exactly
-        one blank line, on pass and on fail (SRS-673).
+        markdown comment header `# Static-Check(Command[<cmd>]): <argv joined by single
+        spaces>` (SRS-673), the `Result: OK`/`Result: ERROR` line resolved from the
+        checker exit code (SRS-688), the checker stdout+stderr output when non-empty,
+        and exactly one trailing blank line, on pass and on fail (SRS-689).
       Configured-but-unavailable checkers are skipped silently with exit code 0 and no
       output in every mode (SRS-427, SRS-428).
     @see StaticCheckCommand
@@ -962,11 +966,12 @@ class StaticCheckBase(abc.ABC):
           right-stripped. Rendering per mode: verbose emits the header, `Result: OK` with one
           trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank
           line; fail-only emits nothing on pass and the failure block otherwise (SRS-244);
-          command-report emits the space-joined argv, the evidence when non-empty, and exactly
-          one trailing blank line on both outcomes (SRS-673).
+          command-report emits the SRS-673 markdown comment header, the SRS-688
+          `Result: OK`/`Result: ERROR` line, the evidence when non-empty, and exactly one
+          trailing blank line on both outcomes (SRS-689).
           Complexity: O(1) per invocation plus subprocess time.
           Side effects: stdout emission; one OS process.
-        @satisfies SRS-244, SRS-673
+        @satisfies SRS-244, SRS-673, SRS-688, SRS-689
         """
         evidence: str
         try:
@@ -998,16 +1003,19 @@ class StaticCheckBase(abc.ABC):
           missing-executable diagnostic.
         @return {None} Function return value.
         @details
-          - command-report: `"<argv joined by single spaces>"`, then `evidence` when non-empty,
-            then one empty line, regardless of `rc` (SRS-673).
+          - command-report: `"# Static-Check(<LABEL>): <argv joined by single spaces>"`
+            markdown comment header (SRS-673), then `"Result: OK"` when `rc` is 0 or
+            `"Result: ERROR"` otherwise (SRS-688), then `evidence` when non-empty, then
+            one empty line (SRS-689).
           - verbose pass: header, `Result: OK`, one empty line; verbose failure: header,
             `Result: FAIL`, `Evidence:`, evidence, one empty line (SRS-244, SRS-592).
           - fail-only pass: no output; fail-only failure: the verbose failure block (SRS-244).
           Complexity: O(1). Side effects: stdout emission.
-        @satisfies SRS-244, SRS-592, SRS-673
+        @satisfies SRS-244, SRS-592, SRS-673, SRS-688, SRS-689
         """
         if self._report_commands:
-            self._emit_line(" ".join(cmd))
+            self._emit_line(f"# Static-Check({self.LABEL}): {' '.join(cmd)}")
+            self._emit_line("Result: OK" if rc == 0 else "Result: ERROR")
             if evidence:
                 self._emit_line(evidence)
             self._emit_line("")

@@ -501,7 +501,9 @@ No explicit performance optimizations identified.
 - **SRS-619**: MUST default language `TypeScript` to Command `eslint` plus Command `tsc --noEmit`.
 - **SRS-620**: MUST default language `Python` to Command `pyright --outputjson`, Command `ruff check`, and Command `bandit --tests B602,B605,B606,B506` in that order.
 - **SRS-631**: MUST default language `Rust` to Command `cargo clippy -- -D warnings` and Command `cargo geiger`.
-- **SRS-673**: MUST render every executed checker invocation of `static-check` and `files-static-check` as the executed command line (argv joined by single spaces), then the checker stdout+stderr output when non-empty, then exactly one blank line, on pass and on fail.
+- **SRS-673**: MUST render every executed `static-check` and `files-static-check` checker invocation header as the markdown comment `# Static-Check(Command[<cmd>]): <executed argv joined by single spaces>`.
+- **SRS-688**: MUST print `Result: OK` after each SRS-673 header when the checker exit code is 0 and `Result: ERROR` when it is non-zero.
+- **SRS-689**: MUST emit after each SRS-688 `Result` line the checker stdout+stderr output when non-empty and exactly one trailing blank line, on pass and on fail.
 - **SRS-674**: MUST exit `static-check` and `files-static-check` with code 0 when no configured checker is available or no source file is selected, and with code 1 when at least one executed checker fails.
 ### 5.5 Static Analysis Dispatch Implementation Requirements
 - **SRS-258**: MUST implement the following behavior: The implementation MUST provide a `STATIC_CHECK_LANG_CANONICAL` dict in `src/usereq/static_check.py` mapping lowercase language identifiers (including common aliases: `cpp` for C++, `csharp` for C#, `js` for JavaScript, `ts` for TypeScript, `sh` for Shell) to canonical language names from SRS-249.
