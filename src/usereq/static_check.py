@@ -22,10 +22,10 @@
     markdown comment header `# Static-Check(Command[<cmd>] (<scan-type>)): <executed argv
     joined by single spaces>` (SRS-673) with `<scan-type>` per SRS-699
     (`scan-by-config` config-file, `scan-by-dir` directory, `scan-by-file` per-file),
-    the `Result: OK`/`Result: ERROR` line resolved from the checker exit
-    code (SRS-688), exactly one blank line, and finally the checker stdout+stderr output when
-    non-empty as the last lines of that block with no blank line after it, on pass and on fail
-    (SRS-689); drives `static-check` and `files-static-check`.
+    then the checker stdout+stderr output wrapped between opening and closing ``` fence
+    lines when non-empty (SRS-689, SRS-700), followed by the `Result: OK`/`Result: ERROR`
+    line resolved from the checker exit code (SRS-688) and exactly one trailing blank
+    line (SRS-701), on pass and on fail; drives `static-check` and `files-static-check`.
   File resolution supports: explicit file paths, glob patterns (with full `**` recursive expansion),
   and direct-children-only directory traversal. No custom `--recursive` flag; recursive traversal
   is expressed via `**` glob syntax (e.g., `src/**/*.py`).
@@ -806,11 +806,11 @@ class StaticCheckBase(abc.ABC):
         the SRS-244 failure block (SRS-244).
       - command-report: `report_commands=True`; every executed invocation emits the
         markdown comment header `# Static-Check(Command[<cmd>] (<scan-type>)): <argv
-        joined by single spaces>` (SRS-673) with `<scan-type>` per SRS-699, the
-        `Result: OK`/`Result: ERROR` line resolved from the
-        checker exit code (SRS-688), exactly one blank line, and finally the checker
-        stdout+stderr output when non-empty as the last lines of that block with no
-        blank line after it, on pass and on fail (SRS-689).
+        joined by single spaces>` (SRS-673) with `<scan-type>` per SRS-699, the checker
+        stdout+stderr wrapped between opening and closing ``` fence lines when
+        non-empty (SRS-689, SRS-700), then the `Result: OK`/`Result: ERROR` line
+        resolved from the checker exit code (SRS-688), then exactly one trailing blank
+        line (SRS-701), on pass and on fail.
       Configured-but-unavailable checkers are skipped silently with exit code 0 and no
       output in every mode (SRS-427, SRS-428).
     @see StaticCheckCommand
@@ -1014,13 +1014,13 @@ class StaticCheckBase(abc.ABC):
           trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank
           line; fail-only emits nothing on pass and the failure block otherwise (SRS-244);
           command-report emits the SRS-673 markdown comment header with the `scan_type`
-          token, the SRS-688
-          `Result: OK`/`Result: ERROR` line, exactly one blank line, and finally the
-          evidence when non-empty as the last lines of that block on both outcomes
-          (SRS-689).
+          token, the evidence wrapped between ``` fence lines when non-empty (SRS-689,
+          SRS-700), the SRS-688
+          `Result: OK`/`Result: ERROR` line, and exactly one trailing blank line
+          (SRS-701).
           Complexity: O(1) per invocation plus subprocess time.
           Side effects: stdout emission; one OS process.
-        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699
+        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701
         """
         evidence: str
         try:
@@ -1055,24 +1055,27 @@ class StaticCheckBase(abc.ABC):
         @return {None} Function return value.
         @details
           - command-report: `"# Static-Check(<LABEL> (<scan-type>)): <argv joined by
-            single spaces>"` markdown comment header (SRS-673, SRS-699), then
+            single spaces>"` markdown comment header (SRS-673, SRS-699), then `evidence`
+            when non-empty wrapped between ``` fence lines (SRS-689, SRS-700), then
             `"Result: OK"` when `rc` is 0 or
-            `"Result: ERROR"` otherwise (SRS-688), then one empty line, then `evidence`
-            when non-empty as the final lines of the block (SRS-689).
+            `"Result: ERROR"` otherwise (SRS-688), then exactly one empty line as the
+            final line of the block (SRS-701).
           - verbose pass: header, `Result: OK`, one empty line; verbose failure: header,
             `Result: FAIL`, `Evidence:`, evidence, one empty line (SRS-244, SRS-592).
           - fail-only pass: no output; fail-only failure: the verbose failure block (SRS-244).
           Complexity: O(1). Side effects: stdout emission.
-        @satisfies SRS-244, SRS-592, SRS-673, SRS-688, SRS-689, SRS-699
+        @satisfies SRS-244, SRS-592, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701
         """
         if self._report_commands:
             self._emit_line(
                 f"# Static-Check({self.LABEL} ({scan_type})): {' '.join(cmd)}"
             )
+            if evidence:
+                self._emit_line("```")
+                self._emit_line(evidence)
+                self._emit_line("```")
             self._emit_line("Result: OK" if rc == 0 else "Result: ERROR")
             self._emit_line("")
-            if evidence:
-                self._emit_line(evidence)
             return
         if rc == 0:
             if not self._fail_only:

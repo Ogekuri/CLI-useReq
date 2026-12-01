@@ -503,8 +503,10 @@ No explicit performance optimizations identified.
 - **SRS-631**: MUST default language `Rust` to Command `cargo clippy -- -D warnings` and Command `cargo geiger`.
 - **SRS-673**: MUST render every executed `static-check` and `files-static-check` checker invocation header as the markdown comment `# Static-Check(Command[<cmd>] (<scan-type>)): <executed argv joined by single spaces>`.
 - **SRS-699**: MUST render `<scan-type>` as exactly `scan-by-config` for every SRS-650 config-file dispatch, `scan-by-dir` for every SRS-588 directory dispatch, and `scan-by-file` for every SRS-587 per-file dispatch.
-- **SRS-688**: MUST print `Result: OK` immediately after each SRS-673 header when the exit code is 0 and `Result: ERROR` otherwise, before any captured checker output.
-- **SRS-689**: MUST emit exactly one blank line after each SRS-688 `Result` line, then that block's checker stdout+stderr output when non-empty as its final lines, on pass and on fail, with no blank line after it.
+- **SRS-688**: MUST print `Result: OK` on checker exit code 0 and `Result: ERROR` otherwise immediately after the SRS-689 closing fence, or directly after the SRS-673 header when the captured output is empty.
+- **SRS-689**: MUST emit, when the captured checker stdout+stderr is non-empty, a ``` fence line immediately after the SRS-673 header, the captured output lines, and a closing ``` fence line, on pass and on fail.
+- **SRS-700**: MUST NOT emit SRS-689 fences when the captured checker stdout+stderr is empty; the SRS-688 `Result` line then immediately follows the SRS-673 header.
+- **SRS-701**: MUST emit exactly one blank line after each SRS-688 `Result` line as the final line of every command-report block, on pass and on fail.
 - **SRS-674**: MUST exit `static-check` and `files-static-check` with code 0 when no configured checker is available or no source file is selected, and with code 1 when at least one executed checker fails.
 ### 5.5 Static Analysis Dispatch Implementation Requirements
 - **SRS-258**: MUST implement the following behavior: The implementation MUST provide a `STATIC_CHECK_LANG_CANONICAL` dict in `src/usereq/static_check.py` mapping lowercase language identifiers (including common aliases: `cpp` for C++, `csharp` for C#, `js` for JavaScript, `ts` for TypeScript, `sh` for Shell) to canonical language names from SRS-249.
