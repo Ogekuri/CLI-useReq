@@ -1,19 +1,6 @@
 # Changelog
 
-## [Unreleased]
-### 🚜  Changes
-- BREAKING CHANGE: remove embedded Dummy/Pylance/Ruff static-check modules [useReq] *(static-check)*
-  Replace the bundled Pylance/Ruff modules with the Command defaults
-  `pyright --outputjson` and `ruff check` resolved on the user PATH
-  (SRS-620); make StaticCheckBase abstract (SRS-669) and Command the only
-  module; test-static-check accepts only `command <cmd>` (SRS-668).
-  static-check/files-static-check print every executed command, its
-  output, and one blank line (SRS-673) and exit 0 when no checker or no
-  source is available (SRS-674). Move ruff/pyright to the dev dependency
-  group (SRS-338, SRS-666). Retire SRS-241/242/243/339/341; add
-  SRS-666..SRS-677; update tests, README, WORKFLOW.md, REFERENCES.md.
-
-## [0.76.1](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.1) - 2026-11-30
+## [0.76.2](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.2) - 2026-12-01
 ### 🐛  Bug Fixes
 - resolve ruff default-rule lint findings across usereq modules [useReq] *(core)*
   Static-check with the distributed ruff 0.17.6 default rule set reported
@@ -24,6 +11,21 @@
   excepts and the documented ValueError contract, loop-variable binding,
   exec bits for shebang modules. Verified: static-check exits 0, pyright
   0 errors, pytest 2126 passed; requirements unchanged.
+
+### 🚜  Changes
+- BREAKING CHANGE: use ~/.config/cli-usereq global config and migrate .req/config.json [useReq] *(config)*
+  Rename the user-global configuration directory from ~/.config/usereq/ to ~/.config/cli-usereq/ (SRS-387 and every path reference).; Add one-time migration of a legacy <prj-base>/.req/config.json into the global file when a command validates --prj-base: canonical keys replace stored values, other keys are preserved, result validated and written atomically before the legacy file is removed; invalid legacy content exits 11 leaving both files unchanged (SRS-678..SRS-684).; Relax SRS-388 to permit only the migration read of per-project configuration; no legacy value conversion and no old-path fallback.; Update tests (tests/test_cli.py, tests/test_config_cli.py, tests/test_static_check.py), README.md, scripts/test-install.sh, WORKFLOW.md, REFERENCES.md.
+- BREAKING CHANGE: remove embedded Dummy/Pylance/Ruff modules for PATH Command checkers [useReq] *(static-check)*
+  Replace the bundled Pylance/Ruff modules with the Command defaults
+  `pyright --outputjson` and `ruff check` resolved on the user PATH (SRS-620);
+  make StaticCheckBase abstract (SRS-669), Command the only module, and
+  test-static-check `command <cmd>`-only (SRS-668). static-check and
+  files-static-check print every executed command, its output, and one
+  blank line (SRS-673) and exit 0 when no checker or source is available
+  (SRS-674). pyright receives no exclusion tokens (SRS-590). Move ruff and
+  pyright to the dev dependency group (SRS-338, SRS-666). Retire
+  SRS-241/242/243/339/341; add SRS-666..SRS-677; update tests, README,
+  WORKFLOW.md, REFERENCES.md.
 
 ## [0.76.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0) - 2026-11-30
 ### ⛰️  Features
@@ -1821,7 +1823,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.1\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.1
+- \[0.76.2\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.2
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -1898,4 +1900,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.1]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.1
+[0.76.2]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.2
