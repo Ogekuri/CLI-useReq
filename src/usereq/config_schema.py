@@ -174,7 +174,7 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
         {
             "module": "Command",
             "cmd": "bandit",
-            "params": ["--tests", "B602,B605,B606,B506"],
+            "params": ["-f", "json", "--tests", "B602,B605,B606,B506"],
         },
     ],
     "Rust": [

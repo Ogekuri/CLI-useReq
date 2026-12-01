@@ -252,7 +252,7 @@ Default static-check configuration (applied when the configuration stores no `"s
 | C | `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11`, `clang-format --dry-run --Werror` |
 | C++ | `cppcheck ... --std=c++20`, `clang-format --dry-run --Werror` |
 | JavaScript | `node --check` |
-| Python | `pyright --outputjson`, `ruff check`, `bandit --tests B602,B605,B606,B506` |
+| Python | `pyright --outputjson`, `ruff check`, `bandit -f json --tests B602,B605,B606,B506` |
 | TypeScript | `eslint` |
 
 Pre-flight: before executing any checker, availability is verified through `shutil.which` on your `PATH` (with the optional `<prj-base>/node_modules/.bin/<cmd>` fallback when `--prj-base` is given). An unavailable checker is skipped without output and without failure contribution, and execution continues with the remaining checks.

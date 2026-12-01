@@ -1417,7 +1417,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         @brief SRS-620/SRS-673/SRS-699/SRS-700: the Python defaults run as PATH-resolved Command checkers with report blocks.
         expected_output: rc 0 and stdout blocks `# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson <file>`,
           `# Static-Check(Command[ruff] (scan-by-file)): ruff check <file>`, and
-          `# Static-Check(Command[bandit] (scan-by-file)): bandit --tests B602,B605,B606,B506 <file>`, each
+          `# Static-Check(Command[bandit] (scan-by-file)): bandit -f json --tests B602,B605,B606,B506 <file>`, each
           fence-free (empty checker output) and followed by `Result: OK` and one blank line (SRS-700, SRS-701).
         """
         from usereq import cli
@@ -1442,7 +1442,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             "Result: OK\n\n"
             f"# Static-Check(Command[ruff] (scan-by-file)): ruff check {target}\n"
             "Result: OK\n\n"
-            f"# Static-Check(Command[bandit] (scan-by-file)): bandit --tests B602,B605,B606,B506 {target}\n"
+            f"# Static-Check(Command[bandit] (scan-by-file)): bandit -f json --tests B602,B605,B606,B506 {target}\n"
             "Result: OK\n\n",
         )
 
@@ -3374,7 +3374,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "bandit",
-                    "params": ["--tests", "B602,B605,B606,B506"],
+                    "params": ["-f", "json", "--tests", "B602,B605,B606,B506"],
                 },
             ],
         )
@@ -3418,7 +3418,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "bandit",
-                    "params": ["--tests", "B602,B605,B606,B506"],
+                    "params": ["-f", "json", "--tests", "B602,B605,B606,B506"],
                 },
             ],
         )

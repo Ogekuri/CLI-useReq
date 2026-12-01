@@ -2655,7 +2655,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
             ["JavaScript", "eslint"],
             ["Python", "pyright --outputjson"],
             ["Python", "ruff check"],
-            ["Python", "bandit --tests B602,B605,B606,B506"],
+            ["Python", "bandit -f json --tests B602,B605,B606,B506"],
             ["Rust", "cargo clippy -- -D warnings"],
             ["Rust", "cargo geiger"],
             ["TypeScript", "eslint"],
