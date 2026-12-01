@@ -6,8 +6,10 @@
   all 20 canonical languages (SRS-249), using a static-check configuration that covers
   every canonical language (SRS-692) including every SRS-424 default entry. Every test is
   gated by the SRS-693 pre-flight: an `audit` execution (SRS-621..SRS-628) that MUST
-  report the `Installed` cell `yes` for every configured entry; the activation classes
-  are skipped otherwise (SRS-693). Activation evidence is the SRS-673 command-report
+  report the `Installed` cell `yes` for every configured entry; any not-installed
+  configured checker MUST fail the gated test with an English diagnostic naming the
+  missing checkers, and installing the missing static-analysis tools is the only
+  recovery (SRS-698). Activation evidence is the SRS-673 command-report
   header `# Static-Check(Command[<cmd>]): <argv>`, emitted by every executed external
   checker invocation on pass and on fail (SRS-689). Coverage model per SRS-655 priority:
   config-file entries execute once per run (SRS-650, SRS-651), `scan-by-dir` entries
@@ -22,14 +24,15 @@
   - UUT level 3: `usereq.cli.main` dispatching the `audit` subcommand.
   - External dependencies intentionally NOT mocked: the real checker executables, `git`,
     and the fixture filesystem, because the behavior under test IS the real external
-    command activation; the SRS-693 pre-flight gate replaces mocking as the isolation
-    mechanism for partially provisioned environments.
+    command activation; the SRS-693/SRS-698 pre-flight failure gate replaces mocking as
+    the provisioning contract for partially provisioned environments: an incomplete
+    environment fails the tests instead of skipping them.
   - Determinism: fixed fixture content, isolated user HOME, unique temporary project per
     test, no network, no clock or randomness dependence.
 @author useReq
 @version 0.76.3
 @see tests/test_static_check.py (mocked unit-test layer, SRS-262, SRS-676)
-@satisfies SRS-690, SRS-691, SRS-692, SRS-693, SRS-694, SRS-695, SRS-696, SRS-697
+@satisfies SRS-690, SRS-691, SRS-692, SRS-693, SRS-694, SRS-695, SRS-696, SRS-697, SRS-698
 """
 
 from __future__ import annotations
@@ -127,36 +130,96 @@ _CANONICAL_LANGUAGES: frozenset[str] = frozenset(
 @brief The 20 canonical language names from SRS-249, derived from `STATIC_CHECK_LANG_CANONICAL`.
 """
 
-_MISSING_CHECKERS: list[str] = sorted(
-    {
-        label
-        for _lang, label, installed in audit_static_check_installation(
-            ACTIVATION_STATIC_CHECK_CONFIG
-        )
-        if not installed
-    }
+PRE_FLIGHT_DIAGNOSTIC_PREFIX = (
+    "SRS-693 pre-flight audit not satisfied: static-analysis checkers not installed: "
 )
 """!
-@brief Complete audit command labels of configured checkers not resolvable on this system.
-@details Computed once at import with the SRS-643 resolution semantics
-  (`audit_static_check_installation`, no project-local fallback) so the SRS-693 gate and
-  its skip reason stay consistent across the whole module.
+@brief Stable prefix of the SRS-693/SRS-698 pre-flight failure diagnostic.
+@details Every gated activation test failing for missing checkers emits a message
+  starting with this literal followed by the missing checker command labels and the
+  SRS-698 recovery sentence, so CI output stays greppable and actionable.
 """
 
-activation_pre_flight = unittest.skipUnless(
-    not _MISSING_CHECKERS,
-    (
-        "SRS-693 pre-flight audit not satisfied; checkers not installed: "
-        + ", ".join(_MISSING_CHECKERS)
+
+def missing_checker_labels() -> list[str]:
+    """!
+    @brief Resolve the audit command labels of configured checkers not installed on this system.
+    @return {List[str]} Sorted command labels of configured entries whose installation
+      resolution reports not installed.
+    @details Executes the `audit` installation resolution (SRS-624, SRS-643) at call time
+      through `audit_static_check_installation`, the exact pipeline `run_audit` executes
+      for the `audit` subcommand, so the gate verdict always matches a real `audit` run
+      (SRS-693). Complexity: O(E) over E configured entries. Side effects: none.
+    @satisfies SRS-693, SRS-698
+    """
+    return sorted(
+        {
+            label
+            for _lang, label, installed in audit_static_check_installation(
+                ACTIVATION_STATIC_CHECK_CONFIG
+            )
+            if not installed
+        }
     )
-    if _MISSING_CHECKERS
-    else "",
-)
-"""!
-@brief Class decorator enforcing the SRS-693 pre-flight gate over the activation tests.
-@details Skips the decorated activation classes when any configured checker is not
-  installed; the skip reason lists every missing checker command label.
-"""
+
+
+def pre_flight_failure_message() -> str | None:
+    """!
+    @brief Resolve the SRS-693/SRS-698 pre-flight failure diagnostic for this system.
+    @return {Optional[str]} `None` when every configured checker is installed; otherwise
+      the English failure diagnostic naming every missing checker and declaring the
+      installation of the missing static-analysis tools as the only recovery (SRS-698).
+    @details Composed from `missing_checker_labels()`; the message starts with
+      `PRE_FLIGHT_DIAGNOSTIC_PREFIX` and ends with the fixed recovery sentence.
+      Complexity: O(E). Side effects: none.
+    @satisfies SRS-693, SRS-698
+    """
+    missing = missing_checker_labels()
+    if not missing:
+        return None
+    return (
+        PRE_FLIGHT_DIAGNOSTIC_PREFIX
+        + ", ".join(missing)
+        + ". Install the missing static-analysis tools to restore this activation test."
+    )
+
+
+class TestPreFlightFailureDiagnostic(unittest.TestCase):
+    """!
+    @brief SRS-698 diagnostic contract of the pre-flight failure resolution.
+    @details Deterministic in every environment by patching the SRS-643 `shutil.which`
+      probe: forces a not-installed verdict and a fully installed verdict without
+      depending on the host provisioning state.
+    """
+
+    RECOVERY_SENTENCE = (
+        "Install the missing static-analysis tools to restore this activation test."
+    )
+    """!
+    @brief Fixed SRS-698 recovery sentence terminating every pre-flight failure diagnostic.
+    """
+
+    def test_missing_environment_resolves_failure_diagnostic(self) -> None:
+        """!
+        @brief SRS-698: a not-installed configured checker resolves the failure diagnostic.
+        expected_output: non-`None` diagnostic starting with `PRE_FLIGHT_DIAGNOSTIC_PREFIX`,
+        naming the missing checker label and demanding installation as the only recovery.
+        """
+        with patch("shutil.which", return_value=None):
+            message = pre_flight_failure_message()
+        self.assertIsNotNone(message)
+        assert message is not None  # narrow for the type checker: unittest asserts do not narrow
+        self.assertTrue(message.startswith(PRE_FLIGHT_DIAGNOSTIC_PREFIX))
+        self.assertIn("cppcheck", message)
+        self.assertIn(self.RECOVERY_SENTENCE, message)
+
+    def test_installed_environment_resolves_no_failure(self) -> None:
+        """!
+        @brief SRS-693: a fully installed configuration resolves no failure diagnostic.
+        expected_output: `None` when every configured checker resolves installed.
+        """
+        with patch("shutil.which", return_value="/usr/bin/tool"):
+            self.assertIsNone(pre_flight_failure_message())
 
 _COMMAND_REPORT_HEADER_RE = re.compile(
     r"^# Static-Check\(Command\[(?P<cmd>[^\]]+)\]\): (?P<argv>.*)$"
@@ -276,12 +339,19 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
     @details Patches `usereq.cli.home_dir` to a disposable directory so
       `~/.config/cli-usereq/config.json` never touches the developer environment, and
       materializes a unique temporary git repository from `FIXTURE_SOURCE` per test.
+      Every inherited test fails in `setUp` with the SRS-698 diagnostic when the
+      SRS-693 pre-flight audit reports a not-installed configured checker.
     """
 
     def setUp(self) -> None:
         """!
-        @brief Isolate the user HOME behind a patched `usereq.cli.home_dir`.
+        @brief Isolate the user HOME, then enforce the SRS-693 pre-flight gate.
+        @details Runs the `audit` installation resolution through
+          `pre_flight_failure_message()`; a non-`None` diagnostic fails the test
+          immediately with that message (SRS-698) instead of skipping it.
         @return {None} Function return value.
+        @throws {self.failureException} When any configured checker is not installed
+          (SRS-693, SRS-698).
         """
         self.home = Path(tempfile.mkdtemp(prefix="usereq-sc-activation-home-"))
         patcher = patch("usereq.cli.home_dir", return_value=self.home)
@@ -289,6 +359,9 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
         self.config_path = self.home / ".config" / "cli-usereq" / "config.json"
+        failure_message = pre_flight_failure_message()
+        if failure_message is not None:
+            self.fail(failure_message)
 
     def write_activation_config(self) -> None:
         """!
@@ -315,10 +388,15 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
         @return {Path} Absolute project base copied from `FIXTURE_SOURCE` with every file
           staged in the git index so `git ls-files --cached` selects it (SRS-256).
         @details Registers removal cleanup before any working-directory change so cleanup
-          ordering restores the process cwd before deleting the project tree.
+          ordering restores the process cwd before deleting the project tree. A stale
+          project from a previous subTest round is removed only after
+          `_escape_directory` moved the process cwd out of it, because the per-test
+          project name is stable across subTest rounds and a removed cwd breaks every
+          subsequent `os.getcwd()` call with `FileNotFoundError`.
         """
         project = TEMP_BASE / f"activation-{self.id().replace('.', '-')}"
         if project.exists():
+            self._escape_directory(project)
             shutil.rmtree(project)
         project.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(FIXTURE_SOURCE, project)
@@ -331,6 +409,26 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
         )
         return project
 
+    def _escape_directory(self, directory: Path) -> None:
+        """!
+        @brief Move the process cwd out of `directory` when it lives inside it.
+        @param directory {Path} Directory about to be removed by the caller.
+        @return {None} Function return value.
+        @details Resolves the process cwd; when it equals `directory` or descends from
+          it, the cwd moves to `TEMP_BASE` (the fixture root, always existing when this
+          helper runs). A already-invalid cwd (`FileNotFoundError` from `os.getcwd()`)
+          is restored to `TEMP_BASE` directly. Prevents `FileNotFoundError` from later
+          `os.getcwd()` calls once the caller removes `directory`.
+        """
+        try:
+            current = Path(os.getcwd())
+        except FileNotFoundError:
+            os.chdir(TEMP_BASE)
+            return
+        resolved_directory = directory.resolve()
+        if current == resolved_directory or resolved_directory in current.parents:
+            os.chdir(TEMP_BASE)
+
     def chdir_to(self, project: Path) -> None:
         """!
         @brief Move the process working directory into the fixture project base.
@@ -340,18 +438,22 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
         @param project {Path} Absolute fixture project base to enter.
         @return {None} Function return value.
         """
-        previous = os.getcwd()
+        previous: str
+        try:
+            previous = os.getcwd()
+        except FileNotFoundError:
+            previous = str(TEMP_BASE)
         os.chdir(project)
         self.addCleanup(os.chdir, previous)
 
 
-@activation_pre_flight
 class TestStaticCheckActivationPreFlight(StaticCheckActivationIsolatedTestCase):
     """!
     @brief SRS-693 pre-flight: `audit` MUST report every configured checker installed.
     @details Executes the real `audit` subcommand (SRS-621, SRS-628) against the
       activation configuration and asserts the SRS-625 table inventory, the SRS-626
-      language coverage, and the SRS-640 `yes` verdict for every entry.
+      language coverage, and the SRS-640 `yes` verdict for every entry; a `no` cell
+      fails these tests with the SRS-698 diagnostic naming the missing checkers.
     """
 
     def run_audit_command(self) -> tuple[int, str]:
@@ -367,10 +469,13 @@ class TestStaticCheckActivationPreFlight(StaticCheckActivationIsolatedTestCase):
 
     def test_audit_reports_every_configured_checker_installed(self) -> None:
         """!
-        @brief SRS-693: every audit row reports the `Installed` cell `yes` (SRS-640).
-        expected_output: exit code 0 (SRS-628) and `len(ACTIVATION_STATIC_CHECK_CONFIG)`
-        entries all audited `yes`.
+        @brief SRS-693/SRS-698: every audit row reports the `Installed` cell `yes` (SRS-640).
+        expected_output: exit code 0 (SRS-628), no pre-flight failure diagnostic, and
+        `len(ACTIVATION_STATIC_CHECK_CONFIG)` entries all audited `yes`; a `no` cell
+        fails with the SRS-698 diagnostic naming the missing checkers.
         """
+        failure_message = pre_flight_failure_message()
+        self.assertIsNone(failure_message, msg=failure_message)
         rc, output = self.run_audit_command()
         rows = parse_audit_rows(output)
         self.assertEqual(rc, 0)
@@ -409,7 +514,6 @@ class TestStaticCheckActivationPreFlight(StaticCheckActivationIsolatedTestCase):
         self.assertEqual(audited, expected)
 
 
-@activation_pre_flight
 class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase):
     """!
     @brief SRS-694/SRS-695/SRS-697: unmocked `static-check` project-scan activation coverage.
@@ -588,7 +692,6 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
         self.assertEqual(rc, expected_rc)
 
 
-@activation_pre_flight
 class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
     """!
     @brief SRS-696/SRS-695/SRS-697: unmocked `files-static-check` activation coverage.

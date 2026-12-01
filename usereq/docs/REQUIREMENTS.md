@@ -526,11 +526,12 @@ No explicit performance optimizations identified.
 - **SRS-690**: MUST include `tests/test_static_check_activation.py` integration tests executing unmocked `static-check` and `files-static-check` dispatches against a fixture project providing source files for all 20 canonical languages (SRS-249).
 - **SRS-691**: MUST build the activation fixture project as a git repository holding one source file per canonical language under both a configured `src-dir` root and the configured `tests-dir` root.
 - **SRS-692**: MUST configure the activation fixture with Command entries covering all 20 canonical languages, including every SRS-424 default entry for C, C++, JavaScript, TypeScript, Python, and Rust.
-- **SRS-693**: MUST gate every external-command activation test on a pre-flight `audit` execution reporting `Installed` cell `yes` for every configured entry; any `no` cell MUST skip the activation tests.
+- **SRS-693**: MUST gate every external-command activation test on a pre-flight `audit` execution reporting `Installed` cell `yes` for every configured entry.
 - **SRS-694**: MUST verify via SRS-673 headers that `static-check` dispatches every configured entry per SRS-655 priority: config-file entries once per run, `scan-by-dir` entries once per scan root, per-file entries once per selected file.
 - **SRS-695**: MUST verify complete multi-entry external-command coverage: every configured entry of every configured language appears in the executed SRS-673 headers of both `static-check` and `files-static-check` runs.
 - **SRS-696**: MUST verify via SRS-673 headers that `files-static-check` dispatches every configured entry of each input file's language exactly once per file, including `scan-by-dir` entries per SRS-591.
 - **SRS-697**: MUST verify SRS-674 exit-code consistency: the dispatched command exits 1 exactly when at least one emitted block reports `Result: ERROR`, and 0 otherwise.
+- **SRS-698**: MUST fail any gated activation test with an English diagnostic naming every not-installed configured checker when a pre-flight audit `Installed` cell is `no`; installing the missing checkers is the only recovery.
 
 ### 5.7 Static Analysis Installation Audit
 - **SRS-621**: MUST implement the following behavior: The CLI MUST accept `audit` as a bare subcommand executable without `--prj-base`; its absence MUST NOT trigger the SRS-395 missing-argument error.
