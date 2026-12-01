@@ -10,7 +10,8 @@
   configured checker MUST fail the gated test with an English diagnostic naming the
   missing checkers, and installing the missing static-analysis tools is the only
   recovery (SRS-698). Activation evidence is the SRS-673 command-report
-  header `# Static-Check(Command[<cmd>]): <argv>`, emitted by every executed external
+  header `# Static-Check(Command[<cmd>] (<scan-type>)): <argv>` with `<scan-type>` per
+  SRS-699, emitted by every executed external
   checker invocation on pass and on fail (SRS-689). Coverage model per SRS-655 priority:
   config-file entries execute once per run (SRS-650, SRS-651), `scan-by-dir` entries
   execute once per scan root (SRS-588, SRS-646), per-file entries execute once per
@@ -222,10 +223,12 @@ class TestPreFlightFailureDiagnostic(unittest.TestCase):
             self.assertIsNone(pre_flight_failure_message())
 
 _COMMAND_REPORT_HEADER_RE = re.compile(
-    r"^# Static-Check\(Command\[(?P<cmd>[^\]]+)\]\): (?P<argv>.*)$"
+    r"^# Static-Check\(Command\[(?P<cmd>[^\]]+)\]"
+    r" \((?P<scan>scan-by-config|scan-by-dir|scan-by-file)\)\): (?P<argv>.*)$"
 )
 """!
-@brief Regex extracting the `cmd` token and executed argv from one SRS-673 command-report header.
+@brief Regex extracting the `cmd` token, the SRS-699 scan-type token, and the executed argv
+  from one SRS-673 command-report header.
 """
 
 _AUDIT_ROW_RE = re.compile(

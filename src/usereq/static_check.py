@@ -19,8 +19,10 @@
   - fail-only (`fail_only=True`): passing checks produce no output; failing checks emit the
     SRS-244 failure block (SRS-244).
   - command-report (`report_commands=True`): every executed checker invocation prints the
-    markdown comment header `# Static-Check(Command[<cmd>]): <executed argv joined by single
-    spaces>` (SRS-673), the `Result: OK`/`Result: ERROR` line resolved from the checker exit
+    markdown comment header `# Static-Check(Command[<cmd>] (<scan-type>)): <executed argv
+    joined by single spaces>` (SRS-673) with `<scan-type>` per SRS-699
+    (`scan-by-config` config-file, `scan-by-dir` directory, `scan-by-file` per-file),
+    the `Result: OK`/`Result: ERROR` line resolved from the checker exit
     code (SRS-688), exactly one blank line, and finally the checker stdout+stderr output when
     non-empty as the last lines of that block with no blank line after it, on pass and on fail
     (SRS-689); drives `static-check` and `files-static-check`.
@@ -161,6 +163,40 @@ _CRATE_LEVEL_COMMANDS: frozenset[str] = frozenset({"cargo"})
   SRS-633), so cargo performs its native upward `Cargo.toml` discovery. Membership is
   matched on the lowercased `cmd` token.
 @see SRS-632, SRS-633, SRS-634
+"""
+
+#: Per-file dispatch scan-type token rendered in the SRS-673 command-report header.
+SCAN_TYPE_PER_FILE: str = "scan-by-file"
+"""!
+@brief Per-file execution scan-type token of the SRS-673 command-report header.
+@details Rendered as `(<scan-type>)` in every command-report header emitted by a
+  `run()`/`_check_file()` execution path (SRS-587 per-file dispatch of `static-check`,
+  `files-static-check`, and `test-static-check`; the verbose and fail-only modes ignore
+  the token). Value is part of the SRS-699 token set.
+@see SRS-673, SRS-699, StaticCheckBase._render_block
+@satisfies SRS-673, SRS-699
+"""
+
+#: Directory-scan dispatch scan-type token rendered in the SRS-673 command-report header.
+SCAN_TYPE_DIRECTORY: str = "scan-by-dir"
+"""!
+@brief Directory-scan execution scan-type token of the SRS-673 command-report header.
+@details Rendered as `(<scan-type>)` in every command-report header emitted by a
+  `run_directory()` execution path (SRS-588 recursive root dispatch). Value is part of
+  the SRS-699 token set.
+@see SRS-673, SRS-699, StaticCheckBase.run_directory
+@satisfies SRS-673, SRS-699
+"""
+
+#: Config-file-scan dispatch scan-type token rendered in the SRS-673 command-report header.
+SCAN_TYPE_CONFIG_FILE: str = "scan-by-config"
+"""!
+@brief Config-file-scan execution scan-type token of the SRS-673 command-report header.
+@details Rendered as `(<scan-type>)` in every command-report header emitted by a
+  `run_config_file()` execution path (SRS-650 project-scoped config-file dispatch).
+  Value is part of the SRS-699 token set.
+@see SRS-673, SRS-699, StaticCheckCommand.run_config_file
+@satisfies SRS-673, SRS-699
 """
 
 _CONFIG_FILE_SCAN_COMMANDS: dict[str, dict[str, object]] = {
@@ -769,8 +805,9 @@ class StaticCheckBase(abc.ABC):
       - fail-only: `fail_only=True`; a passing check emits nothing, a failing check emits
         the SRS-244 failure block (SRS-244).
       - command-report: `report_commands=True`; every executed invocation emits the
-        markdown comment header `# Static-Check(Command[<cmd>]): <argv joined by single
-        spaces>` (SRS-673), the `Result: OK`/`Result: ERROR` line resolved from the
+        markdown comment header `# Static-Check(Command[<cmd>] (<scan-type>)): <argv
+        joined by single spaces>` (SRS-673) with `<scan-type>` per SRS-699, the
+        `Result: OK`/`Result: ERROR` line resolved from the
         checker exit code (SRS-688), exactly one blank line, and finally the checker
         stdout+stderr output when non-empty as the last lines of that block with no
         blank line after it, on pass and on fail (SRS-689).
@@ -898,8 +935,9 @@ class StaticCheckBase(abc.ABC):
           once with the root directory as target, resolving the subprocess working directory
           through `_directory_cwd(target)` (SRS-589, SRS-633), and renders the result block
           per the active output mode with the directory path in place of the filename
-          (SRS-592, SRS-673).
-        @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592, SRS-673
+          (SRS-592, SRS-673) and the command-report scan-type token `scan-by-dir`
+          (SRS-699).
+        @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592, SRS-673, SRS-699
         """
         available, _reason = self.is_available()
         if not available:
@@ -911,7 +949,9 @@ class StaticCheckBase(abc.ABC):
         for exclude_dir in exclude_dirs:
             exclude_args.extend(self._dir_exclude_tokens(exclude_dir))
         cmd = self._directory_command(target, exclude_args)
-        return self._execute(cmd, self._directory_cwd(target), target)
+        return self._execute(
+            cmd, self._directory_cwd(target), target, SCAN_TYPE_DIRECTORY
+        )
 
     def _directory_cwd(self, target: str) -> str | None:
         """!
@@ -953,13 +993,18 @@ class StaticCheckBase(abc.ABC):
         opts = f" [{' '.join(self._extra_args)}]" if self._extra_args else ""
         return f"# Static-Check({self.LABEL}): {filepath}{opts}"
 
-    def _execute(self, cmd: Sequence[str], cwd: str | None, target: str) -> int:
+    def _execute(
+        self, cmd: Sequence[str], cwd: str | None, target: str, scan_type: str
+    ) -> int:
         """!
         @brief Execute one checker argv and render its result block per the active output mode.
         @param cmd {Sequence[str]} Full subprocess argument vector.
         @param cwd {Optional[str]} Subprocess working directory; None inherits the process cwd.
         @param target {str} File, directory, or configuration-file path rendered in the
           verbose header line.
+        @param scan_type {str} SRS-699 scan-type token rendered in the command-report
+          header: `scan-by-file`, `scan-by-dir`, or `scan-by-config`; ignored by the
+          verbose and fail-only modes.
         @return {int} Checker exit code; 1 when the checker executable is missing.
         @details
           Runs `subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)`
@@ -968,13 +1013,14 @@ class StaticCheckBase(abc.ABC):
           right-stripped. Rendering per mode: verbose emits the header, `Result: OK` with one
           trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank
           line; fail-only emits nothing on pass and the failure block otherwise (SRS-244);
-          command-report emits the SRS-673 markdown comment header, the SRS-688
+          command-report emits the SRS-673 markdown comment header with the `scan_type`
+          token, the SRS-688
           `Result: OK`/`Result: ERROR` line, exactly one blank line, and finally the
           evidence when non-empty as the last lines of that block on both outcomes
           (SRS-689).
           Complexity: O(1) per invocation plus subprocess time.
           Side effects: stdout emission; one OS process.
-        @satisfies SRS-244, SRS-673, SRS-688, SRS-689
+        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699
         """
         evidence: str
         try:
@@ -991,11 +1037,11 @@ class StaticCheckBase(abc.ABC):
         else:
             rc = result.returncode
             evidence = ((result.stdout or "") + (result.stderr or "")).rstrip()
-        self._render_block(list(cmd), target, rc, evidence)
+        self._render_block(list(cmd), target, rc, evidence, scan_type)
         return rc
 
     def _render_block(
-        self, cmd: list[str], target: str, rc: int, evidence: str
+        self, cmd: list[str], target: str, rc: int, evidence: str, scan_type: str
     ) -> None:
         """!
         @brief Render one checker result block per the active output mode.
@@ -1004,20 +1050,25 @@ class StaticCheckBase(abc.ABC):
         @param rc {int} Checker exit code.
         @param evidence {str} Right-stripped checker stdout+stderr, or the English
           missing-executable diagnostic.
+        @param scan_type {str} SRS-699 scan-type token rendered in the command-report
+          header; ignored by the verbose and fail-only modes.
         @return {None} Function return value.
         @details
-          - command-report: `"# Static-Check(<LABEL>): <argv joined by single spaces>"`
-            markdown comment header (SRS-673), then `"Result: OK"` when `rc` is 0 or
+          - command-report: `"# Static-Check(<LABEL> (<scan-type>)): <argv joined by
+            single spaces>"` markdown comment header (SRS-673, SRS-699), then
+            `"Result: OK"` when `rc` is 0 or
             `"Result: ERROR"` otherwise (SRS-688), then one empty line, then `evidence`
             when non-empty as the final lines of the block (SRS-689).
           - verbose pass: header, `Result: OK`, one empty line; verbose failure: header,
             `Result: FAIL`, `Evidence:`, evidence, one empty line (SRS-244, SRS-592).
           - fail-only pass: no output; fail-only failure: the verbose failure block (SRS-244).
           Complexity: O(1). Side effects: stdout emission.
-        @satisfies SRS-244, SRS-592, SRS-673, SRS-688, SRS-689
+        @satisfies SRS-244, SRS-592, SRS-673, SRS-688, SRS-689, SRS-699
         """
         if self._report_commands:
-            self._emit_line(f"# Static-Check({self.LABEL}): {' '.join(cmd)}")
+            self._emit_line(
+                f"# Static-Check({self.LABEL} ({scan_type})): {' '.join(cmd)}"
+            )
             self._emit_line("Result: OK" if rc == 0 else "Result: ERROR")
             self._emit_line("")
             if evidence:
@@ -1160,7 +1211,9 @@ class StaticCheckCommand(StaticCheckBase):
           SRS-643 project-local fallback, keeping the literal `cmd` `argv[0]` form otherwise
           (SRS-645, SRS-244). Result rendering follows the active output mode
           (`StaticCheckBase._execute`).
-        @satisfies SRS-244, SRS-253, SRS-256, SRS-632
+        @details Renders the SRS-673 command-report header scan-type token
+          `scan-by-file` (SRS-699).
+        @satisfies SRS-244, SRS-253, SRS-256, SRS-632, SRS-673, SRS-699
         """
         executable = self._executable()
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
@@ -1169,7 +1222,7 @@ class StaticCheckCommand(StaticCheckBase):
         else:
             cwd = None
             cmd = [executable, *self._extra_args, filepath]
-        return self._execute(cmd, cwd, filepath)
+        return self._execute(cmd, cwd, filepath, SCAN_TYPE_PER_FILE)
 
     def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]:
         """!
@@ -1235,9 +1288,10 @@ class StaticCheckCommand(StaticCheckBase):
           `argv[0]` through the SRS-643 project-local fallback when availability resolved
           there (SRS-645), and executes it once with the subprocess working directory set to
           the stored project base (SRS-650). Renders the result block per the active output
-          mode with `config_path` in place of the filename (SRS-244, SRS-673).
+          mode with `config_path` in place of the filename (SRS-244, SRS-673) and the
+          command-report scan-type token `scan-by-config` (SRS-699).
         @see dispatch_static_check_config_file
-        @satisfies SRS-427, SRS-428, SRS-645, SRS-650, SRS-652, SRS-673
+        @satisfies SRS-427, SRS-428, SRS-645, SRS-650, SRS-652, SRS-673, SRS-699
         """
         available, _reason = self.is_available()
         if not available:
@@ -1247,7 +1301,7 @@ class StaticCheckCommand(StaticCheckBase):
             return 0
         cmd = [self._executable(), *self._extra_args, *config_args]
         cwd = str(self._project_base) if self._project_base is not None else None
-        return self._execute(cmd, cwd, config_path)
+        return self._execute(cmd, cwd, config_path, SCAN_TYPE_CONFIG_FILE)
 
 
 # ---------------------------------------------------------------------------

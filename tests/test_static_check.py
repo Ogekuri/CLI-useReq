@@ -240,9 +240,9 @@ class TestCommandReportMode(unittest.TestCase):
 
     def test_per_file_pass_with_empty_output_prints_command_and_blank_line(self) -> None:
         """!
-        @brief Passing per-file pass with empty output prints header, Result: OK, one blank line (SRS-673).
+        @brief Passing per-file pass with empty output prints header, Result: OK, one blank line (SRS-673, SRS-699).
         expected_output: rc 0 and stdout
-          `# Static-Check(Command[mytool]): mytool --strict <abs file>\\nResult: OK\\n\\n`.
+          `# Static-Check(Command[mytool] (scan-by-file)): mytool --strict <abs file>\\nResult: OK\\n\\n`.
         """
         f = _make_temp_file(self.tmp, "ok_empty.py")
         with (
@@ -260,7 +260,7 @@ class TestCommandReportMode(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(
             output,
-            f"# Static-Check(Command[mytool]): mytool --strict {f.resolve()}\n"
+            f"# Static-Check(Command[mytool] (scan-by-file)): mytool --strict {f.resolve()}\n"
             "Result: OK\n\n",
         )
 
@@ -268,9 +268,9 @@ class TestCommandReportMode(unittest.TestCase):
         self,
     ) -> None:
         """!
-        @brief Passing per-file check prints header, Result: OK, one blank line, then output (SRS-673).
+        @brief Passing per-file check prints header, Result: OK, one blank line, then output (SRS-673, SRS-699).
         expected_output: rc 0 and stdout
-          `# Static-Check(Command[mytool]): mytool <abs file>\\nResult: OK\\n\\nAll checks passed\\n`.
+          `# Static-Check(Command[mytool] (scan-by-file)): mytool <abs file>\\nResult: OK\\n\\nAll checks passed\\n`.
         """
         f = _make_temp_file(self.tmp, "ok_output.py")
         with (
@@ -286,15 +286,15 @@ class TestCommandReportMode(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(
             output,
-            f"# Static-Check(Command[mytool]): mytool {f.resolve()}\n"
+            f"# Static-Check(Command[mytool] (scan-by-file)): mytool {f.resolve()}\n"
             "Result: OK\n\nAll checks passed\n",
         )
 
     def test_per_file_fail_prints_command_evidence_and_blank_line(self) -> None:
         """!
-        @brief Failing per-file check prints header, Result: ERROR, blank line, evidence (SRS-688).
+        @brief Failing per-file check prints header, Result: ERROR, blank line, evidence (SRS-688, SRS-699).
         expected_output: rc 1 and stdout
-          `# Static-Check(Command[mytool]): mytool <abs file>\\nResult: ERROR\\n\\nfound issue in file\\n`.
+          `# Static-Check(Command[mytool] (scan-by-file)): mytool <abs file>\\nResult: ERROR\\n\\nfound issue in file\\n`.
         """
         f = _make_temp_file(self.tmp, "fail.py")
         with (
@@ -310,7 +310,7 @@ class TestCommandReportMode(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(
             output,
-            f"# Static-Check(Command[mytool]): mytool {f.resolve()}\n"
+            f"# Static-Check(Command[mytool] (scan-by-file)): mytool {f.resolve()}\n"
             "Result: ERROR\n\nfound issue in file\n",
         )
 
@@ -334,9 +334,9 @@ class TestCommandReportMode(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(
             output,
-            f"# Static-Check(Command[mytool]): mytool {f1.resolve()}\n"
+            f"# Static-Check(Command[mytool] (scan-by-file)): mytool {f1.resolve()}\n"
             "Result: OK\n\n"
-            f"# Static-Check(Command[mytool]): mytool {f2.resolve()}\n"
+            f"# Static-Check(Command[mytool] (scan-by-file)): mytool {f2.resolve()}\n"
             "Result: ERROR\n\nerr\n",
         )
 
@@ -359,7 +359,7 @@ class TestCommandReportMode(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(
             output,
-            f"# Static-Check(Command[mytool]): mytool {f.resolve()}\n"
+            f"# Static-Check(Command[mytool] (scan-by-file)): mytool {f.resolve()}\n"
             "Result: ERROR\n\nout\nerr\n",
         )
 
@@ -367,7 +367,7 @@ class TestCommandReportMode(unittest.TestCase):
         """!
         @brief FileNotFoundError prints header, Result: ERROR, one blank line, the diagnostic (SRS-688).
         expected_output: rc 1 and stdout
-          `# Static-Check(Command[gone]): gone <abs file>\\nResult: ERROR\\n\\n  checker executable not available: gone\\n`.
+          `# Static-Check(Command[gone] (scan-by-file)): gone <abs file>\\nResult: ERROR\\n\\n  checker executable not available: gone\\n`.
         """
         f = _make_temp_file(self.tmp, "runtime_fail.py")
         with (
@@ -380,7 +380,7 @@ class TestCommandReportMode(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(
             output,
-            f"# Static-Check(Command[gone]): gone {f.resolve()}\n"
+            f"# Static-Check(Command[gone] (scan-by-file)): gone {f.resolve()}\n"
             "Result: ERROR\n\n  checker executable not available: gone\n",
         )
 
@@ -401,9 +401,9 @@ class TestCommandReportMode(unittest.TestCase):
 
     def test_directory_dispatch_prints_command_output_and_blank_line(self) -> None:
         """!
-        @brief Directory-scan dispatch prints the command header with SRS-590 exclusion tokens (SRS-673).
+        @brief Directory-scan dispatch prints the command header with SRS-590 exclusion tokens (SRS-673, SRS-699).
         expected_output: argv `ruff check --exclude <fixtures> <root>`; stdout
-          `# Static-Check(Command[ruff]): ruff check --exclude <fixtures> <root>\\nResult: OK\\n\\n`.
+          `# Static-Check(Command[ruff] (scan-by-dir)): ruff check --exclude <fixtures> <root>\\nResult: OK\\n\\n`.
         """
         target = str(self.tmp)
         fixtures = str(self.tmp / "fixtures")
@@ -423,15 +423,15 @@ class TestCommandReportMode(unittest.TestCase):
         )
         self.assertEqual(
             out.getvalue(),
-            f"# Static-Check(Command[ruff]): ruff check --exclude {fixtures} {target}\n"
+            f"# Static-Check(Command[ruff] (scan-by-dir)): ruff check --exclude {fixtures} {target}\n"
             "Result: OK\n\n",
         )
 
     def test_config_file_dispatch_prints_command_output_and_blank_line(self) -> None:
         """!
-        @brief Config-file dispatch prints header, Result: OK, blank line, output (SRS-673, SRS-650).
+        @brief Config-file dispatch prints header, Result: OK, blank line, output (SRS-673, SRS-699, SRS-650).
         expected_output: argv `tsc --noEmit -p tsconfig.json`; stdout
-          `# Static-Check(Command[tsc]): tsc --noEmit -p tsconfig.json\\nResult: OK\\n\\nAll fine\\n`;
+          `# Static-Check(Command[tsc] (scan-by-config)): tsc --noEmit -p tsconfig.json\\nResult: OK\\n\\nAll fine\\n`;
           subprocess cwd equals the project base.
         """
         prj = self.tmp / "prj_cfg"
@@ -462,7 +462,7 @@ class TestCommandReportMode(unittest.TestCase):
         self.assertEqual(mock_run.call_args.kwargs["cwd"], str(prj.resolve()))
         self.assertEqual(
             out.getvalue(),
-            "# Static-Check(Command[tsc]): tsc --noEmit -p tsconfig.json\n"
+            "# Static-Check(Command[tsc] (scan-by-config)): tsc --noEmit -p tsconfig.json\n"
             "Result: OK\n\nAll fine\n",
         )
 
@@ -1294,8 +1294,8 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
 
     def test_dispatch_report_commands_renders_command_line(self) -> None:
         """!
-        @brief SRS-261/SRS-673: report_commands=True renders the command header, Result line, one blank line.
-        expected_output: rc 0 and stdout `# Static-Check(Command[ruff]): ruff check <abs file>\nResult: OK\n\n`.
+        @brief SRS-261/SRS-673/SRS-699: report_commands=True renders the command header, Result line, one blank line.
+        expected_output: rc 0 and stdout `# Static-Check(Command[ruff] (scan-by-file)): ruff check <abs file>\nResult: OK\n\n`.
         """
         f = _make_temp_file(self.tmp, "report.py")
         out = StringIO()
@@ -1309,7 +1309,7 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(
             out.getvalue(),
-            f"# Static-Check(Command[ruff]): ruff check {f.resolve()}\nResult: OK\n\n",
+            f"# Static-Check(Command[ruff] (scan-by-file)): ruff check {f.resolve()}\nResult: OK\n\n",
         )
 
 
@@ -1407,10 +1407,10 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
 
     def test_files_static_check_defaults_print_command_report_blocks(self) -> None:
         """!
-        @brief SRS-620/SRS-673: the Python defaults run as PATH-resolved Command checkers with report blocks.
-        expected_output: rc 0 and stdout blocks `# Static-Check(Command[pyright]): pyright --outputjson <file>`,
-          `# Static-Check(Command[ruff]): ruff check <file>`, and
-          `# Static-Check(Command[bandit]): bandit --tests B602,B605,B606,B506 <file>`, each
+        @brief SRS-620/SRS-673/SRS-699: the Python defaults run as PATH-resolved Command checkers with report blocks.
+        expected_output: rc 0 and stdout blocks `# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson <file>`,
+          `# Static-Check(Command[ruff] (scan-by-file)): ruff check <file>`, and
+          `# Static-Check(Command[bandit] (scan-by-file)): bandit --tests B602,B605,B606,B506 <file>`, each
           followed by `Result: OK` and one blank line.
         """
         from usereq import cli
@@ -1431,11 +1431,11 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         target = f.resolve()
         self.assertEqual(
             mock_out.getvalue(),
-            f"# Static-Check(Command[pyright]): pyright --outputjson {target}\n"
+            f"# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson {target}\n"
             "Result: OK\n\n"
-            f"# Static-Check(Command[ruff]): ruff check {target}\n"
+            f"# Static-Check(Command[ruff] (scan-by-file)): ruff check {target}\n"
             "Result: OK\n\n"
-            f"# Static-Check(Command[bandit]): bandit --tests B602,B605,B606,B506 {target}\n"
+            f"# Static-Check(Command[bandit] (scan-by-file)): bandit --tests B602,B605,B606,B506 {target}\n"
             "Result: OK\n\n",
         )
 
@@ -1452,9 +1452,9 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
 
     def test_files_static_check_fail_propagates_exit_code(self) -> None:
         """!
-        @brief files-static-check returns 1 and prints the report block when the file fails (SRS-255, SRS-673).
+        @brief files-static-check returns 1 and prints the report block when the file fails (SRS-255, SRS-673, SRS-699).
         expected_output: rc 1 and stdout
-          `# Static-Check(Command[pyright]): pyright --outputjson <abs file>\nResult: ERROR\n\ntype error\n`.
+          `# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson <abs file>\nResult: ERROR\n\ntype error\n`.
         """
         from usereq import cli
 
@@ -1479,7 +1479,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(
             mock_out.getvalue(),
-            f"# Static-Check(Command[pyright]): pyright --outputjson {f.resolve()}\n"
+            f"# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson {f.resolve()}\n"
             "Result: ERROR\n\ntype error\n",
         )
 
@@ -1657,8 +1657,8 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         @details The per-file `mytool` entry prints one block per selected file during the
           per-file pass; the directory-scan-capable `pyright` entry prints one block per scanned
           root during the SRS-588 root pass.
-        expected_output: rc 0 and stdout `# Static-Check(Command[mytool]): mytool <abs src/report.py>\nResult: OK\n\n0 errors\n`
-          followed by `# Static-Check(Command[pyright]): pyright --outputjson <abs src>\nResult: OK\n\n0 errors\n`.
+        expected_output: rc 0 and stdout `# Static-Check(Command[mytool] (scan-by-file)): mytool <abs src/report.py>\nResult: OK\n\n0 errors\n`
+          followed by `# Static-Check(Command[pyright] (scan-by-dir)): pyright --outputjson <abs src>\nResult: OK\n\n0 errors\n`.
         """
         from usereq import cli
 
@@ -1695,9 +1695,9 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(
             mock_out.getvalue(),
-            f"# Static-Check(Command[mytool]): mytool {f.resolve()}\n"
+            f"# Static-Check(Command[mytool] (scan-by-file)): mytool {f.resolve()}\n"
             "Result: OK\n\n0 errors\n"
-            f"# Static-Check(Command[pyright]): pyright --outputjson {(self.tmp / 'src').resolve()}\n"
+            f"# Static-Check(Command[pyright] (scan-by-dir)): pyright --outputjson {(self.tmp / 'src').resolve()}\n"
             "Result: OK\n\n0 errors\n",
         )
 
