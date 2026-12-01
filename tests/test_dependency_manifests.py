@@ -118,13 +118,14 @@ def test_pyproject_dependencies_are_present_in_uv_lock() -> None:
     )
 
 
-def test_pyproject_dependencies_include_ruff_and_pyright() -> None:
-    """@brief Verify pyproject.toml project.dependencies includes ruff and pyright.
-    @details Ensures static-analysis tools are declared as runtime dependencies
-    so they are installed with the package, enabling internal module-based invocation
-    via sys.executable without requiring external PATH availability.
+def test_pyproject_dependencies_exclude_ruff_and_pyright() -> None:
+    """@brief Verify pyproject.toml project.dependencies excludes ruff and pyright.
+    @details Ensures static-analysis tools are not declared as runtime dependencies:
+    checkers resolve from the user PATH (SRS-338) and are never distributed with the
+    package; ruff and pyright stay available to `uv run` through the dev dependency
+    group (SRS-666).
     @return {None} No return value.
-    @satisfies SRS-338, SRS-340
+    @satisfies SRS-338, SRS-340, SRS-666
     """
 
     pyproject_data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
@@ -133,11 +134,19 @@ def test_pyproject_dependencies_include_ruff_and_pyright() -> None:
         _normalize_requirement_name(entry)
         for entry in project_dependencies
     }
-    required_static_tools = {"ruff", "pyright"}
-    missing = required_static_tools - normalized_deps
-    assert not missing, (
-        f"pyproject.toml [project].dependencies missing static-analysis tools: "
-        f"{sorted(missing)}. Required: {sorted(required_static_tools)}"
+    bundled_static_tools = {"ruff", "pyright"} & normalized_deps
+    assert not bundled_static_tools, (
+        f"pyproject.toml [project].dependencies must not bundle static-analysis "
+        f"tools, found: {sorted(bundled_static_tools)}"
+    )
+    dev_packages = {
+        _normalize_requirement_name(entry)
+        for entry in pyproject_data.get("dependency-groups", {}).get("dev", [])
+        if isinstance(entry, str)
+    }
+    assert {"ruff", "pyright"} <= dev_packages, (
+        f"[dependency-groups].dev must declare ruff and pyright, found: "
+        f"{sorted(dev_packages)}"
     )
 
 
@@ -436,12 +445,12 @@ def test_pyproject_license_uses_spdx_expression_with_license_file() -> None:
 
 
 def test_pyproject_pytest_is_declared_only_as_development_dependency() -> None:
-    """@brief Verify pytest is a development-only dependency while ruff and pyright stay at runtime.
-    @details Runtime `[project].dependencies` MUST keep ruff and pyright and MUST NOT declare the
-    test-only pytest package. The `dev` dependency group MUST declare pytest so `uv sync` and
+    """@brief Verify pytest is a development-only dependency and ruff and pyright are dev-only.
+    @details Runtime `[project].dependencies` MUST NOT declare the test-only pytest package,
+    ruff, or pyright. The `dev` dependency group MUST declare pytest so `uv sync` and
     `uv run pytest` keep the unit-test suite runnable.
     @return {None} No return value.
-    @satisfies SRS-264, SRS-338
+    @satisfies SRS-264, SRS-338, SRS-666
     """
 
     pyproject_data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
@@ -458,8 +467,11 @@ def test_pyproject_pytest_is_declared_only_as_development_dependency() -> None:
     assert "pytest" not in runtime_packages, (
         "pytest must not be a runtime dependency in [project].dependencies"
     )
-    assert {"ruff", "pyright"} <= runtime_packages, (
-        f"ruff and pyright must remain runtime dependencies, found: {sorted(runtime_packages)}"
+    assert not ({"ruff", "pyright"} & runtime_packages), (
+        f"ruff and pyright must not be runtime dependencies, found: {sorted(runtime_packages)}"
+    )
+    assert {"ruff", "pyright"} <= dev_packages, (
+        f"ruff and pyright must be dev dependencies, found: {sorted(dev_packages)}"
     )
     assert "pytest" in dev_packages, (
         f"[dependency-groups].dev must declare pytest, found: {sorted(dev_packages)}"

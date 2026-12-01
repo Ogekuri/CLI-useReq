@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+### 🚜  Changes
+- BREAKING CHANGE: remove embedded Dummy/Pylance/Ruff static-check modules [useReq] *(static-check)*
+  Replace the bundled Pylance/Ruff modules with the Command defaults
+  `pyright --outputjson` and `ruff check` resolved on the user PATH
+  (SRS-620); make StaticCheckBase abstract (SRS-669) and Command the only
+  module; test-static-check accepts only `command <cmd>` (SRS-668).
+  static-check/files-static-check print every executed command, its
+  output, and one blank line (SRS-673) and exit 0 when no checker or no
+  source is available (SRS-674). Move ruff/pyright to the dev dependency
+  group (SRS-338, SRS-666). Retire SRS-241/242/243/339/341; add
+  SRS-666..SRS-677; update tests, README, WORKFLOW.md, REFERENCES.md.
+
 ## [0.76.1](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.1) - 2026-11-30
 ### 🐛  Bug Fixes
 - resolve ruff default-rule lint findings across usereq modules [useReq] *(core)*

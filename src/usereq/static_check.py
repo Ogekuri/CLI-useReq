@@ -1,7 +1,9 @@
 """!
 @file static_check.py
-@brief Static code analysis dispatch module implementing Dummy/Pylance/Ruff/Command check classes.
-@details Provides a class hierarchy for running static analysis tools against resolved file lists.
+@brief Static code analysis dispatch module implementing the Command checker class.
+@details Provides `StaticCheckCommand`, the only static-check module, derived from the
+  abstract `StaticCheckBase`, for running external static analysis tools resolved on the
+  user `PATH` against resolved file lists, directory roots, and project configuration files.
   Exposes `run_static_check(argv)` as the primary entry point for `test-static-check` called
   from cli.py. Also exposes `parse_enable_static_check`, `dispatch_static_check_for_file`,
   `dispatch_static_check_for_directory`, `dispatch_static_check_config_file`, `entry_scan_by_dir`,
@@ -10,7 +12,15 @@
   and `STATIC_CHECK_EXT_TO_LANG` for `--enable-static-check`, `files-static-check`
   and `static-check` subcommand support, and `audit_static_check_installation` for the
   `audit` subcommand installation audit (SRS-621..SRS-628, SRS-643).
-  Class hierarchy: StaticCheckBase (Dummy) -> StaticCheckPylance, StaticCheckRuff, StaticCheckCommand.
+  Class hierarchy: StaticCheckBase (abstract) -> StaticCheckCommand.
+  Checker output modes selected per instance (mutually exclusive):
+  - verbose (`fail_only=False`, `report_commands=False`): SRS-244 header and result block
+    with one trailing blank line per checker block.
+  - fail-only (`fail_only=True`): passing checks produce no output; failing checks emit the
+    SRS-244 failure block (SRS-244).
+  - command-report (`report_commands=True`): every executed checker invocation prints the
+    executed command line, the checker stdout+stderr output when non-empty, and exactly one
+    blank line, on pass and on fail (SRS-673); drives `static-check` and `files-static-check`.
   File resolution supports: explicit file paths, glob patterns (with full `**` recursive expansion),
   and direct-children-only directory traversal. No custom `--recursive` flag; recursive traversal
   is expressed via `**` glob syntax (e.g., `src/**/*.py`).
@@ -30,8 +40,8 @@
 
 from __future__ import annotations
 
+import abc
 import glob
-import importlib.util
 import os
 import shutil
 import subprocess
@@ -114,23 +124,27 @@ STATIC_CHECK_EXT_TO_LANG: dict[str, str] = {
 
 #: Canonical module names (lowercase -> display form).
 _CANONICAL_MODULES: dict[str, str] = {
-    "dummy": "Dummy",
-    "pylance": "Pylance",
-    "ruff": "Ruff",
     "command": "Command",
 }
+"""!
+@brief Maps the lowercase static-check module token to its canonical display form (SRS-250).
+@details `Command` is the only static-check module; every other module token resolves as
+  unknown and MUST raise `ReqError` exit code 1.
+@see SRS-244, SRS-250
+"""
 
 _DIR_SCAN_EXCLUDE_FLAGS: dict[str, tuple[str, ...]] = {
     "cppcheck": ("-i",),
     "eslint": ("--ignore-pattern",),
     "ruff": ("--exclude",),
-    "pyright": ("--exclude",),
 }
 """!
 @brief Maps directory-scan-capable Command binaries to their exclusion flag tokens.
 @details Drives the SRS-590 fixture-corpus exclusion arguments appended to directory-scan
   invocations; capability membership mirrors `STATIC_CHECK_DIR_SCAN_COMMANDS` except
-  crate-level `cargo`, which receives no exclusion flags (SRS-634).
+  crate-level `cargo`, which receives no exclusion flags (SRS-634), and `pyright`, whose
+  command-line interface exposes no exclusion option; every other `cmd` binary receives no
+  exclusion tokens (SRS-590).
 @see SRS-584, SRS-590, SRS-634
 """
 
@@ -180,6 +194,11 @@ _CONFIG_FILE_SCAN_COMMANDS: dict[str, dict[str, object]] = {
 """
 
 
+# ---------------------------------------------------------------------------
+# Entry capability resolution
+# ---------------------------------------------------------------------------
+
+
 def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> dict | None:
     """!
     @brief Resolve the config-file scan specification of one static-check entry.
@@ -188,8 +207,8 @@ def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> dict | Non
     @return {Optional[dict]} The `_CONFIG_FILE_SCAN_COMMANDS` specification dict when the
       entry is a Command entry whose lowercased `cmd` is config-file-scan capable;
       `None` otherwise (SRS-649).
-    @details Non-Command modules and Command `cmd` tokens absent from the capability table
-      resolve as not capable. Complexity: O(1). No side effects.
+    @details Non-Command module tokens and Command `cmd` tokens absent from the capability
+      table resolve as not capable. Complexity: O(1). No side effects.
     @see _CONFIG_FILE_SCAN_COMMANDS, entry_config_file_scan_allows
     @satisfies SRS-649
     """
@@ -242,9 +261,34 @@ def entry_scan_by_dir(lang_config: Mapping[str, object]) -> bool:
     )
 
 
+def entry_directory_scan_allows_root(lang_config: dict, root: Path) -> bool:
+    """!
+    @brief Resolve whether one static-check entry may dispatch a directory scan on one root.
+    @param lang_config {dict} Entry mapping with `"module"` and optional `"cmd"` keys.
+    @param root {Path} Absolute scanned root directory under evaluation.
+    @return {bool} True when dispatch may proceed; False when the entry is a crate-level
+      Command (SRS-633) and neither `root` nor any of its parent directories contains a
+      `Cargo.toml` crate manifest (SRS-648).
+    @details Crate-level commands target the crate through the subprocess working directory
+      (SRS-633) and cargo performs native upward `Cargo.toml` discovery, so a root whose
+      directory chain lacks a crate manifest cannot produce a meaningful scan and the
+      invocation is skipped (SRS-648). The probe is an O(tree-depth) parent-chain existence
+      check; it never enumerates directory content. Non-crate-level entries always allow
+      the root. Complexity: O(depth). No side effects.
+    @see dispatch_static_check_for_directory, entry_scan_by_dir, _CRATE_LEVEL_COMMANDS
+    @satisfies SRS-648
+    """
+    if str(lang_config.get("module", "")).lower() != "command":
+        return True
+    if str(lang_config.get("cmd", "")).strip().lower() not in _CRATE_LEVEL_COMMANDS:
+        return True
+    return any((parent / "Cargo.toml").is_file() for parent in (root, *root.parents))
+
+
 # ---------------------------------------------------------------------------
-# Configuration parsing helpers (SRS-260)
+# SPEC parsing (SRS-260, SRS-250)
 # ---------------------------------------------------------------------------
+
 
 def _split_csv_like_tokens(spec_rhs: str) -> list[str]:
     """!
@@ -256,7 +300,7 @@ def _split_csv_like_tokens(spec_rhs: str) -> list[str]:
       - Commas split tokens only when parser is outside a quoted segment.
       - Quote delimiters are not included in output tokens.
       - Leading and trailing whitespace for each token is stripped.
-    @see SRS-260, SRS-250
+    @see SRS-260, SRS-250, SRS-672
     """
     tokens: list[str] = []
     current: list[str] = []
@@ -284,23 +328,24 @@ def _split_csv_like_tokens(spec_rhs: str) -> list[str]:
 def parse_enable_static_check(spec: str) -> tuple[str, dict]:
     """!
     @brief Parse a single `--enable-static-check` SPEC string into a (lang, config_dict) pair.
-    @param spec Raw SPEC string in the format `LANG=MODULE[,CMD[,PARAM...]]`.
-    @return Tuple `(canonical_lang, config_dict)` where `config_dict` contains `"module"` and
-      optionally `"cmd"` (Command only) and `"params"` (non-empty list only).
-    @throws ReqError If `=` separator is absent, language is unknown, or module is unknown.
+    @param spec Raw SPEC string in the format `LANG=Command,CMD[,PARAM...]`.
+    @return Tuple `(canonical_lang, config_dict)` where `config_dict` contains `"module"`,
+      `"cmd"`, and optionally `"params"` (non-empty list only).
+    @throws ReqError If `=` separator is absent, language is unknown, module is unknown,
+      or the Command `cmd` token is missing.
     @details
       Parse steps:
-      1. Split on the first `=`; left side is LANG token, right side is `MODULE[,...]`.
+      1. Split on the first `=`; left side is LANG token, right side is the module tokens.
       2. Normalize LANG via `STATIC_CHECK_LANG_CANONICAL` (case-insensitive).
       3. Parse right side as comma-separated tokens; first token is MODULE
-         (case-insensitive, validated against `_CANONICAL_MODULES`).
-      4. For Command: next token is `cmd` (mandatory); all subsequent tokens are `params`.
-      5. For all other modules: all tokens after MODULE are `params`.
-      6. `params` key is omitted when the list is empty.
-      7. `cmd` key is omitted for non-Command modules.
-      8. Surrounding quote delimiters (`'` or `"`) are stripped from parsed tokens.
+         (case-insensitive, validated against `_CANONICAL_MODULES`; `Command` is the only
+         valid module, SRS-250).
+      4. The next token is the mandatory `cmd` binary.
+      5. All subsequent tokens are `params`; the `params` key is omitted when the list is
+         empty.
+      6. Surrounding quote delimiters (`'` or `"`) are stripped from parsed tokens.
       Note: PARAM values containing `,` must be wrapped with `'` or `"` in SPEC.
-    @see SRS-260, SRS-248, SRS-249, SRS-250
+    @see SRS-260, SRS-248, SRS-249, SRS-250, SRS-672
     """
     if "=" not in spec:
         raise ReqError(
@@ -323,7 +368,7 @@ def parse_enable_static_check(spec: str) -> tuple[str, dict]:
     if not parts or not parts[0].strip():
         raise ReqError(
             "Error: --enable-static-check requires MODULE after '='. "
-            "Valid modules (case-insensitive): Dummy, Pylance, Ruff, Command",
+            "Valid modules (case-insensitive): Command",
             1,
         )
 
@@ -332,35 +377,82 @@ def parse_enable_static_check(spec: str) -> tuple[str, dict]:
     if module_key not in _CANONICAL_MODULES:
         raise ReqError(
             f"Error: unknown module '{module_raw}' in --enable-static-check. "
-            "Valid modules (case-insensitive): Dummy, Pylance, Ruff, Command",
+            "Valid modules (case-insensitive): Command",
             1,
         )
     module = _CANONICAL_MODULES[module_key]
     remaining = [p.strip() for p in parts[1:]]
 
-    config: dict = {"module": module}
-    if module == "Command":
-        if not remaining or not remaining[0]:
-            raise ReqError(
-                "Error: Command module requires a cmd argument in --enable-static-check. "
-                "Format: LANG=Command,CMD[,PARAM...]",
-                1,
-            )
-        config["cmd"] = remaining[0]
-        params = [p for p in remaining[1:] if p]
-        if params:
-            config["params"] = params
-    else:
-        params = [p for p in remaining if p]
-        if params:
-            config["params"] = params
+    if not remaining or not remaining[0]:
+        raise ReqError(
+            "Error: Command module requires a cmd argument in --enable-static-check. "
+            "Format: LANG=Command,CMD[,PARAM...]",
+            1,
+        )
+    config: dict = {"module": module, "cmd": remaining[0]}
+    params = [p for p in remaining[1:] if p]
+    if params:
+        config["params"] = params
 
     return canonical_lang, config
 
 
 # ---------------------------------------------------------------------------
-# Per-file dispatch helper (SRS-261)
+# Dispatchers (SRS-261, SRS-587, SRS-588, SRS-650)
 # ---------------------------------------------------------------------------
+
+
+def _build_command_checker(
+    lang_config: dict,
+    *,
+    inputs: Sequence[str],
+    extra_args: Sequence[str],
+    target: str,
+    fail_only: bool,
+    project_base: Path | None,
+    report_commands: bool,
+) -> StaticCheckCommand:
+    """!
+    @brief Build the `StaticCheckCommand` checker described by one static-check entry.
+    @param lang_config {dict} Entry mapping with `"module"`, mandatory `"cmd"` for Command
+      entries, and optional `"params"`.
+    @param inputs {Sequence[str]} Raw path/pattern/directory entries resolved by the checker.
+    @param extra_args {Sequence[str]} Argument vector forwarded after the executable.
+    @param target {str} File or directory path named in the English error diagnostic.
+    @param fail_only {bool} When True, suppress all stdout output for passing checks.
+    @param project_base {Optional[Path]} Project base enabling the SRS-643
+      `<prj-base>/node_modules/.bin/<cmd>` availability fallback.
+    @param report_commands {bool} When True, render SRS-673 command-report blocks.
+    @return {StaticCheckCommand} Initialized checker; the SRS-427 pre-flight runs on execution.
+    @throws ReqError If the entry module is not `Command` or the `"cmd"` key is missing.
+    @details Module dispatch table: `"Command"` (case-insensitive) is the only valid module;
+      every other module token raises `ReqError` exit code 1 (SRS-250). Complexity: O(1).
+      Side effects: none beyond checker construction (no subprocess, no availability probe).
+    @see dispatch_static_check_for_file, dispatch_static_check_for_directory,
+      dispatch_static_check_config_file
+    @satisfies SRS-244, SRS-250, SRS-261
+    """
+    module = lang_config.get("module", "")
+    cmd: str | None = lang_config.get("cmd")
+    if str(module).lower() != "command":
+        raise ReqError(
+            f"Error: unknown static-check module '{module}'. Valid modules: Command",
+            1,
+        )
+    if not cmd:
+        raise ReqError(
+            f"Error: Command module requires 'cmd' in static-check config for '{target}'.",
+            1,
+        )
+    return StaticCheckCommand(
+        cmd=cmd,
+        inputs=inputs,
+        extra_args=extra_args,
+        fail_only=fail_only,
+        project_base=project_base,
+        report_commands=report_commands,
+    )
+
 
 def dispatch_static_check_for_file(
     filepath: str,
@@ -368,69 +460,41 @@ def dispatch_static_check_for_file(
     *,
     fail_only: bool = False,
     project_base: Path | None = None,
+    report_commands: bool = False,
 ) -> int:
     """!
     @brief Dispatch static-check for a single file based on a language config dict.
     @param filepath Absolute path of the file to analyse.
-    @param lang_config Dict with keys `"module"` (str), optional `"cmd"` (str, Command only),
-      optional `"params"` (list[str]).
-    @param fail_only When True, suppress all stdout output for passing checks (SRS-253, SRS-256).
-    @param project_base Absolute project root used for checker runtime context.
+    @param lang_config Dict with keys `"module"` (str), `"cmd"` (str), optional
+      `"params"` (list[str]).
+    @param fail_only When True, suppress all stdout output for passing checks (SRS-244).
+    @param project_base Absolute project root used for checker runtime context (SRS-643).
+    @param report_commands When True, render SRS-673 command-report blocks instead of the
+      SRS-244 header and result block (SRS-253, SRS-256).
     @return Exit code: 0 on pass, 1 on fail.
-    @throws ReqError If module is unknown, or Command module is missing `"cmd"`.
+    @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details
-      Module dispatch table:
-      - `"Dummy"` (case-insensitive) -> `StaticCheckBase`
-      - `"Pylance"` -> `StaticCheckPylance`
-      - `"Ruff"` -> `StaticCheckRuff`
-      - `"Command"` -> `StaticCheckCommand` (requires `"cmd"` key)
       For a config-file-scan-capable Command `cmd` (SRS-649), the cmd-specific
       `"file-args"` fallback parameters are appended after the stored `params`
       (SRS-654); all other entries forward `params` unchanged.
-      Instantiates the checker with `inputs=[filepath]`, and `fail_only`.
-      For Pylance and Command, forwards `project_base` runtime context; Command uses it for
-      the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` availability fallback (SRS-645).
-      Delegates actual check to `checker.run()`.
-    @see SRS-261, SRS-253, SRS-256, SRS-341, SRS-645, SRS-654
+      Instantiates the checker with `inputs=[filepath]`, `fail_only`, and
+      `report_commands`; forwards `project_base` for the SRS-643
+      `<prj-base>/node_modules/.bin/<cmd>` availability fallback (SRS-645).
+      Delegates the actual check to `checker.run()`.
+    @see SRS-261, SRS-253, SRS-256, SRS-645, SRS-654, SRS-673
     """
-    module = lang_config.get("module", "")
     params: list[str] = lang_config.get("params", [])
-    cmd: str | None = lang_config.get("cmd")
-
-    module_key = module.lower()
-    checker: StaticCheckBase
-    if module_key == "dummy":
-        checker = StaticCheckBase(inputs=[filepath], extra_args=params, fail_only=fail_only)
-    elif module_key == "pylance":
-        checker = StaticCheckPylance(
-            inputs=[filepath],
-            extra_args=params,
-            fail_only=fail_only,
-            project_base=project_base,
-        )
-    elif module_key == "ruff":
-        checker = StaticCheckRuff(inputs=[filepath], extra_args=params, fail_only=fail_only)
-    elif module_key == "command":
-        if not cmd:
-            raise ReqError(
-                f"Error: Command module requires 'cmd' in static-check config for '{filepath}'.",
-                1,
-            )
-        spec = entry_config_file_scan_spec(lang_config)
-        file_args: list[str] = list(spec["file-args"]) if spec else []
-        checker = StaticCheckCommand(
-            cmd=cmd,
-            inputs=[filepath],
-            extra_args=[*params, *file_args],
-            fail_only=fail_only,
-            project_base=project_base,
-        )
-    else:
-        raise ReqError(
-            f"Error: unknown static-check module '{module}'. "
-            "Valid modules: Dummy, Pylance, Ruff, Command",
-            1,
-        )
+    spec = entry_config_file_scan_spec(lang_config)
+    file_args: list[str] = list(spec["file-args"]) if spec else []
+    checker = _build_command_checker(
+        lang_config,
+        inputs=[filepath],
+        extra_args=[*params, *file_args],
+        target=filepath,
+        fail_only=fail_only,
+        project_base=project_base,
+        report_commands=report_commands,
+    )
     return checker.run()
 
 
@@ -441,88 +505,40 @@ def dispatch_static_check_for_directory(
     fail_only: bool = False,
     project_base: Path | None = None,
     exclude_dirs: Sequence[str] = (),
+    report_commands: bool = False,
 ) -> int:
     """!
     @brief Dispatch one recursive directory-scan static check for a language config dict.
     @param dirpath {str} Absolute root directory path passed as the checker target.
-    @param lang_config {dict} Entry mapping with `"module"`, optional `"cmd"`, `"params"`,
+    @param lang_config {dict} Entry mapping with `"module"`, `"cmd"`, optional `"params"`,
       and `"scan-by-dir"` keys.
     @param fail_only {bool} When True, suppress all stdout output for passing scans.
-    @param project_base {Optional[Path]} Absolute project root forwarded to `StaticCheckPylance`.
+    @param project_base {Optional[Path]} Absolute project root forwarded to the checker for
+      the SRS-643 availability fallback (SRS-645).
     @param exclude_dirs {Sequence[str]} Absolute directories excluded from the recursive scan
       through module-native exclusion flags (SRS-590).
+    @param report_commands {bool} When True, render SRS-673 command-report blocks instead of
+      the SRS-244 header and result block (SRS-256).
     @return {int} Exit code: 0 on pass, 1 on fail.
-    @throws ReqError If module is unknown, or Command module is missing `"cmd"`.
+    @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details Mirrors `dispatch_static_check_for_file` checker construction, then executes
       exactly one `run_directory(...)` invocation with the root directory as target.
-      Forwards `project_base` to Command checkers for the SRS-643 availability fallback
-      (SRS-645).
       Directory-scan eligibility is decided by the caller through `entry_scan_by_dir`
       (SRS-584, SRS-585, SRS-588).
     @see dispatch_static_check_for_file, entry_scan_by_dir
-    @satisfies SRS-588, SRS-589, SRS-590, SRS-645
+    @satisfies SRS-588, SRS-589, SRS-590, SRS-645, SRS-673
     """
-    module = lang_config.get("module", "")
     params: list[str] = lang_config.get("params", [])
-    cmd: str | None = lang_config.get("cmd")
-
-    module_key = module.lower()
-    checker: StaticCheckBase
-    if module_key == "dummy":
-        checker = StaticCheckBase(inputs=[], extra_args=params, fail_only=fail_only)
-    elif module_key == "pylance":
-        checker = StaticCheckPylance(
-            inputs=[],
-            extra_args=params,
-            fail_only=fail_only,
-            project_base=project_base,
-        )
-    elif module_key == "ruff":
-        checker = StaticCheckRuff(inputs=[], extra_args=params, fail_only=fail_only)
-    elif module_key == "command":
-        if not cmd:
-            raise ReqError(
-                f"Error: Command module requires 'cmd' in static-check config for '{dirpath}'.",
-                1,
-            )
-        checker = StaticCheckCommand(
-            cmd=cmd,
-            inputs=[],
-            extra_args=params,
-            fail_only=fail_only,
-            project_base=project_base,
-        )
-    else:
-        raise ReqError(
-            f"Error: unknown static-check module '{module}'. "
-            "Valid modules: Dummy, Pylance, Ruff, Command",
-            1,
-        )
+    checker = _build_command_checker(
+        lang_config,
+        inputs=[],
+        extra_args=params,
+        target=dirpath,
+        fail_only=fail_only,
+        project_base=project_base,
+        report_commands=report_commands,
+    )
     return checker.run_directory(dirpath, exclude_dirs)
-
-
-def entry_directory_scan_allows_root(lang_config: dict, root: Path) -> bool:
-    """!
-    @brief Resolve whether one static-check entry may dispatch a directory scan on one root.
-    @param lang_config {dict} Entry mapping with `"module"` and optional `"cmd"` keys.
-    @param root {Path} Absolute scanned root directory under evaluation.
-    @return {bool} True when dispatch may proceed; False when the entry is a crate-level
-      Command (SRS-633) and neither `root` nor any of its parent directories contains a
-      `Cargo.toml` crate manifest (SRS-648).
-    @details Crate-level commands target the crate through the subprocess working directory
-      (SRS-633) and cargo performs native upward `Cargo.toml` discovery, so a root whose
-      directory chain lacks a crate manifest cannot produce a meaningful scan and the
-      invocation is skipped (SRS-648). The probe is an O(tree-depth) parent-chain existence
-      check; it never enumerates directory content. Non-crate-level entries always allow
-      the root. Complexity: O(depth). No side effects.
-    @see dispatch_static_check_for_directory, entry_scan_by_dir, _CRATE_LEVEL_COMMANDS
-    @satisfies SRS-648
-    """
-    if str(lang_config.get("module", "")).lower() != "command":
-        return True
-    if str(lang_config.get("cmd", "")).strip().lower() not in _CRATE_LEVEL_COMMANDS:
-        return True
-    return any((parent / "Cargo.toml").is_file() for parent in (root, *root.parents))
 
 
 def dispatch_static_check_config_file(
@@ -530,15 +546,18 @@ def dispatch_static_check_config_file(
     *,
     fail_only: bool = False,
     project_base: Path | None = None,
+    report_commands: bool = False,
 ) -> int:
     """!
     @brief Dispatch one project-scoped config-file static-check invocation for a Command entry.
-    @param lang_config {dict} Entry mapping with `"module"`, optional `"cmd"`, and
-      `"params"` keys; the entry MUST be config-file-scan capable per SRS-649.
+    @param lang_config {dict} Entry mapping with `"module"`, `"cmd"`, and `"params"` keys;
+      the entry MUST be config-file-scan capable per SRS-649.
     @param fail_only {bool} When True, suppress all stdout output for passing scans.
     @param project_base {Optional[Path]} Absolute project base set as the subprocess working
-      directory (SRS-650) and forwarded to `StaticCheckCommand` for the SRS-643 availability
+      directory (SRS-650) and forwarded to the checker for the SRS-643 availability
       fallback (SRS-645).
+    @param report_commands {bool} When True, render SRS-673 command-report blocks instead of
+      the SRS-244 header and result block (SRS-256).
     @return {int} Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the entry is not a config-file-scan-capable Command entry or is
       missing `"cmd"`.
@@ -549,23 +568,23 @@ def dispatch_static_check_config_file(
       when this dispatch executes, the caller MUST NOT dispatch the same entry per selected
       file or per scanned root (SRS-651).
     @see entry_config_file_scan_spec, entry_config_file_scan_allows, StaticCheckCommand.run_config_file
-    @satisfies SRS-650, SRS-651, SRS-652, SRS-645
+    @satisfies SRS-650, SRS-651, SRS-652, SRS-645, SRS-673
     """
-    module = lang_config.get("module", "")
     params: list[str] = lang_config.get("params", [])
-    cmd: str | None = lang_config.get("cmd")
     spec = entry_config_file_scan_spec(lang_config)
-    if str(module).lower() != "command" or spec is None or not cmd:
+    if spec is None:
         raise ReqError(
             "Error: config-file scan requires a config-file-scan-capable Command static-check entry.",
             1,
         )
-    checker = StaticCheckCommand(
-        cmd=cmd,
+    checker = _build_command_checker(
+        lang_config,
         inputs=[],
         extra_args=params,
+        target=str(spec["config-file"]),
         fail_only=fail_only,
         project_base=project_base,
+        report_commands=report_commands,
     )
     config_file = str(spec["config-file"])
     config_args: list[str] = list(spec["config-args"])
@@ -576,6 +595,7 @@ def dispatch_static_check_config_file(
 # ---------------------------------------------------------------------------
 # Installation audit helpers (SRS-621..SRS-628, SRS-643)
 # ---------------------------------------------------------------------------
+
 
 def _resolve_command_installation(
     cmd: str, prj_base: str | None = None
@@ -589,9 +609,10 @@ def _resolve_command_installation(
       the command resolves on `PATH`, otherwise the project-local bin path when it exists
       as a regular file with execute permission, otherwise `None`.
     @details `PATH` resolution stays authoritative and drives both the audit verdict and the
-      SRS-427 `Command` checker pre-flight; the SRS-643 fallback runs only when `prj_base` is
-      accepts the candidate only when `os.path.isfile` and `os.access(..., os.X_OK)` hold.
-      No subprocess executes. Complexity: O(1). Side effects: none.
+      SRS-427 `Command` checker pre-flight; the SRS-643 fallback runs only when `prj_base`
+      is provided and accepts the candidate only when `os.path.isfile` and
+      `os.access(..., os.X_OK)` hold. No subprocess executes. Complexity: O(1).
+      Side effects: none.
     @see _audit_command_entry_installation, StaticCheckCommand.is_available
     @satisfies SRS-427, SRS-624, SRS-643
     """
@@ -654,13 +675,13 @@ def audit_static_check_installation(
       followed by every `params` element in stored order separated by one space (SRS-627);
       tuples group by canonical language in ascending alphabetical order and preserve
       persisted entry insertion order within each language (SRS-626).
-    @details Non-mapping entries and every internally implemented module (`Dummy`,
-      `Pylance`, `Ruff`, and unknown tokens) are skipped: only `Command` entries are
-      audited through `_resolve_command_installation` (SRS-624, SRS-643). No checker
-      subprocess executes. Complexity: O(L log L + E) over L languages and E entries.
-      Side effects: none.
+    @details Non-mapping entries and every non-`Command` module token are skipped: only
+      `Command` entries are audited through `_resolve_command_installation` (SRS-624,
+      SRS-643), which resolves each `cmd` through `shutil.which` on the user `PATH` with
+      the optional project-local bin fallback. No checker subprocess executes.
+      Complexity: O(L log L + E) over L languages and E entries. Side effects: none.
     @see _audit_command_entry_installation
-    @satisfies SRS-623, SRS-624, SRS-626, SRS-627, SRS-643
+    @satisfies SRS-623, SRS-624, SRS-626, SRS-627, SRS-643, SRS-675
     """
     rows: list[tuple[str, str, bool]] = []
     for canonical_lang in sorted(static_check_config):
@@ -679,6 +700,7 @@ def audit_static_check_installation(
 # ---------------------------------------------------------------------------
 # File resolution helpers
 # ---------------------------------------------------------------------------
+
 
 def _resolve_files(inputs: Sequence[str]) -> list[str]:
     """!
@@ -724,20 +746,38 @@ def _resolve_files(inputs: Sequence[str]) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Base class
+# Checker class hierarchy (SRS-669, SRS-244)
 # ---------------------------------------------------------------------------
 
-class StaticCheckBase:
+
+class StaticCheckBase(abc.ABC):
     """!
-    @brief Dummy static-check class; base of the static analysis class hierarchy.
-    @details Iterates over resolved input files and emits a per-file header line plus `Result: OK`.
-      Subclasses override `_check_file` to provide tool-specific logic.
-      File resolution is delegated to `_resolve_files`.
-      When `fail_only` is True, passing files produce no output (SRS-241, SRS-253, SRS-256).
+    @brief Abstract base of the static-check class hierarchy (SRS-669).
+    @details Owns input resolution (`_resolve_files`), the output-mode contract, the
+      SRS-427 availability pre-flight, the per-file `run()` loop, the recursive
+      `run_directory()` invocation, and the result-block renderer shared by every
+      execution path. Subclasses MUST implement `is_available`, `_check_file`, and
+      `_directory_command`; the base cannot be instantiated and provides no default
+      checker label, default availability, or default pass result.
+      Output modes (exactly one active per instance):
+      - verbose: `fail_only=False` and `report_commands=False`; emits the SRS-244
+        header, `Result: OK` or the `Result: FAIL`/`Evidence:` block, and one trailing
+        blank line per checker block.
+      - fail-only: `fail_only=True`; a passing check emits nothing, a failing check emits
+        the SRS-244 failure block (SRS-244).
+      - command-report: `report_commands=True`; every executed invocation emits the
+        space-joined argv, the checker stdout+stderr output when non-empty, and exactly
+        one blank line, on pass and on fail (SRS-673).
+      Configured-but-unavailable checkers are skipped silently with exit code 0 and no
+      output in every mode (SRS-427, SRS-428).
+    @see StaticCheckCommand
+    @satisfies SRS-427, SRS-428, SRS-669
     """
 
-    #: Tool label used in the header line. Subclasses override this.
-    LABEL: str = "Dummy"
+    LABEL: str
+    """!
+    @brief Tool label rendered in the verbose header line; assigned by subclasses.
+    """
 
     def __init__(
         self,
@@ -745,34 +785,63 @@ class StaticCheckBase:
         extra_args: Sequence[str] | None = None,
         *,
         fail_only: bool = False,
+        report_commands: bool = False,
     ) -> None:
         """!
-                @brief Initialize the static checker with resolved inputs and options.
-                @param inputs Raw path/pattern/directory entries from CLI.
-                @param extra_args Additional CLI arguments forwarded to the external tool (may be None).
-                @param fail_only When True, suppress all stdout output for passing checks (SRS-241).
-                @details Resolves `inputs` immediately into `self._files` via `_resolve_files`.
-                  Recursive traversal is expressed via `**` glob patterns in `inputs` (e.g., `src/**/*.py`);
-                  no separate recursive flag exists (SRS-240, SRS-245).
+        @brief Initialize the static checker with resolved inputs, options, and output mode.
+        @param inputs Raw path/pattern/directory entries from the CLI.
+        @param extra_args Additional CLI arguments forwarded to the external tool (may be None).
+        @param fail_only When True, suppress all stdout output for passing checks (SRS-244).
+        @param report_commands When True, render SRS-673 command-report blocks.
+        @throws ValueError When `fail_only` and `report_commands` are both True.
+        @details Resolves `inputs` immediately into `self._files` via `_resolve_files`.
+          Recursive traversal is expressed via `**` glob patterns in `inputs` (e.g.,
+          `src/**/*.py`); no separate recursive flag exists (SRS-240, SRS-245).
+          `fail_only` and `report_commands` are mutually exclusive output modes.
         @return {None} Function return value.
         """
+        if fail_only and report_commands:
+            raise ValueError(
+                "fail_only and report_commands are mutually exclusive output modes"
+            )
         self._extra_args: list[str] = list(extra_args) if extra_args else []
         self._fail_only: bool = fail_only
+        self._report_commands: bool = report_commands
         self._files = _resolve_files(inputs)
+
+    # ------------------------------------------------------------------
+    # Abstract interface
+    # ------------------------------------------------------------------
+
+    @abc.abstractmethod
+    def is_available(self) -> tuple[bool, str]:
+        """!
+        @brief Probe checker availability before execution (SRS-427).
+        @return {tuple[bool, str]} Tuple `(available, reason)`; `(True, "")` when available.
+        @details Called before every execution path; an unavailable checker is skipped
+          silently with exit code 0 (SRS-428).
+        """
+
+    @abc.abstractmethod
+    def _check_file(self, filepath: str) -> int:
+        """!
+        @brief Perform the static analysis for a single file.
+        @param filepath Absolute path of the file to check.
+        @return 0 on pass, non-zero on failure.
+        """
+
+    @abc.abstractmethod
+    def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]:
+        """!
+        @brief Build the checker command for one recursive directory-scan invocation.
+        @param target {str} Absolute root directory path passed as the checker target.
+        @param exclude_args {Sequence[str]} SRS-590 exclusion argument tokens.
+        @return {list[str]} Full subprocess argument vector.
+        """
 
     # ------------------------------------------------------------------
     # Public interface
     # ------------------------------------------------------------------
-
-    def is_available(self) -> tuple[bool, str]:
-        """!
-        @brief Probe checker availability before execution.
-        @return {tuple[bool, str]} Tuple `(available, reason)`; `(True, "")` when available.
-        @details Base implementation (Dummy): always available. Subclasses override to
-          verify tool module or binary availability (SRS-427).
-        @satisfies SRS-427
-        """
-        return True, ""
 
     def run(self) -> int:
         """!
@@ -781,13 +850,13 @@ class StaticCheckBase:
         @details
           If the resolved file list is empty a warning is printed to stderr and 0 is returned.
           Before any file is checked the SRS-427 pre-flight availability probe runs; when the
-          checker is unavailable the checker instance is skipped silently: no output in either
-          `fail_only` mode, exit code 0, no exception raised, and the caller continues with the
+          checker is unavailable the checker instance is skipped silently: no output in any
+          mode, exit code 0, no exception raised, and the caller continues with the
           next configured static-check entry (SRS-428).
           For each file `_check_file` is called; the overall return code is the maximum of all
-          per-file return codes (0 = all OK, 1 = at least one FAIL).
-          When `fail_only` is True, trailing blank separator lines are emitted only for failing files.
-        @satisfies SRS-427, SRS-428
+          per-file return codes (0 = all OK, 1 = at least one FAIL). Each checker block
+          carries its own trailing blank line in verbose and command-report modes.
+        @satisfies SRS-245, SRS-427, SRS-428, SRS-673
         """
         if not self._files:
             print(
@@ -808,8 +877,6 @@ class StaticCheckBase:
             rc = self._check_file(filepath)
             if rc != 0:
                 overall = 1
-            if not self._fail_only or rc != 0:
-                self._emit_line("")
         return overall
 
     def run_directory(self, target: str, exclude_dirs: Sequence[str] = ()) -> int:
@@ -821,15 +888,12 @@ class StaticCheckBase:
         @return {int} Exit code: 0 on pass, 1 on fail.
         @details Runs the SRS-427 availability pre-flight; an unavailable checker is skipped
           silently with no output and exit code 0 while dispatch continues with the next
-          configured entry (SRS-428). An unsupported directory command emits header,
-          `Result: FAIL`, English evidence, and one trailing blank line in both fail_only
-          modes, returns 1, and never raises.
-          Otherwise executes `_directory_command(...)` exactly once with the root directory as
-          target, resolving the subprocess working directory through `_directory_cwd(target)`
-          (SRS-589, SRS-633), aggregates the subprocess exit code, and renders the
-          SRS-241..SRS-244 block shape with the directory path in place of the filename
-          (SRS-592); when `fail_only` is True a passing scan produces no output.
-        @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592
+          configured entry (SRS-428). Otherwise executes `_directory_command(...)` exactly
+          once with the root directory as target, resolving the subprocess working directory
+          through `_directory_cwd(target)` (SRS-589, SRS-633), and renders the result block
+          per the active output mode with the directory path in place of the filename
+          (SRS-592, SRS-673).
+        @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592, SRS-673
         """
         available, _reason = self.is_available()
         if not available:
@@ -841,56 +905,7 @@ class StaticCheckBase:
         for exclude_dir in exclude_dirs:
             exclude_args.extend(self._dir_exclude_tokens(exclude_dir))
         cmd = self._directory_command(target, exclude_args)
-        if cmd is None:
-            self._emit_line(self._header_line(target))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            self._emit_line(
-                f"Error: static checker {self.LABEL} does not support directory scanning."
-            )
-            self._emit_line("")
-            return 1
-        try:
-            result = subprocess.run(
-                cmd,
-                check=False,
-                capture_output=True,
-                text=True,
-                cwd=self._directory_cwd(target),
-            )
-        except FileNotFoundError:
-            self._emit_line(self._header_line(target))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            self._emit_line("  checker executable not available for directory scanning")
-            self._emit_line("")
-            return 1
-        if result.returncode == 0:
-            if not self._fail_only:
-                self._emit_line(self._header_line(target))
-                self._emit_line("Result: OK")
-                self._emit_line("")
-            return 0
-        self._emit_line(self._header_line(target))
-        self._emit_line("Result: FAIL")
-        self._emit_line("Evidence:")
-        evidence = (result.stdout or "") + (result.stderr or "")
-        self._emit_line(evidence.rstrip())
-        self._emit_line("")
-        return 1
-
-    def _directory_command(
-        self, target: str, exclude_args: Sequence[str]
-    ) -> list[str] | None:
-        """!
-        @brief Build the checker command for one recursive directory-scan invocation.
-        @param target {str} Absolute root directory path passed as the checker target.
-        @param exclude_args {Sequence[str]} SRS-590 exclusion argument tokens.
-        @return {Optional[List[str]]} Full subprocess argument vector; None when the module
-          does not support directory scanning.
-        @details Base implementation (Dummy): directory scanning is unsupported (SRS-584).
-        """
-        return None
+        return self._execute(cmd, self._directory_cwd(target), target)
 
     def _directory_cwd(self, target: str) -> str | None:
         """!
@@ -898,11 +913,11 @@ class StaticCheckBase:
         @param target {str} Absolute root directory path passed as the checker target.
         @return {Optional[str]} Working directory passed to `subprocess.run`; None inherits
           the process working directory.
-        @details Base implementation (Dummy, Pylance, Ruff): always None, so directory
-          commands keep the process working directory (SRS-588, SRS-589). Subclasses override
-          for working-directory-targeted checkers such as Command `cargo` (SRS-633).
+        @details Base implementation: always None, so directory commands keep the process
+          working directory (SRS-588, SRS-589). Overridden for working-directory-targeted
+          checkers such as Command `cargo` (SRS-633).
         @see run_directory, _directory_command
-        @satisfies SRS-589, SRS-633
+        @satisfies SRS-589
         """
         return None
 
@@ -910,10 +925,12 @@ class StaticCheckBase:
         """!
         @brief Build the module-native exclusion tokens for one excluded directory.
         @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
-        @return {List[str]} Exclusion flag and path tokens appended before the target.
-        @details Built-in module checkers exclude through `--exclude` (SRS-590).
+        @return {list[str]} Exclusion flag and path tokens appended before the target.
+        @details Base implementation: no exclusion tokens; `StaticCheckCommand` resolves
+          cmd-native flags per SRS-590.
+        @satisfies SRS-590
         """
-        return ["--exclude", exclude_dir]
+        return []
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -930,287 +947,112 @@ class StaticCheckBase:
         opts = f" [{' '.join(self._extra_args)}]" if self._extra_args else ""
         return f"# Static-Check({self.LABEL}): {filepath}{opts}"
 
-    def _check_file(self, filepath: str) -> int:
+    def _execute(self, cmd: Sequence[str], cwd: str | None, target: str) -> int:
         """!
-        @brief Perform the static analysis for a single file.
-        @param filepath Absolute path of the file to check.
-        @return 0 on pass, non-zero on failure.
-        @details Base implementation (Dummy): always passes.
-          When `fail_only` is False, prints the header and `Result: OK`.
-          When `fail_only` is True, produces no output (SRS-241).
-          Subclasses override this method to invoke external tools.
+        @brief Execute one checker argv and render its result block per the active output mode.
+        @param cmd {Sequence[str]} Full subprocess argument vector.
+        @param cwd {Optional[str]} Subprocess working directory; None inherits the process cwd.
+        @param target {str} File, directory, or configuration-file path rendered in the
+          verbose header line.
+        @return {int} Checker exit code; 1 when the checker executable is missing.
+        @details
+          Runs `subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)`
+          exactly once; a `FileNotFoundError` maps to exit code 1 with English evidence
+          naming the missing executable. Evidence is the concatenation of stdout and stderr,
+          right-stripped. Rendering per mode: verbose emits the header, `Result: OK` with one
+          trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank
+          line; fail-only emits nothing on pass and the failure block otherwise (SRS-244);
+          command-report emits the space-joined argv, the evidence when non-empty, and exactly
+          one trailing blank line on both outcomes (SRS-673).
+          Complexity: O(1) per invocation plus subprocess time.
+          Side effects: stdout emission; one OS process.
+        @satisfies SRS-244, SRS-673
         """
-        if not self._fail_only:
-            self._emit_line(self._header_line(filepath))
-            self._emit_line("Result: OK")
-        return 0
+        evidence: str
+        try:
+            result = subprocess.run(
+                list(cmd),
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=cwd,
+            )
+        except FileNotFoundError:
+            rc = 1
+            evidence = f"  checker executable not available: {cmd[0]}"
+        else:
+            rc = result.returncode
+            evidence = ((result.stdout or "") + (result.stderr or "")).rstrip()
+        self._render_block(list(cmd), target, rc, evidence)
+        return rc
+
+    def _render_block(
+        self, cmd: list[str], target: str, rc: int, evidence: str
+    ) -> None:
+        """!
+        @brief Render one checker result block per the active output mode.
+        @param cmd {list[str]} Executed subprocess argument vector.
+        @param target {str} File, directory, or configuration-file path for the verbose header.
+        @param rc {int} Checker exit code.
+        @param evidence {str} Right-stripped checker stdout+stderr, or the English
+          missing-executable diagnostic.
+        @return {None} Function return value.
+        @details
+          - command-report: `"<argv joined by single spaces>"`, then `evidence` when non-empty,
+            then one empty line, regardless of `rc` (SRS-673).
+          - verbose pass: header, `Result: OK`, one empty line; verbose failure: header,
+            `Result: FAIL`, `Evidence:`, evidence, one empty line (SRS-244, SRS-592).
+          - fail-only pass: no output; fail-only failure: the verbose failure block (SRS-244).
+          Complexity: O(1). Side effects: stdout emission.
+        @satisfies SRS-244, SRS-592, SRS-673
+        """
+        if self._report_commands:
+            self._emit_line(" ".join(cmd))
+            if evidence:
+                self._emit_line(evidence)
+            self._emit_line("")
+            return
+        if rc == 0:
+            if not self._fail_only:
+                self._emit_line(self._header_line(target))
+                self._emit_line("Result: OK")
+                self._emit_line("")
+            return
+        self._emit_line(self._header_line(target))
+        self._emit_line("Result: FAIL")
+        self._emit_line("Evidence:")
+        self._emit_line(evidence)
+        self._emit_line("")
 
     def _emit_line(self, line: str) -> None:
         """!
-                @brief Emit one markdown output line.
-                @param line Line content to emit on stdout.
-                @details Emits `line` followed by a newline.
+        @brief Emit one markdown output line.
+        @param line Line content to emit on stdout.
+        @details Emits `line` followed by a newline.
         @return {None} Function return value.
         """
         print(line)
 
 
-# ---------------------------------------------------------------------------
-# Pylance (pyright) checker
-# ---------------------------------------------------------------------------
-
-class StaticCheckPylance(StaticCheckBase):
-    """!
-    @brief Pylance static-check class; runs pyright on each resolved file via `sys.executable -m pyright`.
-    @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke `pyright`
-      via `[sys.executable, '-m', 'pyright']` subprocess using the active runtime interpreter,
-      without requiring external PATH availability, and parse its exit code.
-      Header label: `Pylance`.
-      Evidence block is emitted on failure by concatenating stdout and stderr from pyright.
-    @see StaticCheckBase
-    @satisfies SRS-242, SRS-339, SRS-341
-    """
-
-    LABEL = "Pylance"
-
-    def is_available(self) -> tuple[bool, str]:
-        """!
-        @brief Probe pyright module availability in the active interpreter.
-        @return {tuple[bool, str]} `(False, reason)` when `importlib.util.find_spec('pyright')`
-          is `None`; `(True, "")` otherwise.
-        @details Availability matches the `[sys.executable, '-m', 'pyright']` dispatch exactly:
-          the module must be importable by the running interpreter (SRS-427).
-        @satisfies SRS-427
-        """
-        if importlib.util.find_spec("pyright") is None:
-            return (
-                False,
-                f"module 'pyright' is not installed for the active interpreter '{sys.executable}'",
-            )
-        return True, ""
-
-    def __init__(
-        self,
-        inputs: Sequence[str],
-        extra_args: Sequence[str] | None = None,
-        *,
-        fail_only: bool = False,
-        project_base: Path | None = None,
-    ) -> None:
-        """!
-        @brief Initialize Pylance checker with runtime context.
-        @param inputs Raw path/pattern/directory entries from CLI.
-        @param extra_args Additional CLI arguments forwarded to pyright.
-        @param fail_only When True, suppress all stdout output for passing checks.
-        @param project_base Absolute project root available as runtime context.
-        @return {None} Function return value.
-        @details Stores runtime context for uv-first pyright invocation. No `.venv` probing is used.
-        @satisfies SRS-242, SRS-339, SRS-341
-        """
-        super().__init__(inputs=inputs, extra_args=extra_args, fail_only=fail_only)
-        self._project_base = project_base.resolve() if project_base is not None else None
-
-    def _check_file(self, filepath: str) -> int:
-        """!
-        @brief Run pyright on `filepath` via `sys.executable -m pyright` and emit OK or FAIL with evidence.
-        @param filepath Absolute path of the file to analyse with pyright.
-        @return 0 when pyright exits 0, 1 otherwise.
-        @details
-          Invokes `[sys.executable, '-m', 'pyright', '--pythonpath', sys.executable,
-          <filepath>, <extra_args>...]` to use the active runtime interpreter without requiring
-          external PATH availability or project `.venv` detection.
-          No `--extra-path` argument is passed.
-          Captures combined stdout+stderr.
-          When `fail_only` is False: prints header, then `Result: OK` or `Result: FAIL` with evidence.
-          When `fail_only` is True: on pass produces no output; on fail emits header, FAIL, evidence (SRS-242).
-        @exception ReqError Not raised; subprocess errors are surfaced as FAIL evidence.
-        @satisfies SRS-242, SRS-339, SRS-341
-        """
-        cmd = [
-            sys.executable,
-            "-m",
-            "pyright",
-            "--pythonpath",
-            sys.executable,
-            filepath,
-            *self._extra_args,
-        ]
-        try:
-            result = subprocess.run(
-                cmd,
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-        except FileNotFoundError:
-            self._emit_line(self._header_line(filepath))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            self._emit_line("  pyright module not available via sys.executable")
-            return 1
-
-        if result.returncode == 0:
-            if not self._fail_only:
-                self._emit_line(self._header_line(filepath))
-                self._emit_line("Result: OK")
-            return 0
-        else:
-            self._emit_line(self._header_line(filepath))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            evidence = (result.stdout or "") + (result.stderr or "")
-            self._emit_line(evidence.rstrip())
-            return 1
-
-    def _directory_command(
-        self, target: str, exclude_args: Sequence[str]
-    ) -> list[str] | None:
-        """!
-        @brief Build the pyright command for one recursive directory-scan invocation.
-        @param target {str} Absolute root directory path passed as the pyright target.
-        @param exclude_args {Sequence[str]} SRS-590 `--exclude` tokens.
-        @return {Optional[List[str]]} `[sys.executable, '-m', 'pyright', '--pythonpath',
-          sys.executable, <extra_args>..., <exclude_args>..., <target>]`.
-        @details Uses the active runtime interpreter without external PATH resolution or
-          `.venv` discovery and passes the root directory as the final target so pyright
-          performs its own recursive discovery (SRS-339, SRS-588).
-        @satisfies SRS-339, SRS-588
-        """
-        return [
-            sys.executable,
-            "-m",
-            "pyright",
-            "--pythonpath",
-            sys.executable,
-            *self._extra_args,
-            *exclude_args,
-            target,
-        ]
-
-
-# ---------------------------------------------------------------------------
-# Ruff checker
-# ---------------------------------------------------------------------------
-
-class StaticCheckRuff(StaticCheckBase):
-    """!
-    @brief Ruff static-check class; runs `ruff check` on each resolved file via `sys.executable -m ruff`.
-    @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke `ruff check`
-      via `[sys.executable, '-m', 'ruff', 'check']` subprocess using the package-installed ruff module,
-      without requiring external PATH availability, and parse its exit code.
-      Header label: `Ruff`.
-      Evidence block is emitted on failure by concatenating stdout and stderr from ruff.
-    @see StaticCheckBase
-    @satisfies SRS-243, SRS-339
-    """
-
-    LABEL = "Ruff"
-
-    def is_available(self) -> tuple[bool, str]:
-        """!
-        @brief Probe ruff module availability in the active interpreter.
-        @return {tuple[bool, str]} `(False, reason)` when `importlib.util.find_spec('ruff')`
-          is `None`; `(True, "")` otherwise.
-        @details Availability matches the `[sys.executable, '-m', 'ruff']` dispatch exactly:
-          the module must be importable by the running interpreter (SRS-427).
-        @satisfies SRS-427
-        """
-        if importlib.util.find_spec("ruff") is None:
-            return (
-                False,
-                f"module 'ruff' is not installed for the active interpreter '{sys.executable}'",
-            )
-        return True, ""
-
-    def _check_file(self, filepath: str) -> int:
-        """!
-        @brief Run `ruff check` on `filepath` via `sys.executable -m ruff` and emit OK or FAIL with evidence.
-        @param filepath Absolute path of the file to analyse with ruff.
-        @return 0 when ruff exits 0, 1 otherwise.
-        @details
-          Invokes `[sys.executable, '-m', 'ruff', 'check', <filepath>, <extra_args>...]` to use the
-          package-installed ruff module without requiring external PATH availability.
-          Captures combined stdout+stderr.
-          When `fail_only` is False: prints header, then `Result: OK` or `Result: FAIL` with evidence.
-          When `fail_only` is True: on pass produces no output; on fail emits header, FAIL, evidence (SRS-243).
-        @exception ReqError Not raised; subprocess errors are surfaced as FAIL evidence.
-        @satisfies SRS-243, SRS-339
-        """
-        cmd = [sys.executable, "-m", "ruff", "check", filepath] + self._extra_args
-        try:
-            result = subprocess.run(
-                cmd,
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-        except FileNotFoundError:
-            self._emit_line(self._header_line(filepath))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            self._emit_line("  ruff module not available via sys.executable")
-            return 1
-
-        if result.returncode == 0:
-            if not self._fail_only:
-                self._emit_line(self._header_line(filepath))
-                self._emit_line("Result: OK")
-            return 0
-        else:
-            self._emit_line(self._header_line(filepath))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            evidence = (result.stdout or "") + (result.stderr or "")
-            self._emit_line(evidence.rstrip())
-            return 1
-
-    def _directory_command(
-        self, target: str, exclude_args: Sequence[str]
-    ) -> list[str] | None:
-        """!
-        @brief Build the ruff command for one recursive directory-scan invocation.
-        @param target {str} Absolute root directory path passed as the ruff target.
-        @param exclude_args {Sequence[str]} SRS-590 `--exclude` tokens.
-        @return {Optional[List[str]]} `[sys.executable, '-m', 'ruff', 'check',
-          <extra_args>..., <exclude_args>..., <target>]`.
-        @details Uses the package-installed ruff module without external PATH resolution
-          and passes the root directory as the final target so ruff performs its own
-          recursive discovery (SRS-339, SRS-588).
-        @satisfies SRS-339, SRS-588
-        """
-        return [
-            sys.executable,
-            "-m",
-            "ruff",
-            "check",
-            *self._extra_args,
-            *exclude_args,
-            target,
-        ]
-
-
-# ---------------------------------------------------------------------------
-# Arbitrary external command checker
-# ---------------------------------------------------------------------------
-
 class StaticCheckCommand(StaticCheckBase):
     """!
-    @brief Command static-check class; runs an arbitrary external command on each resolved file.
-    @details Derived from `StaticCheckBase`; overrides `_check_file` to invoke the user-supplied
-      `cmd` as a subprocess.
-      Header label: `Command[<cmd>]`.
+    @brief Command static-check class; runs an external command on each resolved file.
+    @details The only static-check module (SRS-244), derived from the abstract
+      `StaticCheckBase`; overrides `_check_file` to invoke the user-supplied `cmd` as a
+      subprocess resolved on the user `PATH`. Header label: `Command[<cmd>]`.
       `cmd` availability is resolved by the SRS-427 pre-flight through
       `_resolve_command_installation`: `shutil.which(cmd)` on `PATH` first, then the SRS-643
-      `<prj-base>/node_modules/.bin/<cmd>` executable-regular-file fallback when a project base
-      is supplied. PATH-resolved commands keep the literal `<cmd>` subprocess `argv[0]` form
-      (SRS-244); fallback-resolved commands execute the resolved binary path (SRS-645).
+      `<prj-base>/node_modules/.bin/<cmd>` executable-regular-file fallback when a project
+      base is supplied. PATH-resolved commands keep the literal `<cmd>` subprocess `argv[0]`
+      form (SRS-244); fallback-resolved commands execute the resolved binary path (SRS-645).
       An unavailable `cmd` skips this checker silently with no output and no failure
       contribution while dispatch continues with the next configured entry (SRS-428); the
-      constructor does not raise.
-      Config-file scan execution runs through `run_config_file`, which dispatches one
-      project-scoped invocation from a project-managed configuration file (SRS-650, SRS-652).
+      constructor does not raise. Directory-scan execution runs through `run_directory`
+      (SRS-588, SRS-590); config-file scan execution runs through `run_config_file`, which
+      dispatches one project-scoped invocation from a project-managed configuration file
+      (SRS-650, SRS-652).
     @see StaticCheckBase
-    @satisfies SRS-427, SRS-428, SRS-650, SRS-652
+    @satisfies SRS-244, SRS-427, SRS-428, SRS-650, SRS-652
     """
 
     def __init__(
@@ -1221,17 +1063,20 @@ class StaticCheckCommand(StaticCheckBase):
         *,
         fail_only: bool = False,
         project_base: Path | None = None,
+        report_commands: bool = False,
     ) -> None:
         """!
         @brief Initialize the command checker with optional project-local resolution context.
         @param cmd {str} External command name (availability resolved by the SRS-427 pre-flight).
-        @param inputs {Sequence[str]} Raw path/pattern/directory entries from CLI.
-        @param extra_args {Optional[Sequence[str]]} Additional CLI arguments forwarded to the
+        @param inputs {Sequence[str]} Raw path/pattern/directory entries from the CLI.
+        @param extra_args {Optional[Sequence[str]} Additional CLI arguments forwarded to the
           external command.
         @param fail_only {bool} When True, suppress all stdout output for passing checks (SRS-244).
         @param project_base {Optional[Path]} Project base enabling the SRS-643
           `<prj-base>/node_modules/.bin/<cmd>` availability fallback.
+        @param report_commands {bool} When True, render SRS-673 command-report blocks.
         @return {None} Function return value.
+        @throws ValueError When `fail_only` and `report_commands` are both True.
         @details Stores `cmd`, resolves and stores the project base, sets `LABEL` dynamically
           to `Command[<cmd>]`, and initializes `self._resolved_cmd` to `None`; the fallback
           binary path is filled by `is_available()` when availability resolves through the
@@ -1240,9 +1085,16 @@ class StaticCheckCommand(StaticCheckBase):
         """
         self._cmd = cmd
         self.LABEL = f"Command[{cmd}]"
-        self._project_base = project_base.resolve() if project_base is not None else None
+        self._project_base = (
+            project_base.resolve() if project_base is not None else None
+        )
         self._resolved_cmd: str | None = None
-        super().__init__(inputs=inputs, extra_args=extra_args, fail_only=fail_only)
+        super().__init__(
+            inputs=inputs,
+            extra_args=extra_args,
+            fail_only=fail_only,
+            report_commands=report_commands,
+        )
 
     def is_available(self) -> tuple[bool, str]:
         """!
@@ -1256,7 +1108,8 @@ class StaticCheckCommand(StaticCheckBase):
           in `self._resolved_cmd` and consumed as subprocess `argv[0]` so per-file and
           directory invocations execute the resolved binary (SRS-645); PATH-resolved commands
           keep `self._resolved_cmd` as `None` and the literal `<cmd>` `argv[0]` form (SRS-244).
-          On failure `run()`/`run_directory()` skip this checker silently (SRS-427, SRS-428).
+          On failure `run()`/`run_directory()`/`run_config_file()` skip this checker silently
+          (SRS-427, SRS-428).
         @see _resolve_command_installation
         @satisfies SRS-427, SRS-428, SRS-643, SRS-645
         """
@@ -1271,9 +1124,20 @@ class StaticCheckCommand(StaticCheckBase):
         self._resolved_cmd = None if shutil.which(self._cmd) is not None else resolved
         return True, ""
 
+    def _executable(self) -> str:
+        """!
+        @brief Resolve the subprocess `argv[0]` for the next invocation.
+        @return {str} `self._resolved_cmd` (SRS-643 project-local fallback binary path) when
+          set, otherwise the literal `cmd` token (SRS-244).
+        @details Mirrors the SRS-645 execution contract: the fallback binary path is cached by
+          `is_available()` only when `shutil.which(cmd)` misses. Complexity: O(1).
+        @satisfies SRS-645
+        """
+        return self._resolved_cmd or self._cmd
+
     def _check_file(self, filepath: str) -> int:
         """!
-        @brief Run the external command on `filepath` and emit OK or FAIL with evidence.
+        @brief Run the external command on `filepath` and emit the result block.
         @param filepath Absolute path of the file to analyse.
         @return 0 when the command exits 0, 1 otherwise.
         @details
@@ -1283,67 +1147,38 @@ class StaticCheckCommand(StaticCheckBase):
           directory set to the input file's parent directory.
           Executes `self._resolved_cmd` as `argv[0]` when availability resolved through the
           SRS-643 project-local fallback, keeping the literal `cmd` `argv[0]` form otherwise
-          (SRS-645, SRS-244).
-          Captures combined stdout+stderr.
-          When `fail_only` is False: prints header, then `Result: OK` or `Result: FAIL` with evidence.
-          When `fail_only` is True: on pass produces no output; on fail emits header, FAIL, evidence (SRS-244).
+          (SRS-645, SRS-244). Result rendering follows the active output mode
+          (`StaticCheckBase._execute`).
         @satisfies SRS-244, SRS-253, SRS-256, SRS-632
         """
-        executable = self._resolved_cmd or self._cmd
+        executable = self._executable()
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
             cwd: str | None = str(Path(filepath).parent)
-            cmd = [executable] + self._extra_args
+            cmd = [executable, *self._extra_args]
         else:
             cwd = None
-            cmd = [executable] + self._extra_args + [filepath]
-        try:
-            result = subprocess.run(
-                cmd,
-                check=False,
-                capture_output=True,
-                text=True,
-                cwd=cwd,
-            )
-        except FileNotFoundError:
-            self._emit_line(self._header_line(filepath))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            self._emit_line(f"  command '{self._cmd}' not found on PATH")
-            return 1
-
-        if result.returncode == 0:
-            if not self._fail_only:
-                self._emit_line(self._header_line(filepath))
-                self._emit_line("Result: OK")
-            return 0
-        else:
-            self._emit_line(self._header_line(filepath))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            evidence = (result.stdout or "") + (result.stderr or "")
-            self._emit_line(evidence.rstrip())
-            return 1
+            cmd = [executable, *self._extra_args, filepath]
+        return self._execute(cmd, cwd, filepath)
 
     def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]:
         """!
         @brief Build the cmd-native exclusion tokens for one excluded directory.
         @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
-        @return {List[str]} Exclusion flag and path tokens; empty for unknown `cmd` binaries.
+        @return {list[str]} Exclusion flag and path tokens; empty for unknown `cmd` binaries.
         @details Flags: `cppcheck` -> `-i`, `eslint` -> `--ignore-pattern`,
-          `ruff`/`pyright` -> `--exclude` (SRS-590).
+          `ruff` -> `--exclude`; `pyright` exposes no command-line exclusion option and
+          every other `cmd` yields no tokens (SRS-590).
         """
         flag = _DIR_SCAN_EXCLUDE_FLAGS.get(self._cmd.strip().lower())
         return [*flag, exclude_dir] if flag else []
 
-    def _directory_command(
-        self, target: str, exclude_args: Sequence[str]
-    ) -> list[str] | None:
+    def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]:
         """!
         @brief Build the external command for one recursive directory-scan invocation.
         @param target {str} Absolute root directory path passed as the command target.
         @param exclude_args {Sequence[str]} SRS-590 exclusion tokens for this `cmd`.
-        @return {Optional[List[str]]} `[<resolved-cmd>, <extra_args>..., <exclude_args>...,
-          <target>]`; `[<resolved-cmd>, <extra_args>...]` for crate-level commands (SRS-633).
+        @return {list[str]} `[<resolved-cmd>, <extra_args>..., <exclude_args>..., <target>]`;
+          `[<resolved-cmd>, <extra_args>...]` for crate-level commands (SRS-633).
           `<resolved-cmd>` is `self._resolved_cmd` (SRS-643 fallback binary path) when set,
           falling back to `cmd` (SRS-645, SRS-244).
         @details Execution order keeps the per-file form `<cmd> [params...] <target>` with the
@@ -1352,7 +1187,7 @@ class StaticCheckCommand(StaticCheckBase):
           subprocess working directory resolved by `_directory_cwd` (SRS-633).
         @satisfies SRS-588, SRS-633, SRS-634
         """
-        executable = self._resolved_cmd or self._cmd
+        executable = self._executable()
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
             return [executable, *self._extra_args]
         return [executable, *self._extra_args, *exclude_args, target]
@@ -1378,7 +1213,7 @@ class StaticCheckCommand(StaticCheckBase):
         """!
         @brief Execute one project-scoped config-file static-check invocation.
         @param config_path {str} Absolute project-managed configuration file path rendered in
-          the result block header in place of the filename (SRS-652).
+          the verbose header in place of the filename (SRS-652).
         @param config_args {Sequence[str]} Configuration-file syntax tokens appended after the
           stored `params`, e.g. `['-p', 'tsconfig.json']` for `tsc` (SRS-652).
         @return {int} Exit code: 0 on pass, 1 on fail.
@@ -1388,11 +1223,10 @@ class StaticCheckCommand(StaticCheckBase):
           `<resolved-cmd> [params...] [config_args...]` (SRS-650, SRS-652), resolving
           `argv[0]` through the SRS-643 project-local fallback when availability resolved
           there (SRS-645), and executes it once with the subprocess working directory set to
-          the stored project base (SRS-650). Renders the SRS-241..SRS-244 block shape with
-          `config_path` in place of the filename; when `fail_only` is True a passing scan
-          produces no output.
+          the stored project base (SRS-650). Renders the result block per the active output
+          mode with `config_path` in place of the filename (SRS-244, SRS-673).
         @see dispatch_static_check_config_file
-        @satisfies SRS-427, SRS-428, SRS-645, SRS-650, SRS-652
+        @satisfies SRS-427, SRS-428, SRS-645, SRS-650, SRS-652, SRS-673
         """
         available, _reason = self.is_available()
         if not available:
@@ -1400,101 +1234,51 @@ class StaticCheckCommand(StaticCheckBase):
             # output, contributes no failure, and dispatch continues with the next configured
             # static-check entry.
             return 0
-        executable = self._resolved_cmd or self._cmd
-        cmd = [executable, *self._extra_args, *config_args]
+        cmd = [self._executable(), *self._extra_args, *config_args]
         cwd = str(self._project_base) if self._project_base is not None else None
-        try:
-            result = subprocess.run(
-                cmd, check=False, capture_output=True, text=True, cwd=cwd
-            )
-        except FileNotFoundError:
-            self._emit_line(self._header_line(config_path))
-            self._emit_line("Result: FAIL")
-            self._emit_line("Evidence:")
-            self._emit_line(f"  command '{self._cmd}' not found on PATH")
-            self._emit_line("")
-            return 1
-        if result.returncode == 0:
-            if not self._fail_only:
-                self._emit_line(self._header_line(config_path))
-                self._emit_line("Result: OK")
-                self._emit_line("")
-            return 0
-        self._emit_line(self._header_line(config_path))
-        self._emit_line("Result: FAIL")
-        self._emit_line("Evidence:")
-        evidence = (result.stdout or "") + (result.stderr or "")
-        self._emit_line(evidence.rstrip())
-        self._emit_line("")
-        return 1
+        return self._execute(cmd, cwd, config_path)
 
 
 # ---------------------------------------------------------------------------
-# CLI dispatcher
+# test-static-check entry point (SRS-240, SRS-668)
 # ---------------------------------------------------------------------------
+
 
 def run_static_check(argv: Sequence[str]) -> int:
     """!
-    @brief Parse `test-static-check` sub-argv and dispatch to the appropriate checker class.
+    @brief Parse `test-static-check` sub-argv and dispatch to the Command checker.
     @param argv Remaining argument tokens after `test-static-check` (i.e. [subcommand, ...]).
-    @return Process exit code from the selected checker's `run()` method.
-    @throws ReqError If subcommand is missing, unknown, or `command` subcommand is missing `cmd`.
+    @return Process exit code from the checker's `run()` method.
+    @throws ReqError If the subcommand is missing, is not `command`, or `command` is
+      missing the `<cmd>` argument.
     @details
-      Expected argument format:
-      - `dummy [FILES...]`
-      - `pylance [FILES...]`
-      - `ruff [FILES...]`
-      - `command <cmd> [FILES...]`
-
-      No custom `--recursive` flag is parsed; recursive traversal is expressed via `**` glob
-      patterns in `[FILES]` (e.g., `src/**/*.py`).
-      For `command`, the first token after `command` is treated as `<cmd>`.
-      All remaining tokens (after subcommand and optional cmd) are treated as FILES.
-
-      Dispatches to:
-      - `dummy`   -> `StaticCheckBase`
-      - `pylance` -> `StaticCheckPylance`
-      - `ruff`    -> `StaticCheckRuff`
-      - `command` -> `StaticCheckCommand`
+      Expected argument format: `command <cmd> [FILES...]` (SRS-668). The token after
+      `command` is `<cmd>`; all remaining tokens are FILES. Any other first token raises
+      `ReqError` exit code 1. No custom `--recursive` flag is parsed; recursive traversal
+      is expressed via `**` glob patterns in `[FILES]` (e.g., `src/**/*.py`).
+      Dispatches to `StaticCheckCommand(cmd, inputs=FILES)` in verbose output mode (SRS-244).
+    @satisfies SRS-240, SRS-668
     """
     tokens = list(argv)
     if not tokens:
         raise ReqError(
-            "Error: test-static-check requires a subcommand: dummy, pylance, ruff, command.",
+            "Error: test-static-check requires a subcommand: command <cmd>.",
             1,
         )
 
     subcommand = tokens.pop(0)
-    remaining = tokens
-
-    if subcommand == "dummy":
-        checker: StaticCheckBase = StaticCheckBase(
-            inputs=remaining,
-        )
-    elif subcommand == "pylance":
-        checker = StaticCheckPylance(
-            inputs=remaining,
-        )
-    elif subcommand == "ruff":
-        checker = StaticCheckRuff(
-            inputs=remaining,
-        )
-    elif subcommand == "command":
-        if not remaining:
-            raise ReqError(
-                "Error: test-static-check command requires a <cmd> argument.", 1
-            )
-        cmd = remaining[0]
-        remaining = remaining[1:]
-        checker = StaticCheckCommand(
-            cmd=cmd,
-            inputs=remaining,
-        )
-    else:
+    if subcommand != "command":
         raise ReqError(
             f"Error: unknown test-static-check subcommand '{subcommand}'. "
-            "Valid subcommands: dummy, pylance, ruff, command.",
+            "Valid subcommand: command <cmd>.",
             1,
         )
-
+    if not tokens:
+        raise ReqError("Error: test-static-check command requires a <cmd> argument.", 1)
+    cmd = tokens[0]
+    remaining = tokens[1:]
+    checker = StaticCheckCommand(
+        cmd=cmd,
+        inputs=remaining,
+    )
     return checker.run()

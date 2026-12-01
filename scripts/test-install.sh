@@ -130,8 +130,8 @@ else
         --enable-static-check C=Command,clang-format,--dry-run,--Werror \
         --enable-static-check C++=Command,cppcheck,--error-exitcode=1,\"--enable=warning,style,performance,portability\",--std=c++20 \
         --enable-static-check C++=Command,clang-format,--dry-run,--Werror \
-        --enable-static-check Python=Pylance \
-        --enable-static-check Python=Ruff
+        --enable-static-check Python=Command,pyright,--outputjson \
+        --enable-static-check Python=Command,ruff,check
 
     # @brief Executes the smoke-test configuration command.
     # @details Writes the canonical provider and static-check configuration to the
@@ -147,8 +147,8 @@ else
         --enable-static-check C=Command,clang-format,--dry-run,--Werror \
         --enable-static-check C++=Command,cppcheck,--error-exitcode=1,\"--enable=warning,style,performance,portability\",--std=c++20 \
         --enable-static-check C++=Command,clang-format,--dry-run,--Werror \
-        --enable-static-check Python=Pylance \
-        --enable-static-check Python=Ruff
+        --enable-static-check Python=Command,pyright,--outputjson \
+        --enable-static-check Python=Command,ruff,check
 
     # @brief Prints the exact smoke-test installation command line.
     # @details Mirrors the execution command for manual reproduction and keeps

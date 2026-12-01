@@ -46,7 +46,7 @@ The highlights below are what give the most value day-to-day:
 - **One catalog, many CLIs**: a single skill catalog published to pi.dev, Antigravity, Claude Code, GitHub Copilot, OpenAI Codex, OpenClaw, and OpenCode through a common interface.
 - **LLM-optimized documentation**: creates and maintains a *Software Requirements Specification* (SRS) plus `WORKFLOW.md`, `REFERENCES.md`, and `FLOWCHART.md` for new or existing projects, tuned for LLM-agent reasoning.
 - **Embedded source analysis** for 20 languages (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir): token counting, reference markdown, compression, and construct extraction.
-- **Configurable static analysis** with Pylance, Ruff, or arbitrary Command-Line checkers — sensible defaults included, with per-checker pre-flight validation that never blocks the run.
+- **Configurable static analysis** with Command-Line checkers resolved on your `PATH` — sensible defaults included (`pyright --outputjson`, `ruff check`, `bandit`, and more), with per-checker pre-flight validation that never blocks the run.
 - **Declarative provider configuration**: enable/disable providers and static checkers in one global config; `install`/`uninstall`/`show` lifecycle subcommands report exactly what is deployed where.
 - **Self-maintaining**: optional auto-install re-provisions your providers after every self-upgrade.
 - **Git worktree support** to parallelize tasks on clean repositories.
@@ -94,7 +94,7 @@ Skills are installed under your HOME (e.g. `~/.pi/agent/skills/` for the `pi` pr
 - **git** — required by project-scan commands (`references`, `compress`, `find`, `static-check`) and by the git-integration commands.
 - **Primary validated environment: Linux** — automatic `--upgrade` and `--uninstall` execution is Linux-only; on other platforms the manual command is printed instead.
 - `uv.lock` is the canonical dependency lockfile for this repository; no root `requirements.txt` is maintained.
-- Optional external binaries for the default static-check configuration: `cppcheck` and `clang-format` (C/C++), `node` (JavaScript), `eslint` (TypeScript). Python checking uses the bundled `Pylance` (pyright) and `Ruff` modules. Missing binaries are reported per check and never abort the run.
+- Optional external binaries for the default static-check configuration, resolved on your `PATH` (no static-analysis tool is bundled with the package): `cppcheck`, `clang-format`, `flawfinder`, and `clang-tidy` (C/C++), `node` (JavaScript), `eslint` and `tsc` (TypeScript), `pyright`, `ruff`, and `bandit` (Python), `cargo` (Rust). Missing binaries are skipped per check and never abort the run.
 
 # User's Guide
 
@@ -231,7 +231,7 @@ req --disable-static-check SPEC   # reciprocal removal
 ```
 
 - `SPEC` format: `LANG=MODULE[,CMD[,PARAM...]]`.
-- `MODULE`: `Dummy`, `Pylance`, `Ruff`, or `Command` (case-insensitive); for `Command`, `CMD` is the mandatory binary and the remaining tokens are `params`. Tokens containing commas must be wrapped in single or double quotes.
+- `MODULE`: `Command` (the only module; case-insensitive); `CMD` is the mandatory binary resolved on `PATH` and the remaining tokens are `params`. Tokens containing commas must be wrapped in single or double quotes.
 - `LANG`: the 20 canonical language names, case-insensitive (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir); aliases like `cpp`, `csharp`, `js`, `ts`, `sh` are accepted.
 - Enabling merges into the configuration without replacing existing entries: pre-existing entries are preserved, identity-duplicates (same language, module, cmd, params) are ignored.
 - Disabling: `LANG=MODULE[,CMD[,PARAM...]]` removes the exact matching entry; bare `LANG` removes the whole language key. Explicitly disabling everything persists an empty `"static-check"` object, which keeps the defaults switched off.
@@ -243,14 +243,14 @@ Default static-check configuration (applied when the configuration stores no `"s
 | C | `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11`, `clang-format --dry-run --Werror` |
 | C++ | `cppcheck ... --std=c++20`, `clang-format --dry-run --Werror` |
 | JavaScript | `node --check` |
-| Python | `Pylance` (pyright), `Ruff` |
+| Python | `pyright --outputjson`, `ruff check`, `bandit --tests B602,B605,B606,B506` |
 | TypeScript | `eslint` |
 
-Pre-flight: before executing any checker, availability is verified — `Dummy` always; `Pylance`/`Ruff` via their module in the active interpreter; `Command` via its binary on PATH. An unavailable checker yields `Result: FAIL` with evidence identifying the missing checker or binary, and execution continues with the remaining checks.
+Pre-flight: before executing any checker, availability is verified through `shutil.which` on your `PATH` (with the optional `<prj-base>/node_modules/.bin/<cmd>` fallback when `--prj-base` is given). An unavailable checker is skipped without output and without failure contribution, and execution continues with the remaining checks.
 
 Each stored entry exposes the fields `module`, `cmd`, and `params` as writable config paths (e.g. `Configuration:static-check:Python:0:module`); run `req --info Configuration:static-check` for the complete entry schema and copyable commands.
 
-A standalone testbed is available: `req test-static-check {dummy,pylance,ruff,command <cmd>} [FILES...]`, where `[FILES]` may be files, directories (direct children only), or glob patterns including `**` recursive expansion.
+A standalone testbed is available: `req test-static-check command <cmd> [FILES...]`, where `[FILES]` may be files, directories (direct children only), or glob patterns including `**` recursive expansion. It prints the `# Static-Check(Command[<cmd>])` header and `Result: OK`/`Result: FAIL` block for each file.
 
 ### Static-check installation audit
 
@@ -258,7 +258,7 @@ A standalone testbed is available: `req test-static-check {dummy,pylance,ruff,co
 req audit    # audit static-check tool installation; --prj-base is optional
 ```
 
-- `req audit` loads the configured static-check entries from `~/.config/usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Only static-checks of type `Command` (external executables invoked as commands) are audited; internally implemented modules (`Dummy`, `Pylance`, `Ruff`) run through the active Python interpreter and are not audited.
+- `req audit` loads the configured static-check entries from `~/.config/usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 17 rows, including `pyright --outputjson` and `ruff check` under `Python`.
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
 - `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
 
@@ -291,7 +291,7 @@ The analysis commands are bare subcommands (no `--` prefix); the project-scan on
 Notes:
 
 - `files-compress`, `compress`, `files-find`, and `find` always prefix code lines with `<n>:` original source line numbers; no option is needed or available (`--enable-line-numbers` is not accepted). `compress`/`files-compress` strip comments and blank lines; `find`/`files-find` emit extracted construct code as-is, preserving comments.
-- `files-static-check` and `static-check` exit with code 0 when all checked files pass (or none are checked) and 1 when at least one file fails; passing checks produce no output (`fail_only` mode).
+- `files-static-check` and `static-check` exit with code 0 when all executed checks pass, when no configured checker is available on `PATH`, or when no source file is selected, and 1 when at least one executed checker fails. Every executed invocation prints the full command line (for example `pyright --outputjson /abs/path/file.py` or `ruff check --exclude <fixtures> /abs/root`), followed by the checker output and one blank line.
 - `static-check` includes files from both `src-dir` and `tests-dir`; if `tests-dir` is missing or invalid, test-directory inclusion is skipped without error.
 
 #### Supported &lt;TAG&gt; in `find` commands
@@ -464,5 +464,5 @@ This program is distributed in the hope that it will be useful, but **without an
 - **[Ogekuri/CLI-Prompts](https://github.com/Ogekuri/CLI-Prompts)** — upstream source of the bundled requirements-engineering prompt catalog (`src/usereq/resources/prompts`).
 - **[Astral](https://astral.sh)** — for `uv`, the Python package and project manager that powers installation, execution, and self-upgrade.
 - **[OpenAI tiktoken](https://github.com/openai/tiktoken)** — token counting for LLM context budgeting.
-- **[pyright](https://github.com/microsoft/pyright)** and **[ruff](https://github.com/astral-sh/ruff)** — the static-analysis engines exposed through the `Pylance` and `Ruff` modules.
+- **[pyright](https://github.com/microsoft/pyright)** and **[ruff](https://github.com/astral-sh/ruff)** — the static-analysis engines invoked as `Command` checkers from your `PATH`.
 - **[tree-sitter](https://tree-sitter.github.io/tree-sitter/)** — inspiration for the multi-language source-analysis approach.

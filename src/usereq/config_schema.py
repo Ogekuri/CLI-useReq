@@ -94,11 +94,8 @@ STATIC_CHECK_LANGUAGES = (
 )
 """! @brief Canonical static-check language keys usable as `static-check` map keys (SRS-249, SRS-540)."""
 
-STATIC_CHECK_MODULES = ("Dummy", "Pylance", "Ruff", "Command")
-"""! @brief Canonical static-check module names accepted by the entry schema (SRS-250)."""
-
-STATIC_CHECK_DIR_SCAN_MODULES: frozenset[str] = frozenset({"Pylance", "Ruff"})
-"""! @brief Built-in static-check modules supporting recursive directory-scan execution (SRS-584)."""
+STATIC_CHECK_MODULES = ("Command",)
+"""! @brief Canonical static-check module names accepted by the entry schema; `Command` is the only module (SRS-244, SRS-250)."""
 
 STATIC_CHECK_DIR_SCAN_COMMANDS: frozenset[str] = frozenset(
     {"cargo", "cppcheck", "eslint", "ruff", "pyright"}
@@ -109,28 +106,18 @@ STATIC_CHECK_DIR_SCAN_COMMANDS: frozenset[str] = frozenset(
 def static_check_dir_scan_default(module: Any, cmd: Any = None) -> bool:
     """!
     @brief Resolve the default directory-scan mode of one static-check entry.
-    @param module {Any} Raw module token; matched case-insensitively against
-      `STATIC_CHECK_MODULES`.
+    @param module {Any} Raw module token; matched case-insensitively against `Command`.
     @param cmd {Any} Raw Command `cmd` token; matched lowercased against
       `STATIC_CHECK_DIR_SCAN_COMMANDS`.
     @return {bool} True exactly for SRS-584 directory-scan-capable entries, False otherwise.
-    @details Capability table: `Pylance` and `Ruff` are always capable, `Dummy` is never
-      capable, and `Command` is capable exactly when `cmd` is `cargo`, `cppcheck`, `eslint`,
-      `ruff`, or `pyright`. Non-string tokens are never capable. Complexity: O(1). No side effects.
+    @details Capability table: a `Command` entry is capable exactly when `cmd` is `cargo`,
+      `cppcheck`, `eslint`, `ruff`, or `pyright`; every other module token and non-string
+      tokens are never capable (SRS-584). Complexity: O(1). No side effects.
     @satisfies SRS-584, SRS-585
     """
-    if not isinstance(module, str):
+    if not isinstance(module, str) or module.strip().lower() != "command":
         return False
-    module_key = module.strip().lower()
-    for canonical in STATIC_CHECK_MODULES:
-        if canonical.lower() != module_key:
-            continue
-        if canonical in STATIC_CHECK_DIR_SCAN_MODULES:
-            return True
-        if canonical == "Command" and isinstance(cmd, str):
-            return cmd.strip().lower() in STATIC_CHECK_DIR_SCAN_COMMANDS
-        return False
-    return False
+    return isinstance(cmd, str) and cmd.strip().lower() in STATIC_CHECK_DIR_SCAN_COMMANDS
 
 DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
     "C": [
@@ -182,8 +169,8 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
         {"module": "Command", "cmd": "eslint"},
     ],
     "Python": [
-        {"module": "Pylance"},
-        {"module": "Ruff"},
+        {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
+        {"module": "Command", "cmd": "ruff", "params": ["check"]},
         {
             "module": "Command",
             "cmd": "bandit",
@@ -205,7 +192,8 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
 }
 """! @brief Default static-check configuration applied when the configuration stores no
 `"static-check"` entry; a present entry, including an empty object, suppresses these
-defaults (SRS-424, SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, SRS-631)."""
+defaults (SRS-424, SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, SRS-631). Every default
+entry is a `Command` entry resolved on the user `PATH` (SRS-244, SRS-338, SRS-675)."""
 
 
 @dataclass(frozen=True)
@@ -254,7 +242,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             constraints="enum: " + ", ".join(STATIC_CHECK_MODULES),
             non_empty=True,
             enum=STATIC_CHECK_MODULES,
-            example="Pylance",
+            example="Command",
         ),
         SchemaNode(
             token="cmd",

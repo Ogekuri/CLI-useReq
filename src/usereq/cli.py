@@ -615,13 +615,13 @@ def build_parser() -> argparse.ArgumentParser:
             "Configure a static-check tool for a language without requiring "
             "--prj-base. "
             "SPEC format: LANG=MODULE[,CMD[,PARAM...]]. "
-            "MODULE: Dummy, Pylance, Ruff, Command (case-insensitive). "
+            "MODULE: Command (the only module; case-insensitive). "
             "LANG: Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, "
             "PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir (case-insensitive). "
-            "For Command, CMD is the binary and subsequent tokens are params; "
+            "CMD is the binary resolved on PATH and subsequent tokens are params; "
             "tokens containing commas must be wrapped in double quotes. "
             "Repeatable: multiple flags per language append multiple entries. "
-            "Example: --enable-static-check Python=Pylance "
+            "Example: --enable-static-check Python=Command,pyright,--outputjson "
             "--enable-static-check C=Command,/usr/bin/cppcheck,--check-library"
         ),
     )
@@ -718,15 +718,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_argument("set_tests_dir", metavar="TESTS_DIR")
 
-    # Standalone static-check testbed subcommand (SRS-240, SRS-657): REMAINDER keeps
+    # Standalone static-check testbed subcommand (SRS-240, SRS-657, SRS-668): REMAINDER keeps
     # the historical behavior of consuming every following token, including tokens
     # starting with '-'; no base argument is defined or required.
     sub = subparsers.add_parser(
         "test-static-check",
-        usage="req test-static-check {dummy,pylance,ruff,command} [ARG ...]",
+        usage="req test-static-check command <cmd> [ARG ...]",
         help=(
-            "Run static analysis: test-static-check <subcommand> [FILES...]. "
-            "Subcommands: dummy, pylance, ruff, command <cmd>. "
+            "Run static analysis: test-static-check command <cmd> [FILES...]. "
+            "Subcommand: command <cmd> (the only checker form). "
             "[FILES] may be files, directories, or glob patterns including ** "
             "(standalone, no --prj-base required)."
         ),
@@ -3155,11 +3155,13 @@ def run_audit(args: Namespace) -> None:
     `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete
     checker command (`cmd` followed by every `params` element in stored order, SRS-627)
     and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640)
-    (SRS-625, SRS-626). No checker subprocess executes, so individual unavailable binaries
-    never change the exit code (SRS-628). Complexity: O(E) over E configured entries.
+    (SRS-625, SRS-626). Every configured entry is a `Command` entry resolved through
+    `shutil.which(cmd)` on the user `PATH`; no checker subprocess executes, so individual
+    unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E
+    configured entries.
     Side effects: one stdout audit-table emission.
     @throws ReqError If a provided `--prj-base` is absent or does not exist (SRS-395).
-    @satisfies SRS-621, SRS-622, SRS-623, SRS-624, SRS-625, SRS-626, SRS-627, SRS-628, SRS-640, SRS-643
+    @satisfies SRS-621, SRS-622, SRS-623, SRS-624, SRS-625, SRS-626, SRS-627, SRS-628, SRS-640, SRS-643, SRS-675
     """
     from .static_check import audit_static_check_installation
 
@@ -4342,18 +4344,19 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
       - Resolves absolute path; skips with warning if not a regular file.
       - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on the lowercase extension.
       - Looks up language in the `"static-check"` config section; skips silently if absent.
-      - Executes each configured language entry sequentially via
-        `dispatch_static_check_for_file(filepath, lang_config, fail_only=True, project_base=...)`.
-      - For `Command` module entries, execution order is `<cmd> [params...] <filename>`;
+      - Executes each configured `Command` entry sequentially via
+        `dispatch_static_check_for_file(filepath, lang_config, report_commands=True, project_base=...)`.
+      - Command entries execute as `<cmd> [params...] <filename>`;
         Command `cargo` entries dispatch crate-level `<cmd> [params...]` with the subprocess
         working directory set to the input file's parent directory (SRS-632).
-      Dispatch context provides project root for checker runtime execution.
+      Dispatch context provides project root for checker runtime execution (SRS-643).
+      Every executed invocation prints the executed command line, the checker output when
+      non-empty, and exactly one blank line, on pass and on fail (SRS-673).
       Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently,
-      produce no output, and contribute no failure (SRS-428).
-      All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-253).
+      produce no output, and contribute no failure (SRS-428, SRS-674).
       The command ignores `"scan-by-dir"` and always dispatches per explicit input file (SRS-591).
       Overall exit code: max of all per-file codes (0=all pass, 1=any fail). (SRS-253, SRS-255)
-    @see SRS-253, SRS-254, SRS-255, SRS-341, SRS-396, SRS-408, SRS-591, SRS-632
+    @see SRS-253, SRS-254, SRS-255, SRS-396, SRS-408, SRS-591, SRS-632, SRS-673, SRS-674
     """
     from .static_check import STATIC_CHECK_EXT_TO_LANG, dispatch_static_check_for_file
 
@@ -4391,7 +4394,7 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
             rc = dispatch_static_check_for_file(
                 filepath,
                 lang_config,
-                fail_only=True,
+                report_commands=True,
                 project_base=project_base,
             )
             if rc != 0:
@@ -4435,15 +4438,15 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       - Looks up language in the `"static-check"` section of `~/.config/usereq/config.json`;
         skips silently when no tool is configured for the file's language.
       - Dispatches `"scan-by-dir"`-false entries per selected file via
-        `dispatch_static_check_for_file(filepath, lang_config, fail_only=True, project_base=...)`
-        (SRS-587); for `Command` entries, execution order is `<cmd> [params...] <filename>`,
+        `dispatch_static_check_for_file(filepath, lang_config, report_commands=True, project_base=...)`
+        (SRS-587); Command entries execute as `<cmd> [params...] <filename>`,
         except Command `cargo` entries which dispatch crate-level `<cmd> [params...]` with the
         subprocess working directory set to the input file's parent directory (SRS-632).
       - Collects `"scan-by-dir"`-true entries, deduplicated in first-encountered language and
         checker order, for the SRS-588 root pass.
       After the per-file pass, dispatches every collected `"scan-by-dir"`-true entry as exactly
       one recursive
-      `dispatch_static_check_for_directory(root, lang_config, fail_only=True, project_base=...)`
+      `dispatch_static_check_for_directory(root, lang_config, report_commands=True, project_base=...)`
       invocation per configured root that exists as a directory and contains at least one
       selected source file, independent of the entry's language file presence (SRS-588,
       SRS-646); crate-level Command entries (SRS-633) skip roots whose directory chain contains
@@ -4452,13 +4455,14 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       Directory invocations exclude existing fixture-corpus directories through module-native
       exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely
       on cargo manifest dependency-graph discovery (SRS-634).
-      Dispatch context provides project root for checker runtime execution.
+      Dispatch context provides project root for checker runtime execution (SRS-643).
+      Every executed invocation prints the executed command line, the checker output when
+      non-empty, and exactly one blank line, on pass and on fail (SRS-673).
       Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently,
-      produce no output, and contribute no failure (SRS-428).
-      All checks execute with `fail_only=True`: passing checks produce no stdout output (SRS-256).
-      Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257)
+      produce no output, and contribute no failure (SRS-428, SRS-674).
+      Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257, SRS-674)
     @throws ReqError Raised when `--prj-base` is absent or a configured directory value is invalid.
-    @see SRS-256, SRS-257, SRS-336, SRS-341, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655
+    @see SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
@@ -4587,7 +4591,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             )
     for lang_config in config_file_configs:
         rc = dispatch_static_check_config_file(
-            lang_config, fail_only=True, project_base=project_base
+            lang_config, report_commands=True, project_base=project_base
         )
         if rc != 0:
             overall = 1
@@ -4636,7 +4640,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                     rc = dispatch_static_check_for_file(
                         filepath,
                         lang_config,
-                        fail_only=True,
+                        report_commands=True,
                         project_base=project_base,
                     )
                     if rc != 0:
@@ -4656,7 +4660,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             rc = dispatch_static_check_for_directory(
                 str(root),
                 lang_config,
-                fail_only=True,
+                report_commands=True,
                 project_base=project_base,
                 exclude_dirs=exclude_by_root.get(root, []),
             )

@@ -417,7 +417,9 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(payload["providers"], [])
 
     def test_unset_required_field_fails_without_mutation(self) -> None:
-        before = self.write_payload({"static-check": {"Python": [{"module": "Ruff"}]}})
+        before = self.write_payload(
+            {"static-check": {"Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]}}
+        )
         code, _, err = self.run_cli(
             ["--unset", "Configuration:static-check:Python:0:module"]
         )
@@ -427,14 +429,19 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_unset_optional_field_removes_key(self) -> None:
         self.write_payload(
-            {"static-check": {"Python": [{"module": "Pylance", "cmd": "pylint"}]}}
+            {
+                "static-check": {
+                    "Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]
+                }
+            }
         )
         code, _, err = self.run_cli(
-            ["--unset", "Configuration:static-check:Python:0:cmd"]
+            ["--unset", "Configuration:static-check:Python:0:params"]
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(
-            self.read_config()["static-check"]["Python"][0], {"module": "Pylance"}
+            self.read_config()["static-check"]["Python"][0],
+            {"module": "Command", "cmd": "ruff"},
         )
 
     def test_set_section_resets_missing_keys_to_defaults(self) -> None:
@@ -519,7 +526,9 @@ class TestConfigurationCommands(HomeTestCase):
             "src-dir": ["alpha", "beta"],
             "auto-install": False,
             "providers": ["pi"],
-            "static-check": {"Python": [{"module": "Pylance"}]},
+            "static-check": {
+                "Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]
+            },
         }
         self.write_payload(stored)
         code, out, err = self.run_cli(["--write-config"])
@@ -602,19 +611,19 @@ class TestConfigurationCommands(HomeTestCase):
             [
                 "--set",
                 "Configuration:static-check:Python",
-                '[{"module": "Pylance"}]',
+                '[{"module": "Command", "cmd": "pyright"}]',
             ]
         )
         self.assertEqual(code, 0, err)
         code, _, err = self.run_cli(
-            ["--set", "Configuration:static-check:Python:+", '{"module": "Ruff"}']
+            ["--set", "Configuration:static-check:Python:+", '{"module": "Command", "cmd": "ruff"}']
         )
         self.assertEqual(code, 0, err)
         code, out, err = self.run_cli(
-            ["--get", "Configuration:static-check:Python:1:module"]
+            ["--get", "Configuration:static-check:Python:1:cmd"]
         )
         self.assertEqual(code, 0, err)
-        self.assertEqual(json.loads(out), "Ruff")
+        self.assertEqual(json.loads(out), "ruff")
 
     def test_empty_path_token_is_rejected(self) -> None:
         self.write_payload({})
@@ -626,7 +635,9 @@ class TestConfigurationCommands(HomeTestCase):
         """!
         @brief SRS-585/SRS-586: `scan-by-dir` true persists on a directory-scan-capable entry.
         """
-        self.write_payload({"static-check": {"Python": [{"module": "Ruff"}]}})
+        self.write_payload(
+            {"static-check": {"Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]}}
+        )
         code, _, err = self.run_cli(
             ["--set", "Configuration:static-check:Python:0:scan-by-dir", "true"]
         )
@@ -637,7 +648,9 @@ class TestConfigurationCommands(HomeTestCase):
         """!
         @brief SRS-586: `scan-by-dir` true on an incapable entry fails without mutation.
         """
-        before = self.write_payload({"static-check": {"Python": [{"module": "Dummy"}]}})
+        before = self.write_payload(
+            {"static-check": {"Python": [{"module": "Command", "cmd": "node"}]}}
+        )
         code, out, err = self.run_cli(
             ["--set", "Configuration:static-check:Python:0:scan-by-dir", "true"]
         )

@@ -932,7 +932,7 @@ def _example_map_value(item: SchemaNode) -> str:
     """
     if item.kind == KIND_ARRAY and item.item is not None:
         if item.item.kind == KIND_DICTIONARY:
-            return '[{"module": "Pylance"}]'
+            return '[{"module": "Command"}]'
         return '["' + _example_item(item.item) + '"]'
     if item.kind == KIND_STRING:
         return '"example"'
@@ -1053,7 +1053,7 @@ def _array_examples(spec: SchemaNode, path: str) -> list[list[str]]:
     """
     assert spec.item is not None
     if spec.item.kind == KIND_DICTIONARY:
-        item_text = '{"module": "Pylance"}'
+        item_text = '{"module": "Command"}'
         first_field = spec.item.fields[0]
         cell_path = path + ":0:" + first_field.token
         cell_value = first_field.enum[0] if first_field.enum else "value"

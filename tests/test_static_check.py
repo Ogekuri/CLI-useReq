@@ -1,11 +1,11 @@
 """!
 @file test_static_check.py
-@brief Unit tests for the static_check module (SRS-247, SRS-262).
+@brief Unit tests for the static_check module (SRS-247, SRS-262, SRS-670, SRS-676).
 @details Covers:
-  - StaticCheckBase (Dummy) output format
-  - StaticCheckPylance OK/FAIL branches (mocked subprocess)
-  - StaticCheckRuff OK/FAIL branches (mocked subprocess)
+  - StaticCheckBase abstract contract (SRS-669)
   - StaticCheckCommand availability check and OK/FAIL branches (mocked subprocess)
+  - Command-report output mode for per-file, directory, and config-file dispatch
+    (SRS-673, SRS-674)
   - Glob pattern resolution including ** recursive expansion (_resolve_files)
   - Direct-children-only directory resolution (_resolve_files)
   - Empty file-list warning behavior
@@ -24,37 +24,35 @@
     parameters, missing-config-file warning, and dispatch priority (SRS-619, SRS-649..SRS-656)
   - --enable-static-check config persistence (SRS-262)
   - Language name case-insensitivity (SRS-262)
-  - fail_only mode suppressing output on pass for each checker class (SRS-247)
+  - fail_only mode suppressing output on pass (SRS-247)
 @author useReq
 @version 0.0.72
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
-import json
 import tempfile
 import unittest
 from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from usereq.cli import ReqError
 from usereq.static_check import (
     STATIC_CHECK_EXT_TO_LANG,
     STATIC_CHECK_LANG_CANONICAL,
     StaticCheckBase,
     StaticCheckCommand,
-    StaticCheckPylance,
-    StaticCheckRuff,
     _resolve_files,
     dispatch_static_check_for_file,
     parse_enable_static_check,
     run_static_check,
 )
-from usereq.cli import ReqError
 
 
 # ---------------------------------------------------------------------------
@@ -175,85 +173,47 @@ class TestResolveFiles(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# StaticCheckBase (Dummy)
+# StaticCheckBase (abstract base, SRS-669)
 # ---------------------------------------------------------------------------
 
 
 class TestStaticCheckBase(unittest.TestCase):
-    """Tests for StaticCheckBase (Dummy) behavior."""
+    """Tests for the abstract StaticCheckBase contract (SRS-669)."""
 
-    def setUp(self) -> None:
-        self.tmp = TEMP_BASE / "dummy"
-        if self.tmp.exists():
-            shutil.rmtree(self.tmp)
-        self.tmp.mkdir(parents=True, exist_ok=True)
+    def test_cannot_be_instantiated(self) -> None:
+        """StaticCheckBase is abstract: direct instantiation raises TypeError."""
+        with self.assertRaises(TypeError):
+            StaticCheckBase(inputs=[])  # pyright: ignore[reportAbstractUsage]
 
-    def tearDown(self) -> None:
-        if self.tmp.exists():
-            shutil.rmtree(self.tmp)
-
-    def test_output_format_single_file(self) -> None:
-        """Dummy emits correct header and Result: OK for a single file."""
-        f = _make_temp_file(self.tmp, "check.py")
-        with patch("builtins.print") as mock_print:
-            checker = StaticCheckBase(inputs=[str(f)])
-            rc = checker.run()
-        self.assertEqual(rc, 0)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertTrue(
-            any("Static-Check(Dummy)" in s and str(f.resolve()) in s for s in calls)
+    def test_declares_abstract_checker_interface(self) -> None:
+        """Abstract methods are exactly is_available, _check_file, and _directory_command."""
+        self.assertEqual(
+            set(StaticCheckBase.__abstractmethods__),
+            {"is_available", "_check_file", "_directory_command"},
         )
-        self.assertIn("Result: OK", calls)
 
-    def test_output_format_with_extra_args(self) -> None:
-        """Header line includes extra_args when provided."""
-        f = _make_temp_file(self.tmp, "with_opts.py")
-        with patch("builtins.print") as mock_print:
-            checker = StaticCheckBase(inputs=[str(f)], extra_args=["--strict"])
-            checker.run()
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        header = next(s for s in calls if "Static-Check(Dummy)" in s)
-        self.assertIn("--strict", header)
-
-    def test_multiple_files_all_ok(self) -> None:
-        """Dummy emits OK for each file in the list."""
-        files = [_make_temp_file(self.tmp, f"f{i}.py") for i in range(3)]
-        with patch("builtins.print") as mock_print:
-            checker = StaticCheckBase(inputs=[str(f) for f in files])
-            rc = checker.run()
-        self.assertEqual(rc, 0)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        ok_count = calls.count("Result: OK")
-        self.assertEqual(ok_count, 3)
-
-    def test_empty_file_list_warns(self) -> None:
-        """Empty resolved file list emits a warning to stderr and returns 0."""
-        with patch("sys.stderr", new_callable=StringIO) as mock_err:
-            checker = StaticCheckBase(inputs=[])
-            rc = checker.run()
-        self.assertEqual(rc, 0)
-        self.assertIn("Warning", mock_err.getvalue())
-
-    def test_no_recursive_attribute(self) -> None:
-        """StaticCheckBase has no _recursive attribute (SRS-240)."""
-        checker = StaticCheckBase(inputs=[])
+    def test_command_has_no_recursive_attribute(self) -> None:
+        """StaticCheckCommand has no _recursive attribute (SRS-240)."""
+        checker = StaticCheckCommand(cmd="mytool", inputs=[])
         self.assertFalse(hasattr(checker, "_recursive"))
 
-    def test_label_is_dummy(self) -> None:
-        """LABEL of StaticCheckBase is 'Dummy'."""
-        self.assertEqual(StaticCheckBase.LABEL, "Dummy")
-
 
 # ---------------------------------------------------------------------------
-# StaticCheckPylance
+# Command-report output mode (SRS-673, SRS-674, SRS-676)
 # ---------------------------------------------------------------------------
 
 
-class TestStaticCheckPylance(unittest.TestCase):
-    """Tests for StaticCheckPylance OK/FAIL branches with mocked subprocess."""
+class TestCommandReportMode(unittest.TestCase):
+    """!
+    @brief Level 1 tests for the SRS-673 command-report output mode of `StaticCheckCommand`.
+    @details Isolates `shutil.which` and `subprocess.run`; asserts the exact block shape
+      (command line, checker output when non-empty, one trailing blank line) for per-file,
+      directory, and config-file dispatch, the fail-only mutual exclusion, and the SRS-674
+      silent skip of unavailable checkers.
+    """
 
     def setUp(self) -> None:
-        self.tmp = TEMP_BASE / "pylance"
+        self.tmp = TEMP_BASE / "report_mode"
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
         self.tmp.mkdir(parents=True, exist_ok=True)
@@ -262,240 +222,222 @@ class TestStaticCheckPylance(unittest.TestCase):
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
 
-    def _make_completed(
-        self, returncode: int, stdout: str = "", stderr: str = ""
-    ) -> MagicMock:
-        m = MagicMock()
-        m.returncode = returncode
-        m.stdout = stdout
-        m.stderr = stderr
-        return m
+    @staticmethod
+    def _completed(rc: int, stdout: str = "", stderr: str = "") -> MagicMock:
+        mock_result = MagicMock()
+        mock_result.returncode = rc
+        mock_result.stdout = stdout
+        mock_result.stderr = stderr
+        return mock_result
 
-    def test_label_is_pylance(self) -> None:
-        """LABEL of StaticCheckPylance is 'Pylance'."""
-        self.assertEqual(StaticCheckPylance.LABEL, "Pylance")
+    @staticmethod
+    def _run(checker: StaticCheckCommand) -> tuple[int, str]:
+        out = StringIO()
+        with patch("sys.stdout", out):
+            rc = checker.run()
+        return rc, out.getvalue()
 
-    def test_ok_branch(self) -> None:
-        """Pylance OK branch: prints header and Result: OK."""
-        f = _make_temp_file(self.tmp, "ok.py")
-        with patch("subprocess.run", return_value=self._make_completed(0)):
-            with patch("builtins.print") as mock_print:
-                checker = StaticCheckPylance(inputs=[str(f)])
-                rc = checker.run()
-        self.assertEqual(rc, 0)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertTrue(any("Static-Check(Pylance)" in s for s in calls))
-        self.assertIn("Result: OK", calls)
-
-    def test_fail_branch(self) -> None:
-        """Pylance FAIL branch: prints header, Result: FAIL, Evidence:, and output."""
-        f = _make_temp_file(self.tmp, "fail.py")
-        evidence = "error: some type error"
-        with patch(
-            "subprocess.run", return_value=self._make_completed(1, stdout=evidence)
+    def test_per_file_pass_with_empty_output_prints_command_and_blank_line(self) -> None:
+        """!
+        @brief Passing per-file check with empty checker output prints argv and one blank line (SRS-673).
+        expected_output: rc 0 and stdout `mytool --strict <abs file>\\n\\n`.
+        """
+        f = _make_temp_file(self.tmp, "ok_empty.py")
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch("subprocess.run", return_value=self._completed(0)),
         ):
-            with patch("builtins.print") as mock_print:
-                checker = StaticCheckPylance(inputs=[str(f)])
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertIn("Result: FAIL", calls)
-        self.assertIn("Evidence:", calls)
-        self.assertTrue(any(evidence in s for s in calls))
-
-    def test_pyright_not_found(self) -> None:
-        """When pyright module is not available via sys.executable, emits FAIL with evidence (SRS-339)."""
-        f = _make_temp_file(self.tmp, "nobin.py")
-        with patch("subprocess.run", side_effect=FileNotFoundError):
-            with patch("builtins.print") as mock_print:
-                checker = StaticCheckPylance(inputs=[str(f)])
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertIn("Result: FAIL", calls)
-
-    def test_fail_uses_stderr_when_stdout_empty(self) -> None:
-        """FAIL evidence includes stderr when stdout is empty."""
-        f = _make_temp_file(self.tmp, "stderr_fail.py")
-        evidence = "type error on line 1"
-        with patch(
-            "subprocess.run",
-            return_value=self._make_completed(1, stdout="", stderr=evidence),
-        ):
-            with patch("builtins.print") as mock_print:
-                checker = StaticCheckPylance(inputs=[str(f)])
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertTrue(any(evidence in s for s in calls))
-
-    def test_multiple_files_mixed_results(self) -> None:
-        """Overall rc is 1 when at least one file fails."""
-        f1 = _make_temp_file(self.tmp, "ok.py")
-        f2 = _make_temp_file(self.tmp, "fail.py")
-        results = [self._make_completed(0), self._make_completed(1, stdout="err")]
-        with patch("subprocess.run", side_effect=results):
-            with patch("builtins.print"):
-                checker = StaticCheckPylance(inputs=[str(f1), str(f2)])
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-
-    def test_invokes_pyright_with_pythonpath_sys_executable(self) -> None:
-        """Pylance invocation sets `--pythonpath` to `sys.executable` (SRS-242, SRS-339)."""
-        f = _make_temp_file(self.tmp, "cmd_pyright.py")
-        with patch("subprocess.run", return_value=self._make_completed(0)) as mock_run:
-            checker = StaticCheckPylance(inputs=[str(f)])
-            with patch("builtins.print"):
-                checker.run()
-        cmd_used = mock_run.call_args[0][0]
-        self.assertEqual(
-            cmd_used[:5],
-            [sys.executable, "-m", "pyright", "--pythonpath", sys.executable],
-        )
-
-    def test_invokes_pyright_without_extra_path(self) -> None:
-        """Pylance does not pass `--extra-path` (SRS-341)."""
-        project_base = self.tmp / "project"
-        test_dir = project_base / "tests"
-        test_dir.mkdir(parents=True, exist_ok=True)
-        f = _make_temp_file(test_dir, "test_imports.py")
-
-        with patch("subprocess.run", return_value=self._make_completed(0)) as mock_run:
-            checker = StaticCheckPylance(
-                inputs=[str(f)],
-                project_base=project_base,
+            rc, output = self._run(
+                StaticCheckCommand(
+                    cmd="mytool",
+                    inputs=[str(f)],
+                    extra_args=["--strict"],
+                    report_commands=True,
+                )
             )
-            with patch("builtins.print"):
-                checker.run()
-        cmd_used = mock_run.call_args[0][0]
-        self.assertNotIn("--extra-path", cmd_used)
-        self.assertIn(str(f.resolve()), cmd_used)
-
-    def test_no_venv_interpreter_probing(self) -> None:
-        """Command stays fixed on sys.executable even when a project `.venv` exists (SRS-247, SRS-339)."""
-        project_base = self.tmp / "project"
-        venv_python = project_base / ".venv" / "bin" / "python"
-        venv_python.parent.mkdir(parents=True, exist_ok=True)
-        venv_python.write_text("", encoding="utf-8")
-        f = _make_temp_file(project_base, "no_venv_probe.py")
-        with patch("subprocess.run", return_value=self._make_completed(0)) as mock_run:
-            checker = StaticCheckPylance(inputs=[str(f)], project_base=project_base)
-            with patch("builtins.print"):
-                checker.run()
-        cmd_used = mock_run.call_args[0][0]
-        self.assertEqual(
-            cmd_used[:5],
-            [sys.executable, "-m", "pyright", "--pythonpath", sys.executable],
-        )
-        self.assertFalse(any(str(venv_python) in str(part) for part in cmd_used))
-
-
-# ---------------------------------------------------------------------------
-# StaticCheckRuff
-# ---------------------------------------------------------------------------
-
-
-class TestStaticCheckRuff(unittest.TestCase):
-    """Tests for StaticCheckRuff OK/FAIL branches with mocked subprocess."""
-
-    def setUp(self) -> None:
-        self.tmp = TEMP_BASE / "ruff"
-        if self.tmp.exists():
-            shutil.rmtree(self.tmp)
-        self.tmp.mkdir(parents=True, exist_ok=True)
-
-    def tearDown(self) -> None:
-        if self.tmp.exists():
-            shutil.rmtree(self.tmp)
-
-    def _make_completed(
-        self, returncode: int, stdout: str = "", stderr: str = ""
-    ) -> MagicMock:
-        m = MagicMock()
-        m.returncode = returncode
-        m.stdout = stdout
-        m.stderr = stderr
-        return m
-
-    def test_label_is_ruff(self) -> None:
-        """LABEL of StaticCheckRuff is 'Ruff'."""
-        self.assertEqual(StaticCheckRuff.LABEL, "Ruff")
-
-    def test_ok_branch(self) -> None:
-        """Ruff OK branch: prints header and Result: OK."""
-        f = _make_temp_file(self.tmp, "ok.py")
-        with patch("subprocess.run", return_value=self._make_completed(0)):
-            with patch("builtins.print") as mock_print:
-                checker = StaticCheckRuff(inputs=[str(f)])
-                rc = checker.run()
         self.assertEqual(rc, 0)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertTrue(any("Static-Check(Ruff)" in s for s in calls))
-        self.assertIn("Result: OK", calls)
+        self.assertEqual(output, f"mytool --strict {f.resolve()}\n\n")
 
-    def test_fail_branch(self) -> None:
-        """Ruff FAIL branch: prints header, Result: FAIL, Evidence:, and output."""
-        f = _make_temp_file(self.tmp, "fail.py")
-        evidence = "E501 line too long"
-        with patch(
-            "subprocess.run", return_value=self._make_completed(1, stdout=evidence)
+    def test_per_file_pass_with_output_prints_command_output_and_blank_line(
+        self,
+    ) -> None:
+        """!
+        @brief Passing per-file check prints argv, checker output, and one blank line (SRS-673).
+        expected_output: rc 0 and stdout `mytool <abs file>\\nAll checks passed\\n\\n`.
+        """
+        f = _make_temp_file(self.tmp, "ok_output.py")
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                return_value=self._completed(0, stdout="All checks passed\n"),
+            ),
         ):
-            with patch("builtins.print") as mock_print:
-                checker = StaticCheckRuff(inputs=[str(f)])
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertIn("Result: FAIL", calls)
-        self.assertIn("Evidence:", calls)
-        self.assertTrue(any(evidence in s for s in calls))
-
-    def test_ruff_not_found(self) -> None:
-        """When ruff module is not available via sys.executable, emits FAIL with evidence (SRS-339)."""
-        f = _make_temp_file(self.tmp, "nobin.py")
-        with patch("subprocess.run", side_effect=FileNotFoundError):
-            with patch("builtins.print") as mock_print:
-                checker = StaticCheckRuff(inputs=[str(f)])
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-        calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        self.assertIn("Result: FAIL", calls)
-
-    def test_invokes_ruff_check(self) -> None:
-        """Ruff invocation uses 'sys.executable -m ruff check' as the command prefix (SRS-243, SRS-339)."""
-        f = _make_temp_file(self.tmp, "cmd_check.py")
-        with patch("subprocess.run", return_value=self._make_completed(0)) as mock_run:
-            checker = StaticCheckRuff(inputs=[str(f)])
-            with patch("builtins.print"):
-                checker.run()
-        cmd_used = mock_run.call_args[0][0]
-        self.assertEqual(cmd_used[0], sys.executable)
-        self.assertEqual(cmd_used[1], "-m")
-        self.assertEqual(cmd_used[2], "ruff")
-        self.assertEqual(cmd_used[3], "check")
-
-    def test_no_venv_interpreter_probing(self) -> None:
-        """Command stays fixed on sys.executable even when a project `.venv` exists (SRS-247, SRS-339)."""
-        project_base = self.tmp / "project"
-        venv_python = project_base / ".venv" / "bin" / "python"
-        venv_python.parent.mkdir(parents=True, exist_ok=True)
-        venv_python.write_text("", encoding="utf-8")
-        f = _make_temp_file(project_base, "no_venv_probe.py")
-        with patch("subprocess.run", return_value=self._make_completed(0)) as mock_run:
-            checker = StaticCheckRuff(inputs=[str(f)])
-            with patch("builtins.print"):
-                checker.run()
-        cmd_used = mock_run.call_args[0][0]
-        self.assertEqual(cmd_used[:4], [sys.executable, "-m", "ruff", "check"])
-        self.assertFalse(any(str(venv_python) in str(part) for part in cmd_used))
-
-    def test_multiple_files_all_ok(self) -> None:
-        """All files OK returns rc 0."""
-        files = [_make_temp_file(self.tmp, f"r{i}.py") for i in range(2)]
-        with patch("subprocess.run", return_value=self._make_completed(0)):
-            with patch("builtins.print"):
-                checker = StaticCheckRuff(inputs=[str(f) for f in files])
-                rc = checker.run()
+            rc, output = self._run(
+                StaticCheckCommand(cmd="mytool", inputs=[str(f)], report_commands=True)
+            )
         self.assertEqual(rc, 0)
+        self.assertEqual(output, f"mytool {f.resolve()}\nAll checks passed\n\n")
+
+    def test_per_file_fail_prints_command_evidence_and_blank_line(self) -> None:
+        """!
+        @brief Failing per-file check prints argv, evidence, and one blank line with rc 1 (SRS-673).
+        expected_output: rc 1 and stdout `mytool <abs file>\\nfound issue in file\\n\\n`.
+        """
+        f = _make_temp_file(self.tmp, "fail.py")
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                return_value=self._completed(1, stdout="found issue in file"),
+            ),
+        ):
+            rc, output = self._run(
+                StaticCheckCommand(cmd="mytool", inputs=[str(f)], report_commands=True)
+            )
+        self.assertEqual(rc, 1)
+        self.assertEqual(output, f"mytool {f.resolve()}\nfound issue in file\n\n")
+
+    def test_multiple_files_print_one_block_per_file(self) -> None:
+        """!
+        @brief Each file yields its own command-report block; one failure sets rc 1 (SRS-673).
+        expected_output: rc 1 and two blocks, each terminated by one blank line.
+        """
+        f1 = _make_temp_file(self.tmp, "first.py")
+        f2 = _make_temp_file(self.tmp, "second.py")
+        results = [self._completed(0), self._completed(1, stdout="err")]
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch("subprocess.run", side_effect=results),
+        ):
+            rc, output = self._run(
+                StaticCheckCommand(
+                    cmd="mytool", inputs=[str(f1), str(f2)], report_commands=True
+                )
+            )
+        self.assertEqual(rc, 1)
+        self.assertEqual(output, f"mytool {f1.resolve()}\n\nmytool {f2.resolve()}\nerr\n\n")
+
+    def test_stdout_and_stderr_are_concatenated(self) -> None:
+        """!
+        @brief Evidence is the concatenation of checker stdout and stderr, right-stripped (SRS-673).
+        expected_output: the block carries `out\nerr` between the command line and the blank line.
+        """
+        f = _make_temp_file(self.tmp, "streams.py")
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                return_value=self._completed(1, stdout="out\n", stderr="err\n"),
+            ),
+        ):
+            rc, output = self._run(
+                StaticCheckCommand(cmd="mytool", inputs=[str(f)], report_commands=True)
+            )
+        self.assertEqual(rc, 1)
+        self.assertEqual(output, f"mytool {f.resolve()}\nout\nerr\n\n")
+
+    def test_missing_executable_at_runtime_prints_command_and_blank_line(self) -> None:
+        """!
+        @brief FileNotFoundError at execution prints argv, the English diagnostic, and one blank line (SRS-673).
+        expected_output: rc 1 and stdout `gone <abs file>\\n  checker executable not available: gone\\n\\n`.
+        """
+        f = _make_temp_file(self.tmp, "runtime_fail.py")
+        with (
+            patch("shutil.which", return_value="/usr/bin/gone"),
+            patch("subprocess.run", side_effect=FileNotFoundError),
+        ):
+            rc, output = self._run(
+                StaticCheckCommand(cmd="gone", inputs=[str(f)], report_commands=True)
+            )
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            output,
+            f"gone {f.resolve()}\n  checker executable not available: gone\n\n",
+        )
+
+    def test_unavailable_checker_prints_nothing_and_exits_zero(self) -> None:
+        """!
+        @brief A configured-but-unavailable checker is skipped silently in command-report mode (SRS-674, SRS-428).
+        expected_output: rc 0 and empty stdout.
+        """
+        f = _make_temp_file(self.tmp, "missing.py")
+        with patch("shutil.which", return_value=None):
+            rc, output = self._run(
+                StaticCheckCommand(
+                    cmd="no_such_binary_xyz", inputs=[str(f)], report_commands=True
+                )
+            )
+        self.assertEqual(rc, 0)
+        self.assertEqual(output, "")
+
+    def test_directory_dispatch_prints_command_output_and_blank_line(self) -> None:
+        """!
+        @brief Directory-scan dispatch prints argv with SRS-590 exclusion tokens, output, blank line (SRS-673).
+        expected_output: argv `ruff check --exclude <fixtures> <root>`; stdout
+          `ruff check --exclude <fixtures> <root>\\n\\n`.
+        """
+        target = str(self.tmp)
+        fixtures = str(self.tmp / "fixtures")
+        checker = StaticCheckCommand(
+            cmd="ruff", inputs=[], extra_args=["check"], report_commands=True
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/ruff"),
+            patch("subprocess.run", return_value=self._completed(0)) as mock_run,
+        ):
+            out = StringIO()
+            with patch("sys.stdout", out):
+                rc = checker.run_directory(target, exclude_dirs=[fixtures])
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args.args[0], ["ruff", "check", "--exclude", fixtures, target]
+        )
+        self.assertEqual(out.getvalue(), f"ruff check --exclude {fixtures} {target}\n\n")
+
+    def test_config_file_dispatch_prints_command_output_and_blank_line(self) -> None:
+        """!
+        @brief Config-file dispatch prints argv, output, and blank line with cwd at the project base (SRS-673, SRS-650).
+        expected_output: argv `tsc --noEmit -p tsconfig.json`; stdout
+          `tsc --noEmit -p tsconfig.json\\nAll fine\\n\\n`; subprocess cwd equals the project base.
+        """
+        prj = self.tmp / "prj_cfg"
+        prj.mkdir()
+        checker = StaticCheckCommand(
+            cmd="tsc",
+            inputs=[],
+            extra_args=["--noEmit"],
+            project_base=prj,
+            report_commands=True,
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/tsc"),
+            patch(
+                "subprocess.run",
+                return_value=self._completed(0, stdout="All fine"),
+            ) as mock_run,
+        ):
+            out = StringIO()
+            with patch("sys.stdout", out):
+                rc = checker.run_config_file(
+                    str(prj / "tsconfig.json"), ["-p", "tsconfig.json"]
+                )
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args.args[0], ["tsc", "--noEmit", "-p", "tsconfig.json"]
+        )
+        self.assertEqual(mock_run.call_args.kwargs["cwd"], str(prj.resolve()))
+        self.assertEqual(out.getvalue(), "tsc --noEmit -p tsconfig.json\nAll fine\n\n")
+
+    def test_report_commands_and_fail_only_are_mutually_exclusive(self) -> None:
+        """!
+        @brief fail_only and report_commands cannot be combined (SRS-244, SRS-673).
+        expected_exception: ValueError.
+        """
+        with self.assertRaises(ValueError):
+            StaticCheckCommand(
+                cmd="mytool", inputs=[], fail_only=True, report_commands=True
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -534,6 +476,21 @@ class TestStaticCheckCommand(unittest.TestCase):
                 rc = checker.run()
         self.assertEqual(rc, 0)
         mock_print.assert_not_called()
+
+    def test_empty_file_list_warns(self) -> None:
+        """!
+        @brief Empty resolved file list emits a warning to stderr and returns 0 (SRS-245, SRS-670).
+        expected_output: rc 0 and a `Warning` line on stderr; no subprocess executed.
+        """
+        with (
+            patch("sys.stderr", new_callable=StringIO) as mock_err,
+            patch("subprocess.run") as mock_run,
+        ):
+            checker = StaticCheckCommand(cmd="mytool", inputs=[])
+            rc = checker.run()
+        self.assertEqual(rc, 0)
+        self.assertIn("Warning", mock_err.getvalue())
+        mock_run.assert_not_called()
 
     def test_label_includes_cmd_name(self) -> None:
         """LABEL is set to 'Command[<cmd>]' after successful init."""
@@ -641,36 +598,18 @@ class TestRunStaticCheck(unittest.TestCase):
         with self.assertRaises(ReqError):
             run_static_check(["unknown_sub"])
 
-    def test_dummy_subcommand_dispatches_correctly(self) -> None:
-        """'dummy' subcommand creates StaticCheckBase and calls run()."""
-        f = _make_temp_file(self.tmp, "d.py")
-        with patch("builtins.print"):
-            rc = run_static_check(["dummy", str(f)])
-        self.assertEqual(rc, 0)
-
-    def test_pylance_subcommand_dispatches_correctly(self) -> None:
-        """'pylance' subcommand creates StaticCheckPylance and calls run()."""
-        f = _make_temp_file(self.tmp, "p.py")
-        mock_result = MagicMock()
-        mock_result.returncode = 0
-        mock_result.stdout = ""
-        mock_result.stderr = ""
-        with patch("subprocess.run", return_value=mock_result):
-            with patch("builtins.print"):
-                rc = run_static_check(["pylance", str(f)])
-        self.assertEqual(rc, 0)
-
-    def test_ruff_subcommand_dispatches_correctly(self) -> None:
-        """'ruff' subcommand creates StaticCheckRuff and calls run()."""
-        f = _make_temp_file(self.tmp, "r.py")
-        mock_result = MagicMock()
-        mock_result.returncode = 0
-        mock_result.stdout = ""
-        mock_result.stderr = ""
-        with patch("subprocess.run", return_value=mock_result):
-            with patch("builtins.print"):
-                rc = run_static_check(["ruff", str(f)])
-        self.assertEqual(rc, 0)
+    def test_removed_checker_tokens_raise_req_error(self) -> None:
+        """!
+        @brief SRS-668: removed `dummy`, `pylance`, and `ruff` checker tokens are rejected.
+        expected_exception: ReqError with exit code 1 for every removed checker token.
+        """
+        f = _make_temp_file(self.tmp, "removed.py")
+        for removed in ("dummy", "pylance", "ruff"):
+            with self.subTest(removed=removed):
+                with self.assertRaises(ReqError) as ctx:
+                    run_static_check([removed, str(f)])
+                self.assertEqual(ctx.exception.code, 1)
+                self.assertIn("command", ctx.exception.message)
 
     def test_command_subcommand_missing_cmd_raises_req_error(self) -> None:
         """'command' without <cmd> raises ReqError."""
@@ -697,12 +636,19 @@ class TestRunStaticCheck(unittest.TestCase):
         _make_temp_file(self.tmp, "top.py")
         _make_temp_file(subdir, "nested.py")
         pattern = str(self.tmp / "**" / "*.py")
-        with patch("builtins.print") as mock_print:
-            rc = run_static_check(["dummy", pattern])
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                return_value=MagicMock(returncode=0, stdout="", stderr=""),
+            ),
+            patch("builtins.print") as mock_print,
+        ):
+            rc = run_static_check(["command", "mytool", pattern])
         self.assertEqual(rc, 0)
         calls = [str(c.args[0]) for c in mock_print.call_args_list]
-        headers = [s for s in calls if "Static-Check(Dummy)" in s]
-        # Header format: "# Static-Check(Dummy): <filepath>"
+        headers = [s for s in calls if "Static-Check(Command[mytool])" in s]
+        # Header format: "# Static-Check(Command[mytool]): <filepath>"
         names_in_headers = [
             Path(h.split(": ", 1)[1].split(" ")[0]).name for h in headers
         ]
@@ -710,10 +656,13 @@ class TestRunStaticCheck(unittest.TestCase):
         self.assertIn("nested.py", names_in_headers)
 
     def test_empty_resolved_files_returns_zero(self) -> None:
-        """When no files resolve, returns 0 (warning behavior is covered by TestStaticCheckBase)."""
+        """When no files resolve, returns 0 (warning behavior is covered by TestStaticCheckCommand)."""
         # Empty file list: no FILES arg; the warning is printed to stderr but the exit code is 0.
-        with patch("builtins.print"):
-            rc = run_static_check(["dummy"])
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch("builtins.print"),
+        ):
+            rc = run_static_check(["command", "mytool"])
         self.assertEqual(rc, 0)
 
 
@@ -735,14 +684,38 @@ class TestCLIIntegrationStaticCheck(unittest.TestCase):
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
 
-    def test_main_dispatches_dummy(self) -> None:
-        """cli.main(['test-static-check', 'dummy', <file>]) returns 0."""
+    def test_main_dispatches_command(self) -> None:
+        """!
+        @brief cli.main(['test-static-check', 'command', <cmd>, <file>]) returns 0 (SRS-668).
+        expected_output: rc 0 with the Command checker dispatched in verbose mode.
+        """
         from usereq import cli
 
-        f = _make_temp_file(self.tmp, "main_dummy.py")
-        with patch("builtins.print"):
-            rc = cli.main(["test-static-check", "dummy", str(f)])
+        f = _make_temp_file(self.tmp, "main_command.py")
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                return_value=MagicMock(returncode=0, stdout="", stderr=""),
+            ),
+            patch("builtins.print"),
+        ):
+            rc = cli.main(["test-static-check", "command", "mytool", str(f)])
         self.assertEqual(rc, 0)
+
+    def test_main_rejects_removed_checker_tokens(self) -> None:
+        """!
+        @brief SRS-668: removed checker tokens fail with a non-zero exit through cli.main.
+        expected_output: non-zero rc for `dummy`, `pylance`, and `ruff`.
+        """
+        from usereq import cli
+
+        f = _make_temp_file(self.tmp, "main_removed.py")
+        for removed in ("dummy", "pylance", "ruff"):
+            with self.subTest(removed=removed):
+                with patch("sys.stderr", new_callable=StringIO):
+                    rc = cli.main(["test-static-check", removed, str(f)])
+                self.assertNotEqual(rc, 0)
 
     def test_main_dispatches_unknown_subcommand(self) -> None:
         """cli.main(['test-static-check', 'badcmd']) returns non-zero."""
@@ -758,19 +731,26 @@ class TestCLIIntegrationStaticCheck(unittest.TestCase):
         from usereq import cli
 
         f = _make_temp_file(self.tmp, "standalone.py")
-        with patch("builtins.print"):
-            rc = cli.main(["test-static-check", "dummy", str(f)])
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                return_value=MagicMock(returncode=0, stdout="", stderr=""),
+            ),
+            patch("builtins.print"),
+        ):
+            rc = cli.main(["test-static-check", "command", "mytool", str(f)])
         self.assertEqual(rc, 0)
 
 
 # ---------------------------------------------------------------------------
-# fail_only mode tests (SRS-241, SRS-242, SRS-243, SRS-244, SRS-247)
+# fail_only mode tests (SRS-244, SRS-247)
 # ---------------------------------------------------------------------------
 
 
 class TestFailOnlyMode(unittest.TestCase):
     """!
-    @brief Tests for `fail_only` mode across all checker classes (SRS-247).
+    @brief Tests for `fail_only` mode of `StaticCheckCommand` (SRS-247).
     @details Verifies that when `fail_only=True`, passing checks produce no stdout output,
       and failing checks still emit header, Result: FAIL, Evidence, and trailing blank line.
     """
@@ -801,82 +781,25 @@ class TestFailOnlyMode(unittest.TestCase):
         m.stderr = stderr
         return m
 
-    def test_dummy_fail_only_pass_no_output(self) -> None:
-        """StaticCheckBase with fail_only=True produces no output on pass (SRS-241)."""
+    def test_command_fail_only_false_produces_output(self) -> None:
+        """!
+        @brief StaticCheckCommand with fail_only=False emits the SRS-244 header, `Result: OK`, and one blank line.
+        expected_output: rc 0 and stdout `# Static-Check(Command[mytool]): <abs file>\nResult: OK\n\n`.
+        """
         f = _make_temp_file(self.tmp, "ok.py")
         out = StringIO()
-        with patch("sys.stdout", out):
-            checker = StaticCheckBase(inputs=[str(f)], fail_only=True)
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch("subprocess.run", return_value=self._make_proc_result(0)),
+            patch("sys.stdout", out),
+        ):
+            checker = StaticCheckCommand(cmd="mytool", inputs=[str(f)])
             rc = checker.run()
         self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue(), "")
-
-    def test_dummy_fail_only_false_produces_output(self) -> None:
-        """StaticCheckBase with fail_only=False produces header + Result: OK (SRS-241)."""
-        f = _make_temp_file(self.tmp, "ok.py")
-        out = StringIO()
-        with patch("sys.stdout", out):
-            checker = StaticCheckBase(inputs=[str(f)], fail_only=False)
-            rc = checker.run()
-        self.assertEqual(rc, 0)
-        self.assertIn("Static-Check(Dummy)", out.getvalue())
-        self.assertIn("Result: OK", out.getvalue())
-
-    def test_pylance_fail_only_pass_no_output(self) -> None:
-        """StaticCheckPylance with fail_only=True produces no output on pass (SRS-242)."""
-        f = _make_temp_file(self.tmp, "ok.py")
-        out = StringIO()
-        with patch("subprocess.run", return_value=self._make_proc_result(0)):
-            with patch("sys.stdout", out):
-                checker = StaticCheckPylance(inputs=[str(f)], fail_only=True)
-                rc = checker.run()
-        self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue(), "")
-
-    def test_pylance_fail_only_fail_emits_output(self) -> None:
-        """StaticCheckPylance with fail_only=True still emits header+FAIL on failure (SRS-242)."""
-        f = _make_temp_file(self.tmp, "bad.py")
-        out = StringIO()
-        with patch(
-            "subprocess.run", return_value=self._make_proc_result(1, "type error")
-        ):
-            with patch("sys.stdout", out):
-                checker = StaticCheckPylance(inputs=[str(f)], fail_only=True)
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-        output = out.getvalue()
-        self.assertIn("Static-Check(Pylance)", output)
-        self.assertIn("Result: FAIL", output)
-        self.assertIn("Evidence:", output)
-        self.assertIn("type error", output)
-
-    def test_ruff_fail_only_pass_no_output(self) -> None:
-        """StaticCheckRuff with fail_only=True produces no output on pass (SRS-243)."""
-        f = _make_temp_file(self.tmp, "ok.py")
-        out = StringIO()
-        with patch("subprocess.run", return_value=self._make_proc_result(0)):
-            with patch("sys.stdout", out):
-                checker = StaticCheckRuff(inputs=[str(f)], fail_only=True)
-                rc = checker.run()
-        self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue(), "")
-
-    def test_ruff_fail_only_fail_emits_output(self) -> None:
-        """StaticCheckRuff with fail_only=True still emits header+FAIL on failure (SRS-243)."""
-        f = _make_temp_file(self.tmp, "bad.py")
-        out = StringIO()
-        with patch(
-            "subprocess.run", return_value=self._make_proc_result(1, "lint error")
-        ):
-            with patch("sys.stdout", out):
-                checker = StaticCheckRuff(inputs=[str(f)], fail_only=True)
-                rc = checker.run()
-        self.assertEqual(rc, 1)
-        output = out.getvalue()
-        self.assertIn("Static-Check(Ruff)", output)
-        self.assertIn("Result: FAIL", output)
-        self.assertIn("Evidence:", output)
-        self.assertIn("lint error", output)
+        self.assertEqual(
+            out.getvalue(),
+            f"# Static-Check(Command[mytool]): {f.resolve()}\nResult: OK\n\n",
+        )
 
     def test_command_fail_only_pass_no_output(self) -> None:
         """StaticCheckCommand with fail_only=True produces no output on pass (SRS-244)."""
@@ -913,21 +836,35 @@ class TestFailOnlyMode(unittest.TestCase):
         self.assertIn("syntax error", output)
 
     def test_dispatch_fail_only_kwarg_forwarded(self) -> None:
-        """dispatch_static_check_for_file forwards fail_only to checker (SRS-261)."""
+        """!
+        @brief dispatch_static_check_for_file forwards fail_only to the checker (SRS-261).
+        expected_output: rc 0 and empty stdout for a passing Command check in fail_only mode.
+        """
         f = _make_temp_file(self.tmp, "x.py")
         out = StringIO()
-        cfg = {"module": "Dummy"}
-        with patch("sys.stdout", out):
+        cfg = {"module": "Command", "cmd": "mytool"}
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch("subprocess.run", return_value=self._make_proc_result(0)),
+            patch("sys.stdout", out),
+        ):
             rc = dispatch_static_check_for_file(str(f), cfg, fail_only=True)
         self.assertEqual(rc, 0)
         self.assertEqual(out.getvalue(), "")
 
     def test_dispatch_fail_only_default_false(self) -> None:
-        """dispatch_static_check_for_file defaults fail_only to False (SRS-261)."""
+        """!
+        @brief dispatch_static_check_for_file defaults fail_only to False (SRS-261).
+        expected_output: rc 0 with the `Result: OK` block on stdout.
+        """
         f = _make_temp_file(self.tmp, "x.py")
         out = StringIO()
-        cfg = {"module": "Dummy"}
-        with patch("sys.stdout", out):
+        cfg = {"module": "Command", "cmd": "mytool"}
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch("subprocess.run", return_value=self._make_proc_result(0)),
+            patch("sys.stdout", out),
+        ):
             rc = dispatch_static_check_for_file(str(f), cfg)
         self.assertEqual(rc, 0)
         self.assertIn("Result: OK", out.getvalue())
@@ -941,27 +878,21 @@ class TestFailOnlyMode(unittest.TestCase):
 class TestParseEnableStaticCheck(unittest.TestCase):
     """!
     @brief Tests for parse_enable_static_check (SRS-260, SRS-262).
-    @details Covers happy paths for all four modules, error cases (missing =,
+    @details Covers happy paths for the Command module, error cases (missing =,
       unknown lang, unknown module, missing cmd), and case-insensitivity.
     """
 
-    def test_pylance_module_happy(self) -> None:
-        """Python=Pylance produces canonical lang and module-only config."""
-        lang, cfg = parse_enable_static_check("Python=Pylance")
-        self.assertEqual(lang, "Python")
-        self.assertEqual(cfg, {"module": "Pylance"})
-
-    def test_ruff_module_happy(self) -> None:
-        """Python=Ruff produces Ruff module config without extra keys."""
-        lang, cfg = parse_enable_static_check("Python=Ruff")
-        self.assertEqual(lang, "Python")
-        self.assertEqual(cfg, {"module": "Ruff"})
-
-    def test_dummy_module_happy(self) -> None:
-        """C=Dummy produces Dummy module config."""
-        lang, cfg = parse_enable_static_check("C=Dummy")
-        self.assertEqual(lang, "C")
-        self.assertEqual(cfg, {"module": "Dummy"})
+    def test_removed_module_names_raise_req_error(self) -> None:
+        """!
+        @brief SRS-250: removed module names Dummy, Pylance, and Ruff are rejected.
+        expected_exception: ReqError with exit code 1 naming Command as the only valid module.
+        """
+        for removed in ("Dummy", "Pylance", "Ruff"):
+            with self.subTest(removed=removed):
+                with self.assertRaises(ReqError) as ctx:
+                    parse_enable_static_check(f"Python={removed}")
+                self.assertEqual(ctx.exception.code, 1)
+                self.assertIn("Command", ctx.exception.message)
 
     def test_command_module_with_cmd_and_params(self) -> None:
         """C=Command,/usr/bin/cppcheck,--check-library produces cmd and params."""
@@ -1019,51 +950,51 @@ class TestParseEnableStaticCheck(unittest.TestCase):
     def test_lang_case_insensitive(self) -> None:
         """Language name matching is case-insensitive (SRS-249)."""
         for raw in ("python", "PYTHON", "Python", "PyThOn"):
-            lang, _ = parse_enable_static_check(f"{raw}=Dummy")
+            lang, _ = parse_enable_static_check(f"{raw}=Command,tool")
             self.assertEqual(lang, "Python")
 
     def test_module_case_insensitive(self) -> None:
         """Module name matching is case-insensitive (SRS-250)."""
-        for raw in ("pylance", "PYLANCE", "Pylance"):
-            _, cfg = parse_enable_static_check(f"Python={raw}")
-            self.assertEqual(cfg["module"], "Pylance")
+        for raw in ("command", "COMMAND", "Command"):
+            _, cfg = parse_enable_static_check(f"Python={raw},tool")
+            self.assertEqual(cfg["module"], "Command")
 
     def test_lang_alias_cpp(self) -> None:
         """'cpp' alias resolves to canonical 'C++' (SRS-258)."""
-        lang, _ = parse_enable_static_check("cpp=Dummy")
+        lang, _ = parse_enable_static_check("cpp=Command,tool")
         self.assertEqual(lang, "C++")
 
     def test_lang_alias_csharp(self) -> None:
         """'csharp' alias resolves to canonical 'C#' (SRS-258)."""
-        lang, _ = parse_enable_static_check("csharp=Dummy")
+        lang, _ = parse_enable_static_check("csharp=Command,tool")
         self.assertEqual(lang, "C#")
 
     def test_lang_alias_js(self) -> None:
         """'js' alias resolves to canonical 'JavaScript' (SRS-258)."""
-        lang, _ = parse_enable_static_check("js=Dummy")
+        lang, _ = parse_enable_static_check("js=Command,tool")
         self.assertEqual(lang, "JavaScript")
 
     def test_lang_alias_ts(self) -> None:
         """'ts' alias resolves to canonical 'TypeScript' (SRS-258)."""
-        lang, _ = parse_enable_static_check("ts=Dummy")
+        lang, _ = parse_enable_static_check("ts=Command,tool")
         self.assertEqual(lang, "TypeScript")
 
     def test_lang_alias_sh(self) -> None:
         """'sh' alias resolves to canonical 'Shell' (SRS-258)."""
-        lang, _ = parse_enable_static_check("sh=Dummy")
+        lang, _ = parse_enable_static_check("sh=Command,tool")
         self.assertEqual(lang, "Shell")
 
     def test_missing_equals_raises_req_error(self) -> None:
         """Missing '=' separator raises ReqError with code 1."""
         with self.assertRaises(ReqError) as ctx:
-            parse_enable_static_check("PythonPylance")
+            parse_enable_static_check("PythonCommand")
         self.assertEqual(ctx.exception.code, 1)
         self.assertIn("=", ctx.exception.message)
 
     def test_unknown_language_raises_req_error(self) -> None:
         """Unknown language raises ReqError with code 1."""
         with self.assertRaises(ReqError) as ctx:
-            parse_enable_static_check("UnknownLang=Dummy")
+            parse_enable_static_check("UnknownLang=Command,tool")
         self.assertEqual(ctx.exception.code, 1)
 
     def test_unknown_module_raises_req_error(self) -> None:
@@ -1104,11 +1035,6 @@ class TestParseEnableStaticCheck(unittest.TestCase):
         }
         recognized = set(STATIC_CHECK_LANG_CANONICAL.values())
         self.assertEqual(recognized, canonical_langs)
-
-    def test_pylance_with_no_params_omits_params_key(self) -> None:
-        """Non-Command module with no extra tokens omits 'params' key."""
-        _, cfg = parse_enable_static_check("Python=Pylance")
-        self.assertNotIn("params", cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -1198,60 +1124,57 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
         m.stderr = ""
         return m
 
-    def test_dispatch_dummy_module_ok(self) -> None:
-        """Dummy module dispatches to StaticCheckBase; returns 0."""
+    def test_dispatch_removed_module_raises(self) -> None:
+        """!
+        @brief Removed module tokens are rejected by the dispatcher (SRS-250, SRS-261).
+        expected_exception: ReqError with exit code 1.
+        """
         f = _make_temp_file(self.tmp, "a.py")
-        cfg = {"module": "Dummy"}
-        with patch("builtins.print"):
-            rc = dispatch_static_check_for_file(str(f), cfg)
-        self.assertEqual(rc, 0)
+        for removed in ("Dummy", "Pylance", "Ruff"):
+            with self.subTest(removed=removed):
+                with self.assertRaises(ReqError) as ctx:
+                    dispatch_static_check_for_file(str(f), {"module": removed})
+                self.assertEqual(ctx.exception.code, 1)
 
-    def test_dispatch_pylance_module_ok(self) -> None:
-        """Pylance module dispatches to StaticCheckPylance; returns 0 on success."""
-        f = _make_temp_file(self.tmp, "b.py")
-        cfg = {"module": "Pylance"}
-        with patch("subprocess.run", return_value=self._make_proc_result(0)):
-            with patch("builtins.print"):
-                rc = dispatch_static_check_for_file(str(f), cfg)
-        self.assertEqual(rc, 0)
-
-    def test_dispatch_pylance_forwards_runtime_context(self) -> None:
-        """Pylance dispatch forwards project_base runtime context without `--extra-path`."""
+    def test_dispatch_pyright_command_forwards_runtime_context(self) -> None:
+        """!
+        @brief Command pyright dispatch forwards params and `project_base` without interpreter flags (SRS-261, SRS-427).
+        expected_output: argv `pyright --outputjson <abs file>` with no `sys.executable` token.
+        """
         f = _make_temp_file(self.tmp, "b_ctx.py")
         (self.tmp / "src").mkdir(exist_ok=True)
-        cfg = {"module": "Pylance"}
-        with patch(
-            "subprocess.run", return_value=self._make_proc_result(0)
-        ) as mock_run:
-            with patch("builtins.print"):
-                rc = dispatch_static_check_for_file(
-                    str(f),
-                    cfg,
-                    project_base=self.tmp,
-                )
-        self.assertEqual(rc, 0)
-        cmd_used = mock_run.call_args[0][0]
-        self.assertNotIn("--extra-path", cmd_used)
-
-    def test_dispatch_pylance_module_fail(self) -> None:
-        """Pylance module returns 1 when pyright exits non-zero."""
-        f = _make_temp_file(self.tmp, "b2.py")
-        cfg = {"module": "Pylance"}
-        with patch(
-            "subprocess.run", return_value=self._make_proc_result(1, "type error")
+        cfg = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+        with (
+            patch("shutil.which", return_value="/usr/bin/pyright"),
+            patch("subprocess.run", return_value=self._make_proc_result(0)) as mock_run,
+            patch("builtins.print"),
         ):
-            with patch("builtins.print"):
-                rc = dispatch_static_check_for_file(str(f), cfg)
-        self.assertEqual(rc, 1)
-
-    def test_dispatch_ruff_module_ok(self) -> None:
-        """Ruff module dispatches to StaticCheckRuff; returns 0 on success."""
-        f = _make_temp_file(self.tmp, "c.py")
-        cfg = {"module": "Ruff"}
-        with patch("subprocess.run", return_value=self._make_proc_result(0)):
-            with patch("builtins.print"):
-                rc = dispatch_static_check_for_file(str(f), cfg)
+            rc = dispatch_static_check_for_file(
+                str(f),
+                cfg,
+                project_base=self.tmp,
+            )
         self.assertEqual(rc, 0)
+        cmd_used = mock_run.call_args.args[0]
+        self.assertEqual(cmd_used, ["pyright", "--outputjson", str(f.resolve())])
+        self.assertNotIn(sys.executable, cmd_used)
+
+    def test_dispatch_pyright_command_fail(self) -> None:
+        """!
+        @brief Command pyright dispatch returns 1 when the checker exits non-zero (SRS-261).
+        expected_output: rc 1.
+        """
+        f = _make_temp_file(self.tmp, "b2.py")
+        cfg = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+        with (
+            patch("shutil.which", return_value="/usr/bin/pyright"),
+            patch(
+                "subprocess.run", return_value=self._make_proc_result(1, "type error")
+            ),
+            patch("builtins.print"),
+        ):
+            rc = dispatch_static_check_for_file(str(f), cfg)
+        self.assertEqual(rc, 1)
 
     def test_dispatch_command_module_ok(self) -> None:
         """Command module dispatches to StaticCheckCommand; returns 0 on success."""
@@ -1291,15 +1214,22 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
             dispatch_static_check_for_file(str(f), cfg)
 
     def test_dispatch_module_case_insensitive(self) -> None:
-        """Module dispatch is case-insensitive (dummy -> StaticCheckBase)."""
+        """!
+        @brief Module dispatch is case-insensitive (`command` resolves to StaticCheckCommand) (SRS-261).
+        expected_output: rc 0.
+        """
         f = _make_temp_file(self.tmp, "h.py")
-        cfg = {"module": "dummy"}
-        with patch("builtins.print"):
+        cfg = {"module": "command", "cmd": "mytool"}
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch("subprocess.run", return_value=self._make_proc_result(0)),
+            patch("builtins.print"),
+        ):
             rc = dispatch_static_check_for_file(str(f), cfg)
         self.assertEqual(rc, 0)
 
     def test_dispatch_outputs_append_trailing_blank_separator_line(self) -> None:
-        """Dummy/Pylance/Ruff/Command outputs append one blank separator line per file block."""
+        """Command outputs append one blank separator line per file block in verbose mode (SRS-244)."""
         py_file = _make_temp_file(self.tmp, "compact.py")
         c_file = _make_temp_file(self.tmp, "compact.c", "int main(){return 0;}\n")
 
@@ -1312,9 +1242,11 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
             return rc_local, out.getvalue()
 
         checks = [
-            ({"module": "Dummy"}, py_file),
-            ({"module": "Pylance"}, py_file),
-            ({"module": "Ruff"}, py_file),
+            (
+                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
+                py_file,
+            ),
+            ({"module": "Command", "cmd": "ruff", "params": ["check"]}, py_file),
             ({"module": "Command", "cmd": "cppcheck"}, c_file),
         ]
         for cfg, file_path in checks:
@@ -1322,6 +1254,23 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(output.endswith("\n\n"))
             self.assertEqual(output.count("\n\n"), 1)
+
+    def test_dispatch_report_commands_renders_command_line(self) -> None:
+        """!
+        @brief SRS-261/SRS-673: report_commands=True renders the executed command line and one blank line.
+        expected_output: rc 0 and stdout `ruff check <abs file>\n\n`.
+        """
+        f = _make_temp_file(self.tmp, "report.py")
+        out = StringIO()
+        cfg = {"module": "Command", "cmd": "ruff", "params": ["check"]}
+        with (
+            patch("shutil.which", return_value="/usr/bin/ruff"),
+            patch("subprocess.run", return_value=self._make_proc_result(0)),
+            patch("sys.stdout", out),
+        ):
+            rc = dispatch_static_check_for_file(str(f), cfg, report_commands=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue(), f"ruff check {f.resolve()}\n\n")
 
 
 # ---------------------------------------------------------------------------
@@ -1358,21 +1307,32 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         }
         self.write_global_config(payload)
 
-    def test_files_static_check_dummy_language(self) -> None:
-        """files-static-check dispatches Dummy for .py file when configured."""
+    def test_files_static_check_command_language(self) -> None:
+        """!
+        @brief files-static-check dispatches the configured Command entry for a .py file (SRS-253).
+        expected_output: rc 0 with one PATH-resolved checker subprocess.
+        """
         from usereq import cli
 
         f = _make_temp_file(self.tmp, "main.py")
-        self._write_config({"Python": [{"module": "Dummy"}]})
-        with patch("builtins.print"):
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                return_value=MagicMock(returncode=0, stdout="", stderr=""),
+            ) as mock_run,
+            patch("builtins.print"),
+        ):
             rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
         self.assertEqual(rc, 0)
+        self.assertEqual(mock_run.call_args.args[0], ["mytool", str(f.resolve())])
 
     def test_files_static_check_unknown_extension_skipped(self) -> None:
         """files-static-check skips files with unrecognized extension."""
         from usereq import cli
 
-        self._write_config({"Python": [{"module": "Dummy"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         f = _make_temp_file(self.tmp, "file.unknown_ext")
         with patch("builtins.print"):
             with patch("sys.stderr", new_callable=StringIO):
@@ -1382,7 +1342,11 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         self.assertEqual(rc, 0)
 
     def test_files_static_check_no_config_warns_and_uses_defaults(self) -> None:
-        """SRS-254/SRS-424: missing config file warns and applies the default configuration."""
+        """!
+        @brief SRS-254/SRS-424/SRS-674: missing config file warns and applies the Command defaults.
+        expected_output: the stderr warning names the default static-check configuration and
+          the command exits 0 with no stdout when no default checker resolves on PATH.
+        """
         from usereq import cli
 
         if self.config_path.exists():
@@ -1390,19 +1354,51 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         f = _make_temp_file(self.tmp, "main.py")
         # Do NOT mock builtins.print here: the warning is emitted via print(..., file=sys.stderr).
         # Patching builtins.print would swallow it before it reaches the patched sys.stderr.
-        with patch("sys.stderr", new_callable=StringIO) as mock_err:
+        with (
+            patch("shutil.which", return_value=None),
+            patch("sys.stderr", new_callable=StringIO) as mock_err,
+            patch("sys.stdout", new_callable=StringIO) as mock_out,
+        ):
             rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
         self.assertIn("Warning", mock_err.getvalue())
         self.assertIn("default static-check configuration", mock_err.getvalue())
-        # Defaults include Python=Pylance+Ruff (SRS-426); both are installed runtime
-        # dependencies (SRS-338) and the sample file is clean, so the command passes.
         self.assertEqual(rc, 0)
+        self.assertEqual(mock_out.getvalue(), "")
+
+    def test_files_static_check_defaults_print_command_report_blocks(self) -> None:
+        """!
+        @brief SRS-620/SRS-673: the Python defaults run as PATH-resolved Command checkers with report blocks.
+        expected_output: rc 0 and stdout blocks `pyright --outputjson <file>`, `ruff check <file>`,
+          and `bandit --tests B602,B605,B606,B506 <file>`, each followed by one blank line.
+        """
+        from usereq import cli
+
+        if self.config_path.exists():
+            self.config_path.unlink()
+        f = _make_temp_file(self.tmp, "main.py")
+        with (
+            patch("shutil.which", return_value="/usr/bin/tool"),
+            patch(
+                "subprocess.run",
+                return_value=MagicMock(returncode=0, stdout="", stderr=""),
+            ),
+            patch("sys.stdout", new_callable=StringIO) as mock_out,
+        ):
+            rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
+        self.assertEqual(rc, 0)
+        target = f.resolve()
+        self.assertEqual(
+            mock_out.getvalue(),
+            f"pyright --outputjson {target}\n\n"
+            f"ruff check {target}\n\n"
+            f"bandit --tests B602,B605,B606,B506 {target}\n\n",
+        )
 
     def test_files_static_check_lang_not_in_config_skipped(self) -> None:
         """File whose language is not configured in static-check config is skipped."""
         from usereq import cli
 
-        self._write_config({"Python": [{"module": "Dummy"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         # .c file, but only Python is configured
         f = _make_temp_file(self.tmp, "prog.c", "int main(){return 0;}\n")
         with patch("builtins.print"):
@@ -1410,44 +1406,66 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         self.assertEqual(rc, 0)
 
     def test_files_static_check_fail_propagates_exit_code(self) -> None:
-        """files-static-check returns 1 when at least one file fails."""
+        """!
+        @brief files-static-check returns 1 and prints the report block when the file fails (SRS-255, SRS-673).
+        expected_output: rc 1 and stdout `pyright --outputjson <abs file>\ntype error\n\n`.
+        """
         from usereq import cli
 
-        self._write_config({"Python": [{"module": "Pylance"}]})
+        self._write_config(
+            {
+                "Python": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                ]
+            }
+        )
         f = _make_temp_file(self.tmp, "bad.py")
         mock_result = MagicMock()
         mock_result.returncode = 1
         mock_result.stdout = "type error"
         mock_result.stderr = ""
-        with patch("subprocess.run", return_value=mock_result):
-            with patch("builtins.print"):
-                rc = cli.main(
-                    ["files-static-check", "--prj-base", str(self.tmp), str(f)]
-                )
+        with (
+            patch("shutil.which", return_value="/usr/bin/pyright"),
+            patch("subprocess.run", return_value=mock_result),
+            patch("sys.stdout", new_callable=StringIO) as mock_out,
+        ):
+            rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
         self.assertEqual(rc, 1)
+        self.assertEqual(
+            mock_out.getvalue(), f"pyright --outputjson {f.resolve()}\ntype error\n\n"
+        )
 
     def test_files_static_check_multiple_files_mixed(self) -> None:
         """Mixed pass/fail across files: overall exit code 1."""
         from usereq import cli
 
-        self._write_config({"Python": [{"module": "Pylance"}]})
+        self._write_config(
+            {
+                "Python": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                ]
+            }
+        )
         f1 = _make_temp_file(self.tmp, "ok.py")
         f2 = _make_temp_file(self.tmp, "fail.py")
         results = [
             MagicMock(returncode=0, stdout="", stderr=""),
             MagicMock(returncode=1, stdout="err", stderr=""),
         ]
-        with patch("subprocess.run", side_effect=results):
-            with patch("builtins.print"):
-                rc = cli.main(
-                    [
-                        "files-static-check",
-                        "--prj-base",
-                        str(self.tmp),
-                        str(f1),
-                        str(f2),
-                    ]
-                )
+        with (
+            patch("shutil.which", return_value="/usr/bin/pyright"),
+            patch("subprocess.run", side_effect=results),
+            patch("builtins.print"),
+        ):
+            rc = cli.main(
+                [
+                    "files-static-check",
+                    "--prj-base",
+                    str(self.tmp),
+                    str(f1),
+                    str(f2),
+                ]
+            )
         self.assertEqual(rc, 1)
 
     def test_files_static_check_runs_all_entries_for_language_in_order(self) -> None:
@@ -1542,20 +1560,96 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
             payload["static-check"] = sc_config
         self.write_global_config(payload)
 
-    def test_static_check_dummy_on_project_files(self) -> None:
-        """static-check runs Dummy on .py files in src-dir with implicit --here."""
+    @staticmethod
+    def _checker_result_passthrough(result: MagicMock):
+        """!
+        @brief Build a `subprocess.run` side effect executing git commands and returning `result` otherwise.
+        @param result Mocked checker result returned for every non-git invocation.
+        @return Side-effect callable isolating the checker subprocess while keeping `git ls-files` real.
+        """
+        real_run = subprocess.run
+
+        def _side_effect(*args, **kwargs):
+            cmd = args[0]
+            if isinstance(cmd, list) and cmd and cmd[0] == "git":
+                return real_run(*args, **kwargs)
+            return result
+
+        return _side_effect
+
+    def test_static_check_command_on_project_files(self) -> None:
+        """!
+        @brief static-check runs the configured PATH-resolved Command entry on src-dir Python files (SRS-256).
+        expected_output: rc 0 with one checker subprocess per selected file.
+        """
         from usereq import cli
 
         _make_temp_file(self.tmp / "src", "main.py")
-        self._write_config({"Python": [{"module": "Dummy"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         old_cwd = os.getcwd()
         try:
             os.chdir(str(self.tmp))
-            with patch("builtins.print"):
+            with (
+                patch("shutil.which", return_value="/usr/bin/mytool"),
+                patch(
+                    "subprocess.run",
+                    side_effect=self._checker_result_passthrough(
+                        MagicMock(returncode=0, stdout="", stderr="")
+                    ),
+                ),
+            ):
                 rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         finally:
             os.chdir(old_cwd)
         self.assertEqual(rc, 0)
+
+    def test_static_check_prints_command_report_blocks(self) -> None:
+        """!
+        @brief SRS-673: static-check prints the executed command, its output, and one blank line per invocation.
+        @details The per-file `mytool` entry prints one block per selected file during the
+          per-file pass; the directory-scan-capable `pyright` entry prints one block per scanned
+          root during the SRS-588 root pass.
+        expected_output: rc 0 and stdout `mytool <abs src/report.py>\n0 errors\n\n` followed
+          by `pyright --outputjson <abs src>\n0 errors\n\n`.
+        """
+        from usereq import cli
+
+        f = _make_temp_file(self.tmp / "src", "report.py")
+        self._write_config(
+            {
+                "Python": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
+                    {"module": "Command", "cmd": "mytool"},
+                ]
+            }
+        )
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(str(self.tmp))
+            with (
+                patch(
+                    "shutil.which",
+                    side_effect=lambda cmd: f"/usr/bin/{cmd}"
+                    if cmd in {"pyright", "mytool"}
+                    else None,
+                ),
+                patch(
+                    "subprocess.run",
+                    side_effect=self._checker_result_passthrough(
+                        MagicMock(returncode=0, stdout="0 errors\n", stderr="")
+                    ),
+                ),
+                patch("sys.stdout", new_callable=StringIO) as mock_out,
+            ):
+                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        finally:
+            os.chdir(old_cwd)
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_out.getvalue(),
+            f"mytool {f.resolve()}\n0 errors\n\n"
+            f"pyright --outputjson {(self.tmp / 'src').resolve()}\n0 errors\n\n",
+        )
 
     def test_static_check_skips_unconfigured_language(self) -> None:
         """static-check skips files whose language has no configured tool."""
@@ -1563,7 +1657,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
 
         _make_temp_file(self.tmp / "src", "main.c", "int main(){return 0;}\n")
         # Only Python configured, but file is C
-        self._write_config({"Python": [{"module": "Dummy"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         old_cwd = os.getcwd()
         try:
             os.chdir(str(self.tmp))
@@ -1588,7 +1682,13 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         from usereq import cli
 
         _make_temp_file(self.tmp / "src", "bad.py")
-        self._write_config({"Python": [{"module": "Pylance"}]})
+        self._write_config(
+            {
+                "Python": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                ]
+            }
+        )
         mock_result = MagicMock()
         mock_result.returncode = 1
         mock_result.stdout = "type error"
@@ -1596,10 +1696,13 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         old_cwd = os.getcwd()
         try:
             os.chdir(str(self.tmp))
-            with patch("subprocess.run", return_value=mock_result):
-                with patch("subprocess.check_output", return_value="src/bad.py\n"):
-                    with patch("builtins.print"):
-                        rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+            with (
+                patch("shutil.which", return_value="/usr/bin/pyright"),
+                patch("subprocess.run", return_value=mock_result),
+                patch("subprocess.check_output", return_value="src/bad.py\n"),
+                patch("builtins.print"),
+            ):
+                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         finally:
             os.chdir(old_cwd)
         self.assertEqual(rc, 1)
@@ -1632,7 +1735,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         """static-check requires the mandatory --prj-base argument (SRS-396, SRS-410)."""
         from usereq import cli
 
-        self._write_config({"Python": [{"module": "Dummy"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         with (
             patch("sys.stderr", new_callable=StringIO) as mock_stderr,
             patch("sys.stdout", new_callable=StringIO),
@@ -1646,8 +1749,16 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         from usereq import cli
 
         _make_temp_file(self.tmp / "src", "ok.py")
-        self._write_config({"Python": [{"module": "Dummy"}]})
-        with patch("builtins.print"):
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "subprocess.run",
+                side_effect=self._checker_result_passthrough(
+                    MagicMock(returncode=0, stdout="", stderr="")
+                ),
+            ),
+        ):
             rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         self.assertEqual(rc, 0)
 
@@ -1753,15 +1864,15 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         """!
         @brief static-check includes files from both src-dir and tests-dir (SRS-256, SRS-336, SRS-337).
         @details Verifies that file selection collects files from configured tests-dir
-          alongside src-dir directories. With fail_only=True (SRS-256), Dummy checker
-          produces no stdout for passing files; verify via dispatch call arguments.
+          alongside src-dir directories; dispatch is patched, so selection is verified via
+          dispatch call arguments.
         """
         from usereq import cli
 
         (self.tmp / "tests").mkdir(exist_ok=True)
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
-        self._write_config({"Python": [{"module": "Dummy"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         old_cwd = os.getcwd()
         try:
             os.chdir(str(self.tmp))
@@ -1794,7 +1905,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
             fixtures_dir, "fixture_c.c", "int main(void){return 0;}\n"
         )
         self._write_config(
-            {"Python": [{"module": "Dummy"}], "C": [{"module": "Dummy"}]}
+            {"Python": [{"module": "Command", "cmd": "mytool"}], "C": [{"module": "Command", "cmd": "mytool"}]}
         )
         old_cwd = os.getcwd()
         try:
@@ -1816,15 +1927,15 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         """!
         @brief static-check processes test files even when src-dir has no supported files (SRS-336).
         @details Verifies that when src-dir contains no supported-extension files but tests-dir
-          does, the command still succeeds and processes the test files.
-          With fail_only=True (SRS-256), verify via dispatch call arguments.
+          does, the command still succeeds and processes the test files; dispatch is patched,
+          so selection is verified via dispatch call arguments.
         """
         from usereq import cli
 
         (self.tmp / "tests").mkdir(exist_ok=True)
         _make_temp_file(self.tmp / "src", "readme.txt", "not a source file\n")
         _make_temp_file(self.tmp / "tests", "test_core.py")
-        self._write_config({"Python": [{"module": "Dummy"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         old_cwd = os.getcwd()
         try:
             os.chdir(str(self.tmp))
@@ -1855,15 +1966,12 @@ class TestScanByDirResolution(unittest.TestCase):
     def test_capability_matrix(self) -> None:
         """!
         @brief Capability defaults are true exactly for directory-scan-capable entries (SRS-584).
-        @details Covers built-in modules, capable/incapable Command binaries, case-insensitive
-          module tokens, and non-string inputs.
+        @details Covers the only module `Command` (case-insensitive), capable/incapable Command
+          binaries, removed module tokens, and non-string inputs.
         """
         from usereq.config_schema import static_check_dir_scan_default
 
         cases: list[tuple[object, object, bool]] = [
-            ("Pylance", None, True),
-            ("Ruff", None, True),
-            ("Dummy", None, False),
             ("Command", "cppcheck", True),
             ("Command", "eslint", True),
             ("Command", "ruff", True),
@@ -1871,7 +1979,10 @@ class TestScanByDirResolution(unittest.TestCase):
             ("Command", "cargo", True),
             ("Command", "clang-format", False),
             ("Command", "node", False),
-            ("pylance", None, True),
+            ("command", "ruff", True),
+            ("COMMAND", "node", False),
+            ("Command", None, False),
+            ("Legacy", None, False),
             (None, None, False),
         ]
         for module, cmd, expected in cases:
@@ -1884,14 +1995,17 @@ class TestScanByDirResolution(unittest.TestCase):
         """
         from usereq.static_check import entry_scan_by_dir
 
-        self.assertIs(entry_scan_by_dir({"module": "Pylance"}), True)
+        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}), True)
         self.assertIs(
-            entry_scan_by_dir({"module": "Pylance", "scan-by-dir": False}), False
+            entry_scan_by_dir({"module": "Command", "cmd": "pyright", "scan-by-dir": False}), False
         )
-        self.assertIs(entry_scan_by_dir({"module": "Dummy"}), False)
-        self.assertIs(entry_scan_by_dir({"module": "Dummy", "scan-by-dir": True}), True)
-        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "cppcheck"}), True)
         self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "node"}), False)
+        self.assertIs(
+            entry_scan_by_dir({"module": "Command", "cmd": "node", "scan-by-dir": True}),
+            True,
+        )
+        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "cppcheck"}), True)
+        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "eslint"}), True)
 
 
 # ---------------------------------------------------------------------------
@@ -1926,36 +2040,69 @@ class TestDirectoryScanCommand(unittest.TestCase):
 
     def test_ruff_directory_command_with_exclude(self) -> None:
         """!
-        @brief Ruff directory scan appends --exclude tokens and targets the root (SRS-588, SRS-590).
+        @brief Command ruff directory scan appends --exclude tokens and targets the root (SRS-588, SRS-590).
+        expected_output: argv `ruff check --exclude <fixtures> <root>` with rc 0.
         """
         target = str(self.tmp)
         fixtures = str(self.tmp / "fixtures")
-        checker = StaticCheckRuff(inputs=[], fail_only=True)
-        with patch(
-            "usereq.static_check.subprocess.run", return_value=self._passing_result()
-        ) as mock_run:
+        checker = StaticCheckCommand(
+            cmd="ruff", inputs=[], extra_args=["check"], fail_only=True
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/ruff"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=self._passing_result(),
+            ) as mock_run,
+        ):
             rc = checker.run_directory(target, exclude_dirs=[fixtures])
         self.assertEqual(rc, 0)
         self.assertEqual(
             mock_run.call_args.args[0],
-            [sys.executable, "-m", "ruff", "check", "--exclude", fixtures, target],
+            ["ruff", "check", "--exclude", fixtures, target],
         )
 
-    def test_pylance_directory_command_form(self) -> None:
+    def test_pyright_directory_command_form(self) -> None:
         """!
-        @brief Pylance directory scan keeps the fixed interpreter/module form and targets the root (SRS-588).
+        @brief Command pyright directory scan keeps the stored params and targets the root (SRS-588).
+        expected_output: argv `pyright --outputjson <root>` with rc 0.
         """
         target = str(self.tmp)
-        checker = StaticCheckPylance(inputs=[], fail_only=True)
-        with patch(
-            "usereq.static_check.subprocess.run", return_value=self._passing_result()
-        ) as mock_run:
+        checker = StaticCheckCommand(
+            cmd="pyright", inputs=[], extra_args=["--outputjson"], fail_only=True
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/pyright"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=self._passing_result(),
+            ) as mock_run,
+        ):
             rc = checker.run_directory(target)
         self.assertEqual(rc, 0)
-        self.assertEqual(
-            mock_run.call_args.args[0],
-            [sys.executable, "-m", "pyright", "--pythonpath", sys.executable, target],
+        self.assertEqual(mock_run.call_args.args[0], ["pyright", "--outputjson", target])
+
+    def test_pyright_directory_scan_has_no_exclusion_tokens(self) -> None:
+        """!
+        @brief pyright exposes no command-line exclusion option, so fixture exclusion adds no tokens (SRS-590).
+        expected_output: argv `pyright --outputjson <root>` even when a fixtures directory is excluded.
+        """
+        target = str(self.tmp)
+        fixtures = str(self.tmp / "fixtures")
+        checker = StaticCheckCommand(
+            cmd="pyright", inputs=[], extra_args=["--outputjson"], fail_only=True
         )
+        with (
+            patch("shutil.which", return_value="/usr/bin/pyright"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=self._passing_result(),
+            ) as mock_run,
+        ):
+            rc = checker.run_directory(target, exclude_dirs=[fixtures])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("--exclude", mock_run.call_args.args[0])
+        self.assertEqual(mock_run.call_args.args[0], ["pyright", "--outputjson", target])
 
     def test_command_cppcheck_directory_uses_dash_i(self) -> None:
         """!
@@ -1983,29 +2130,38 @@ class TestDirectoryScanCommand(unittest.TestCase):
         """
         target = str(self.tmp)
         out = StringIO()
-        checker = StaticCheckRuff(inputs=[], fail_only=False)
-        with patch(
-            "usereq.static_check.subprocess.run", return_value=self._passing_result()
+        checker = StaticCheckCommand(
+            cmd="ruff", inputs=[], extra_args=["check"], fail_only=False
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/ruff"),
+            patch(
+                "usereq.static_check.subprocess.run", return_value=self._passing_result()
+            ),
+            patch("builtins.print", new=lambda *a, **k: out.write(str(a[0]) + "\n")),
         ):
-            with patch(
-                "builtins.print", new=lambda *a, **k: out.write(str(a[0]) + "\n")
-            ):
-                rc = checker.run_directory(target)
+            rc = checker.run_directory(target)
         self.assertEqual(rc, 0)
         self.assertEqual(
-            out.getvalue(), f"# Static-Check(Ruff): {target}\nResult: OK\n\n"
+            out.getvalue(),
+            f"# Static-Check(Command[ruff]): {target} [check]\nResult: OK\n\n",
         )
 
     def test_directory_scan_fail_only_pass_is_silent(self) -> None:
         """!
         @brief Passing directory scan produces no output in fail_only mode (SRS-592).
         """
-        checker = StaticCheckRuff(inputs=[], fail_only=True)
-        with patch(
-            "usereq.static_check.subprocess.run", return_value=self._passing_result()
+        checker = StaticCheckCommand(
+            cmd="ruff", inputs=[], extra_args=["check"], fail_only=True
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/ruff"),
+            patch(
+                "usereq.static_check.subprocess.run", return_value=self._passing_result()
+            ),
+            patch("builtins.print") as mock_print,
         ):
-            with patch("builtins.print") as mock_print:
-                rc = checker.run_directory(str(self.tmp))
+            rc = checker.run_directory(str(self.tmp))
         self.assertEqual(rc, 0)
         mock_print.assert_not_called()
 
@@ -2172,11 +2328,11 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
 
     def test_dir_capable_entry_dispatches_once_per_root(self) -> None:
         """!
-        @brief Pylance dispatches one directory invocation per root containing Python files (SRS-588).
+        @brief Command pyright dispatches one directory invocation per root containing Python files (SRS-588).
         """
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
-        self._write_config({"Python": [{"module": "Pylance"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]})
         rc, mock_dir, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
         self.assertEqual(mock_dir.call_count, 2)
@@ -2192,7 +2348,7 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
         """
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
-        self._write_config({"Python": [{"module": "Pylance", "scan-by-dir": False}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "scan-by-dir": False}]})
         rc, mock_dir, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
         mock_dir.assert_not_called()
@@ -2208,7 +2364,7 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
         _make_temp_file(fixtures_dir, "fixture_python.py")
-        self._write_config({"Python": [{"module": "Pylance"}]})
+        self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]})
         rc, mock_dir, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
         self.assertEqual(mock_dir.call_count, 2)
@@ -2242,7 +2398,7 @@ class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
                 "tests-dir": "tests",
                 "src-dir": ["src"],
                 "static-check": {
-                    "Python": [{"module": "Pylance", "scan-by-dir": True}]
+                    "Python": [{"module": "Command", "cmd": "pyright", "scan-by-dir": True}]
                 },
             }
         )
@@ -2304,13 +2460,18 @@ class TestConfigFileScanResolution(unittest.TestCase):
 
     def test_non_capable_entries_resolve_no_spec(self) -> None:
         """!
-        @brief Non-Command modules and unknown cmd values resolve no spec (SRS-649).
-        expected_output: `None` for Pylance, Dummy, and Command `eslint`/`node`/`cargo`.
+        @brief Non-Command module tokens and unknown cmd values resolve no spec (SRS-649).
+        expected_output: `None` for a non-Command module token and Command `pyright`/`eslint`/`node`/`cargo`.
         """
         from usereq.static_check import entry_config_file_scan_spec
 
-        self.assertIsNone(entry_config_file_scan_spec({"module": "Pylance"}))
-        self.assertIsNone(entry_config_file_scan_spec({"module": "Dummy"}))
+        self.assertIsNone(entry_config_file_scan_spec({"module": "Legacy"}))
+        self.assertIsNone(
+            entry_config_file_scan_spec(
+                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+            )
+        )
+        self.assertIsNone(entry_config_file_scan_spec({"module": "Command", "cmd": "mytool"}))
         self.assertIsNone(
             entry_config_file_scan_spec({"module": "Command", "cmd": "eslint"})
         )
@@ -2662,7 +2823,7 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
     def test_config_file_priority_executes_before_fallback_dispatch(self) -> None:
         """!
         @brief Config-file dispatch (priority 1) executes before the per-file pass (SRS-655).
-        expected_output: with both a Python Pylance entry and a TypeScript tsconfig-backed
+        expected_output: with both a Python Command pyright entry and a TypeScript tsconfig-backed
           entry, the config-file dispatch precedes every per-file dispatch.
         """
         from usereq import cli
@@ -2672,7 +2833,7 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
         (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
         self._write_config(
             {
-                "Python": [{"module": "Pylance", "scan-by-dir": False}],
+                "Python": [{"module": "Command", "cmd": "pyright", "scan-by-dir": False}],
                 "TypeScript": [
                     {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}
                 ],
@@ -2781,14 +2942,19 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             shutil.rmtree(self.tmp)
 
     def test_enable_static_check_saved_to_config_json(self) -> None:
-        """save_config with static_check_config persists Pylance config for Python."""
+        """save_config with static_check_config persists the Command pyright config for Python."""
         from usereq.cli import save_config, load_static_check_from_config
 
-        sc = {"Python": [{"module": "Pylance"}]}
+        sc = {
+            "Python": [
+                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+            ]
+        }
         save_config("docs", "tests", ["src"], static_check_config=sc)
         result = load_static_check_from_config()
         self.assertIn("Python", result)
-        self.assertEqual(result["Python"][0]["module"], "Pylance")
+        self.assertEqual(result["Python"][0]["module"], "Command")
+        self.assertEqual(result["Python"][0]["cmd"], "pyright")
 
     def test_enable_static_check_command_saves_cmd_and_params(self) -> None:
         """save_config persists Command module with cmd and params for C."""
@@ -2811,8 +2977,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         from usereq.cli import save_config, load_static_check_from_config
 
         sc = {
-            "Python": [{"module": "Pylance"}],
-            "C": [{"module": "Dummy"}],
+            "Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}],
+            "C": [{"module": "Command", "cmd": "mytool"}],
         }
         save_config("docs", "tests", ["src"], static_check_config=sc)
         result = load_static_check_from_config()
@@ -2825,7 +2991,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         from usereq.static_check import parse_enable_static_check
 
         # Simulate collecting multiple --enable-static-check specs for the same language.
-        specs = ["Python=Dummy", "Python=Ruff"]
+        specs = ["Python=Command,pyright,--outputjson", "Python=Command,ruff,check"]
         merged: dict = {}
         for spec in specs:
             lang, cfg = parse_enable_static_check(spec)
@@ -2833,7 +2999,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         save_config("docs", "tests", ["src"], static_check_config=merged)
         result = load_static_check_from_config()
         self.assertEqual(
-            [entry["module"] for entry in result["Python"]], ["Dummy", "Ruff"]
+            [entry["cmd"] for entry in result["Python"]], ["pyright", "ruff"]
         )
 
     def test_enable_static_check_unknown_lang_raises_req_error(self) -> None:
@@ -2841,7 +3007,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         from usereq.static_check import parse_enable_static_check
 
         with self.assertRaises(ReqError) as ctx:
-            parse_enable_static_check("CobolLanguage=Dummy")
+            parse_enable_static_check("CobolLanguage=Command,tool")
         self.assertEqual(ctx.exception.code, 1)
 
     def test_no_static_check_config_omitted_from_json(self) -> None:
@@ -2880,7 +3046,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         from usereq.cli import _static_check_entry_identity
         from usereq.static_check import parse_enable_static_check
 
-        specs = ["Python=Ruff", "Python=Ruff"]
+        specs = ["Python=Command,ruff,check", "Python=Command,ruff,check"]
         new_static_check: dict = {}
         for spec in specs:
             lang, cfg = parse_enable_static_check(spec)
@@ -2891,7 +3057,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             ):
                 new_static_check.setdefault(lang, []).append(cfg)
         self.assertEqual(len(new_static_check["Python"]), 1)
-        self.assertEqual(new_static_check["Python"][0]["module"], "Ruff")
+        self.assertEqual(new_static_check["Python"][0]["cmd"], "ruff")
 
     def test_enable_static_check_preserves_different_params_same_module(self) -> None:
         """Two Command entries for same language with different params are both preserved (SRS-251)."""
@@ -2925,12 +3091,12 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             load_static_check_from_config,
         )
 
-        existing_sc = {"Python": [{"module": "Pylance"}]}
+        existing_sc = {"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]}
         save_config("docs", "tests", ["src"], static_check_config=existing_sc)
         # Simulate merge logic: load existing then add identical new entry.
         loaded = load_static_check_from_config()
         merged: dict = {k: list(v) for k, v in loaded.items()}
-        new_entry = {"module": "Pylance"}
+        new_entry = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
         existing_identities = {
             _static_check_entry_identity("Python", entry)
             for entry in merged.get("Python", [])
@@ -2949,11 +3115,15 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             load_static_check_from_config,
         )
 
-        existing_sc = {"Python": [{"module": "Pylance"}]}
+        existing_sc = {
+            "Python": [
+                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+            ]
+        }
         save_config("docs", "tests", ["src"], static_check_config=existing_sc)
         loaded = load_static_check_from_config()
         merged: dict = {k: list(v) for k, v in loaded.items()}
-        new_entry = {"module": "Ruff"}
+        new_entry = {"module": "Command", "cmd": "ruff", "params": ["check"]}
         existing_identities = {
             _static_check_entry_identity("Python", entry)
             for entry in merged.get("Python", [])
@@ -2961,8 +3131,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         if _static_check_entry_identity("Python", new_entry) not in existing_identities:
             merged.setdefault("Python", []).append(new_entry)
         self.assertEqual(len(merged["Python"]), 2)
-        self.assertEqual(merged["Python"][0]["module"], "Pylance")
-        self.assertEqual(merged["Python"][1]["module"], "Ruff")
+        self.assertEqual(merged["Python"][0]["cmd"], "pyright")
+        self.assertEqual(merged["Python"][1]["cmd"], "ruff")
 
     def test_enable_static_check_update_adds_same_module_different_params(self) -> None:
         """New Command entry with different params is appended even if same module exists (SRS-301)."""
@@ -3000,11 +3170,20 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             load_static_check_from_config,
         )
 
-        existing_sc = {"Python": [{"module": "Pylance", "meta": "legacy-note"}]}
+        existing_sc = {
+            "Python": [
+                {
+                    "module": "Command",
+                    "cmd": "pyright",
+                    "params": ["--outputjson"],
+                    "meta": "legacy-note",
+                }
+            ]
+        }
         save_config("docs", "tests", ["src"], static_check_config=existing_sc)
         loaded = load_static_check_from_config()
         merged: dict = {k: list(v) for k, v in loaded.items()}
-        new_entry = {"module": "Pylance"}
+        new_entry = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
         existing_identities = {
             _static_check_entry_identity("Python", entry)
             for entry in merged.get("Python", [])
@@ -3130,8 +3309,8 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         self.assertEqual(
             sc["Python"],
             [
-                {"module": "Pylance"},
-                {"module": "Ruff"},
+                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
+                {"module": "Command", "cmd": "ruff", "params": ["check"]},
                 {
                     "module": "Command",
                     "cmd": "bandit",
@@ -3147,17 +3326,35 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
 
+    def test_default_entries_are_command_only(self) -> None:
+        """!
+        @brief SRS-244/SRS-675: every default entry is a Command entry resolved on the user PATH.
+        expected_output: each default entry module equals `Command` and carries a `cmd` token.
+        """
+        from usereq import cli
+
+        sc = cli.load_static_check_from_config()
+        self.assertEqual(
+            sum(len(entries) for entries in sc.values()),
+            4 + 4 + 2 + 3 + 2 + 2,
+        )
+        for lang, entries in sc.items():
+            for entry in entries:
+                with self.subTest(lang=lang, entry=entry):
+                    self.assertEqual(entry["module"], "Command")
+                    self.assertTrue(entry["cmd"])
+
     def test_defaults_are_returned_as_copy(self) -> None:
         """SRS-424: resolved defaults must not alias the module constant."""
         from usereq import cli
 
         sc = cli.load_static_check_from_config()
-        sc["Python"].append({"module": "Dummy"})
+        sc["Python"].append({"module": "Command", "cmd": "mytool"})
         self.assertEqual(
             cli.load_static_check_from_config()["Python"],
             [
-                {"module": "Pylance"},
-                {"module": "Ruff"},
+                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
+                {"module": "Command", "cmd": "ruff", "params": ["check"]},
                 {
                     "module": "Command",
                     "cmd": "bandit",
@@ -3172,17 +3369,17 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
 
         self.write_global_config({"static-check": {}})
         self.assertEqual(cli.load_static_check_from_config(), {})
-        self.write_global_config({"static-check": {"Python": [{"module": "Dummy"}]}})
+        self.write_global_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
         self.assertEqual(
             cli.load_static_check_from_config(),
-            {"Python": [{"module": "Dummy"}]},
+            {"Python": [{"module": "Command", "cmd": "mytool"}]},
         )
 
     def test_disable_all_keeps_key_and_suppresses_defaults(self) -> None:
         """SRS-414/SRS-424: explicit disable persists an empty object."""
         from usereq import cli
 
-        self.write_global_config({"static-check": {"Python": [{"module": "Dummy"}]}})
+        self.write_global_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
         rc = cli.main(["--disable-static-check", "Python"])
         self.assertEqual(rc, 0)
         payload = json.loads(self.config_path.read_text(encoding="utf-8"))
@@ -3213,10 +3410,14 @@ class TestPreflightAvailability(unittest.TestCase):
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
 
-    def test_dummy_is_always_available(self) -> None:
-        """SRS-427: Dummy checker reports itself available."""
-        checker = StaticCheckBase(inputs=[])
-        self.assertEqual(checker.is_available(), (True, ""))
+    def test_command_resolved_on_path_is_available(self) -> None:
+        """!
+        @brief SRS-427: a Command checker whose cmd resolves on PATH reports itself available.
+        expected_output: `(True, "")` from `is_available()`.
+        """
+        with patch("shutil.which", return_value="/usr/bin/mytool"):
+            checker = StaticCheckCommand(cmd="mytool", inputs=[])
+            self.assertEqual(checker.is_available(), (True, ""))
 
     def test_command_missing_binary_skips_without_output(self) -> None:
         """SRS-427/SRS-428: unavailable cmd skips silently with exit code 0."""
@@ -3241,47 +3442,63 @@ class TestPreflightAvailability(unittest.TestCase):
         self.assertEqual(rc, 0)
         mock_print.assert_not_called()
 
-    def test_pylance_module_missing_skips(self) -> None:
-        """SRS-427/SRS-428: missing pyright module skips silently with exit code 0."""
-        f = _make_temp_file(self.tmp, "no_pylance.py")
-        with patch("importlib.util.find_spec", return_value=None):
-            with patch("builtins.print") as mock_print:
-                rc = dispatch_static_check_for_file(
-                    str(f), {"module": "Pylance"}, fail_only=False
-                )
-        self.assertEqual(rc, 0)
-        mock_print.assert_not_called()
-
-    def test_ruff_module_missing_skips(self) -> None:
-        """SRS-427/SRS-428: missing ruff module skips silently with exit code 0."""
-        f = _make_temp_file(self.tmp, "no_ruff.py")
-        with patch("importlib.util.find_spec", return_value=None):
-            with patch("builtins.print") as mock_print:
-                rc = dispatch_static_check_for_file(
-                    str(f), {"module": "Ruff"}, fail_only=False
-                )
-        self.assertEqual(rc, 0)
+    def test_default_python_commands_missing_on_path_skip(self) -> None:
+        """!
+        @brief SRS-427/SRS-428/SRS-674: default pyright and ruff missing from PATH skip silently with exit code 0.
+        expected_output: rc 0 and no stdout for each default Python entry when `shutil.which`
+          resolves nothing.
+        """
+        f = _make_temp_file(self.tmp, "no_path_tools.py")
+        entries = [
+            {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
+            {"module": "Command", "cmd": "ruff", "params": ["check"]},
+        ]
+        with (
+            patch("shutil.which", return_value=None),
+            patch("builtins.print") as mock_print,
+        ):
+            codes = [
+                dispatch_static_check_for_file(str(f), entry) for entry in entries
+            ]
+        self.assertEqual(codes, [0, 0])
         mock_print.assert_not_called()
 
     def test_unavailable_checker_does_not_stop_remaining_checks(self) -> None:
-        """SRS-428: after a skipped unavailable Command entry, the next entry still executes."""
+        """!
+        @brief SRS-428: after a skipped unavailable Command entry, the next entry still executes.
+        expected_output: both dispatches return 0 and the available checker runs exactly once.
+        """
         f = _make_temp_file(self.tmp, "continue.py")
         results = []
-        with patch("shutil.which", return_value=None):
-            with patch("builtins.print"):
-                results.append(
-                    dispatch_static_check_for_file(
-                        str(f),
-                        {"module": "Command", "cmd": "no_such_binary_xyz"},
-                        fail_only=True,
-                    )
+        with (
+            patch(
+                "shutil.which",
+                side_effect=lambda cmd: (
+                    "/usr/bin/present_tool" if cmd == "present_tool" else None
+                ),
+            ),
+            patch(
+                "subprocess.run",
+                return_value=MagicMock(returncode=0, stdout="", stderr=""),
+            ) as mock_run,
+            patch("builtins.print"),
+        ):
+            results.append(
+                dispatch_static_check_for_file(
+                    str(f),
+                    {"module": "Command", "cmd": "no_such_binary_xyz"},
+                    fail_only=True,
                 )
-                results.append(
-                    dispatch_static_check_for_file(
-                        str(f), {"module": "Dummy"}, fail_only=True
-                    )
+            )
+            results.append(
+                dispatch_static_check_for_file(
+                    str(f),
+                    {"module": "Command", "cmd": "present_tool"},
+                    fail_only=True,
                 )
+            )
         self.assertEqual(results, [0, 0])
+        self.assertEqual(mock_run.call_count, 1)
 
     def _make_executable(self, directory: Path, relative: tuple[str, ...]) -> str:
         """Create an executable stub file under directory and return its absolute path."""
