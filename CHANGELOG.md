@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.2](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.2) - 2026-12-01
+## [0.76.3](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.3) - 2026-12-01
 ### 🐛  Bug Fixes
 - resolve ruff default-rule lint findings across usereq modules [useReq] *(core)*
   Static-check with the distributed ruff 0.17.6 default rule set reported
@@ -13,6 +13,14 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- Render command-report blocks as markdown comment header with Result line [useReq] *(static-check)*
+  static-check and files-static-check now render every executed checker
+  invocation as the markdown comment header
+  "# Static-Check(Command[<cmd>]): <argv joined by single spaces>"
+  followed by "Result: OK" or "Result: ERROR" resolved from the checker
+  exit code, then the checker output when non-empty, then one blank line.
+  Requirements: SRS-673 updated; new atomic requirements SRS-688 and
+  SRS-689 added. Tests: SRS-676 command-report assertions updated.
 - BREAKING CHANGE: use ~/.config/cli-usereq global config and migrate .req/config.json [useReq] *(config)*
   Rename the user-global configuration directory from ~/.config/usereq/ to ~/.config/cli-usereq/ (SRS-387 and every path reference).; Add one-time migration of a legacy <prj-base>/.req/config.json into the global file when a command validates --prj-base: canonical keys replace stored values, other keys are preserved, result validated and written atomically before the legacy file is removed; invalid legacy content exits 11 leaving both files unchanged (SRS-678..SRS-684).; Relax SRS-388 to permit only the migration read of per-project configuration; no legacy value conversion and no old-path fallback.; Update tests (tests/test_cli.py, tests/test_config_cli.py, tests/test_static_check.py), README.md, scripts/test-install.sh, WORKFLOW.md, REFERENCES.md.
 - BREAKING CHANGE: remove embedded Dummy/Pylance/Ruff modules for PATH Command checkers [useReq] *(static-check)*
@@ -1823,7 +1831,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.2\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.2
+- \[0.76.3\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.3
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -1900,4 +1908,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.2]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.2
+[0.76.3]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.3
