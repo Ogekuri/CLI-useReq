@@ -79,7 +79,7 @@ from .cli import main
 
 ---
 
-# cli.py | Python | 5022L | 177 symbols | 40 imports | 267 comments
+# cli.py | Python | 5026L | 177 symbols | 40 imports | 267 comments
 > Path: `src/usereq/cli.py`
 - @brief CLI entry point implementing the useReq initialization flow.
 - @details Handles argument parsing, configuration management, and execution of useReq commands.
@@ -1211,23 +1211,23 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @exception ReqError Raised when no canonical documentation file exists in configured docs-dir.
 - @satisfies SRS-387, SRS-392, SRS-396, SRS-408
 
-### fn `def run_files_static_check_cmd(files: list[str], args: Namespace) -> int` (L4416-4488)
+### fn `def run_files_static_check_cmd(files: list[str], args: Namespace) -> int` (L4416-4490)
 - @brief Execute `files-static-check`: run static analysis on an explicit file list.
-- @details Static-check configuration is loaded from `~/.config/cli-usereq/config.json`. When the global configuration file cannot be located, emits a warning to stderr and continues with the SRS-424 default static-check configuration (SRS-254). Project base for dispatch context is the mandatory `--prj-base` value (SRS-253). For each file: - Resolves absolute path; skips with warning if not a regular file. - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on the lowercase extension. - Looks up language in the `"static-check"` config section; skips silently if absent. - Executes each configured `Command` entry sequentially via `dispatch_static_check_for_file(filepath, lang_config, report_commands=True, project_base=...)`. - Command entries execute as `<cmd> [params...] <filename>`; Command `cargo` entries dispatch crate-level `<cmd> [params...]` with the subprocess working directory set to the input file's parent directory (SRS-632). Dispatch context provides project root for checker runtime execution (SRS-643). Every executed invocation prints the executed command line, the checker output when non-empty, and exactly one blank line, on pass and on fail (SRS-673). Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently, produce no output, and contribute no failure (SRS-428, SRS-674). The command ignores `"scan-by-dir"` and always dispatches per explicit input file (SRS-591). Overall exit code: max of all per-file codes (0=all pass, 1=any fail). (SRS-253, SRS-255)
+- @details Static-check configuration is loaded from `~/.config/cli-usereq/config.json`. When the global configuration file cannot be located, emits a warning to stderr and continues with the SRS-424 default static-check configuration (SRS-254). Project base for dispatch context is the mandatory `--prj-base` value (SRS-253). For each file: - Resolves absolute path; skips with warning if not a regular file. - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on the lowercase extension. - Looks up language in the `"static-check"` config section; skips silently if absent. - Executes each configured `Command` entry sequentially via `dispatch_static_check_for_file(filepath, lang_config, report_commands=True, project_base=...)`. - Command entries execute as `<cmd> [params...] <filename>`; Command `cargo` entries dispatch crate-level `<cmd> [params...]` with the subprocess working directory set to the input file's parent directory (SRS-632). Dispatch context provides project root for checker runtime execution (SRS-643). Every executed invocation prints the executed command line, the SRS-688 `Result: OK`/`Result: ERROR` line, exactly one blank line, and finally the checker output when non-empty as the final lines of that block, on pass and on fail (SRS-673, SRS-688, SRS-689). Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently, produce no output, and contribute no failure (SRS-428, SRS-674). The command ignores `"scan-by-dir"` and always dispatches per explicit input file (SRS-591). Overall exit code: max of all per-file codes (0=all pass, 1=any fail). (SRS-253, SRS-255)
 - @param files List of raw file paths supplied by the user.
 - @param args Parsed CLI namespace; the mandatory `--prj-base` resolves the dispatch context.
 - @return Exit code: 0 if all checked files pass (or none are checked), 1 if any fail.
 - @see SRS-253, SRS-254, SRS-255, SRS-396, SRS-408, SRS-591, SRS-632, SRS-673, SRS-674
 
-### fn `def run_project_static_check_cmd(args: Namespace) -> int` (L4489-4688)
+### fn `def run_project_static_check_cmd(args: Namespace) -> int` (L4491-4690)
 - @brief Execute `static-check`: run static analysis on project source and test files.
-- @details Collects files from configured `src-dir` directories and the `tests-dir` directory (SRS-256, SRS-336), applies `EXCLUDED_DIRS` filtering and `SUPPORTED_EXTENSIONS` matching. If `tests-dir` is missing or invalid in the global configuration file, test directory inclusion is skipped silently without error (SRS-336). Files under `<tests-dir>/fixtures/` are excluded from static-check selection because they are fixture corpus inputs for parser/static-check tests and can intentionally contain diagnostics unrelated to project code quality gates. When the selection contains zero supported source files, prints the canonical `EMPTY_STATIC_CHECK_DIRECTIVE` system-directive payload to stdout and returns 0 instead of raising, dispatching no checker (SRS-614..SRS-617). Scan roots are ordered and deduplicated: the configured `src-dir` entries followed by `tests-dir` (SRS-588). The SRS-256 algorithmic file selection feeds only the SRS-614 emptiness decision, the SRS-588 directory-scan target selection, per-file entry dispatch, directory-scan entry collection, and config-file-scan entry collection (SRS-647); it never derives `"scan-by-dir"`-true checker input file lists (SRS-646). Config-file scan execution resolves SRS-649-capable Command entries among the selected languages: an entry whose `<prj-base>/<config-file>` exists dispatches exactly one project-scoped SRS-650 invocation with the working directory set to `--prj-base` before the per-file pass and is excluded from per-file and directory dispatch (SRS-651); an entry whose configuration file is missing emits an English warning to stderr and falls back to SRS-587 per-file dispatch with the cmd-specific fallback parameters (SRS-653, SRS-654). The per-entry dispatch priority is: SRS-650 config-file scan first, then the SRS-588 directory scan, then the SRS-587 per-file scan (SRS-655). Per selected file, for each scan root and language: - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on lowercase extension. - Looks up language in the `"static-check"` section of `~/.config/cli-usereq/config.json`; skips silently when no tool is configured for the file's language. - Dispatches `"scan-by-dir"`-false entries per selected file via `dispatch_static_check_for_file(filepath, lang_config, report_commands=True, project_base=...)` (SRS-587); Command entries execute as `<cmd> [params...] <filename>`, except Command `cargo` entries which dispatch crate-level `<cmd> [params...]` with the subprocess working directory set to the input file's parent directory (SRS-632). - Collects `"scan-by-dir"`-true entries, deduplicated in first-encountered language and checker order, for the SRS-588 root pass. After the per-file pass, dispatches every collected `"scan-by-dir"`-true entry as exactly one recursive `dispatch_static_check_for_directory(root, lang_config, report_commands=True, project_base=...)` invocation per configured root that exists as a directory and contains at least one selected source file, independent of the entry's language file presence (SRS-588, SRS-646); crate-level Command entries (SRS-633) skip roots whose directory chain contains no `Cargo.toml` crate manifest (SRS-648); for other `Command` entries, execution order is `<cmd> [params...] <root>`. Directory invocations exclude existing fixture-corpus directories through module-native exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely on cargo manifest dependency-graph discovery (SRS-634). Dispatch context provides project root for checker runtime execution (SRS-643). Every executed invocation prints the executed command line, the checker output when non-empty, and exactly one blank line, on pass and on fail (SRS-673). Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently, produce no output, and contribute no failure (SRS-428, SRS-674). Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257, SRS-674)
+- @details Collects files from configured `src-dir` directories and the `tests-dir` directory (SRS-256, SRS-336), applies `EXCLUDED_DIRS` filtering and `SUPPORTED_EXTENSIONS` matching. If `tests-dir` is missing or invalid in the global configuration file, test directory inclusion is skipped silently without error (SRS-336). Files under `<tests-dir>/fixtures/` are excluded from static-check selection because they are fixture corpus inputs for parser/static-check tests and can intentionally contain diagnostics unrelated to project code quality gates. When the selection contains zero supported source files, prints the canonical `EMPTY_STATIC_CHECK_DIRECTIVE` system-directive payload to stdout and returns 0 instead of raising, dispatching no checker (SRS-614..SRS-617). Scan roots are ordered and deduplicated: the configured `src-dir` entries followed by `tests-dir` (SRS-588). The SRS-256 algorithmic file selection feeds only the SRS-614 emptiness decision, the SRS-588 directory-scan target selection, per-file entry dispatch, directory-scan entry collection, and config-file-scan entry collection (SRS-647); it never derives `"scan-by-dir"`-true checker input file lists (SRS-646). Config-file scan execution resolves SRS-649-capable Command entries among the selected languages: an entry whose `<prj-base>/<config-file>` exists dispatches exactly one project-scoped SRS-650 invocation with the working directory set to `--prj-base` before the per-file pass and is excluded from per-file and directory dispatch (SRS-651); an entry whose configuration file is missing emits an English warning to stderr and falls back to SRS-587 per-file dispatch with the cmd-specific fallback parameters (SRS-653, SRS-654). The per-entry dispatch priority is: SRS-650 config-file scan first, then the SRS-588 directory scan, then the SRS-587 per-file scan (SRS-655). Per selected file, for each scan root and language: - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on lowercase extension. - Looks up language in the `"static-check"` section of `~/.config/cli-usereq/config.json`; skips silently when no tool is configured for the file's language. - Dispatches `"scan-by-dir"`-false entries per selected file via `dispatch_static_check_for_file(filepath, lang_config, report_commands=True, project_base=...)` (SRS-587); Command entries execute as `<cmd> [params...] <filename>`, except Command `cargo` entries which dispatch crate-level `<cmd> [params...]` with the subprocess working directory set to the input file's parent directory (SRS-632). - Collects `"scan-by-dir"`-true entries, deduplicated in first-encountered language and checker order, for the SRS-588 root pass. After the per-file pass, dispatches every collected `"scan-by-dir"`-true entry as exactly one recursive `dispatch_static_check_for_directory(root, lang_config, report_commands=True, project_base=...)` invocation per configured root that exists as a directory and contains at least one selected source file, independent of the entry's language file presence (SRS-588, SRS-646); crate-level Command entries (SRS-633) skip roots whose directory chain contains no `Cargo.toml` crate manifest (SRS-648); for other `Command` entries, execution order is `<cmd> [params...] <root>`. Directory invocations exclude existing fixture-corpus directories through module-native exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely on cargo manifest dependency-graph discovery (SRS-634). Dispatch context provides project root for checker runtime execution (SRS-643). Every executed invocation prints the executed command line, the SRS-688 `Result: OK`/`Result: ERROR` line, exactly one blank line, and finally the checker output when non-empty as the final lines of that block, on pass and on fail (SRS-673, SRS-688, SRS-689). Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently, produce no output, and contribute no failure (SRS-428, SRS-674). Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257, SRS-674)
 - @param args Parsed CLI namespace; requires the mandatory `--prj-base` argument.
 - @return Exit code: 0 if all checks pass, when nothing is checked, or when zero supported source files are selected (SRS-614 payload printed to stdout); 1 if any check fails.
 - @throws ReqError Raised when `--prj-base` is absent or a configured directory value is invalid.
 - @see SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674
 
-### fn `def _resolve_project_base(args: Namespace) -> Path` `priv` (L4756-4768)
+### fn `def _resolve_project_base(args: Namespace) -> Path` `priv` (L4760-4772)
 - @brief Resolve the mandatory project base path for project-level commands.
 - @details The project base is never derived from the current working directory and is never loaded from configuration (SRS-392, SRS-394, SRS-395, SRS-396).
 - @param args Parsed CLI arguments namespace.
@@ -1235,7 +1235,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--prj-base` is missing or the resolved path does not exist.
 - @satisfies SRS-392, SRS-394, SRS-395, SRS-396
 
-### fn `def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]` `priv` (L4769-4799)
+### fn `def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]` `priv` (L4773-4803)
 - @brief Resolve project base and src-dirs for project source commands.
 - @details Loads the `src-dir` list from the user-global configuration file (`~/.config/cli-usereq/config.json`) and resolves it against the mandatory `--prj-base` project base (SRS-392, SRS-396).
 - @param args Input parameter `args`.
@@ -1243,33 +1243,33 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--prj-base` is missing or `src-dir` is invalid.
 - @satisfies SRS-392, SRS-396
 
-### fn `def _is_config_schema_command(args: Namespace) -> bool` `priv` (L4800-4819)
+### fn `def _is_config_schema_command(args: Namespace) -> bool` `priv` (L4804-4823)
 - @brief Detect the canonical configuration CLI command path.
 - @details Configuration schema commands are `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset` (SRS-519, SRS-593); they never trigger provider installation.
 - @param args {Namespace} Parsed CLI namespace.
 - @return {bool} True when any configuration schema command flag is present.
 
-### fn `def run_config_schema_command(args: Namespace) -> int` (L4820-4888)
+### fn `def run_config_schema_command(args: Namespace) -> int` (L4824-4892)
 - @brief Execute one configuration schema command.
 - @details Dispatches `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset` against the user-global configuration file, writes payloads to stdout, and reports every diagnostic on stderr (SRS-519, SRS-532, SRS-597). `--write-config` persists the schema default of every canonical top-level parameter missing from the stored payload without altering stored values (SRS-593, SRS-594) through the validated atomic writer (SRS-595, SRS-596).
 - @param args {Namespace} Parsed CLI namespace carrying the configuration flag values.
 - @return {int} Process exit code: 0 on success, 1 on any configuration failure.
 - @satisfies SRS-519, SRS-527, SRS-528, SRS-529, SRS-530, SRS-531, SRS-532, SRS-593, SRS-594, SRS-595, SRS-596, SRS-597
 
-### fn `def main(argv: list[str] | None = None) -> int` (L4889-5020)
+### fn `def main(argv: list[str] | None = None) -> int` (L4893-5024)
 - @brief CLI entry point for console_scripts and `-m` execution.
 - @details Returns an exit code (0 success, non-zero on error).
 - @param argv Input parameter `argv`.
 - @return {int} Function return value.
 
-- var `FORCE_ONLINE_RELEASE_CHECK = force_online_release_check` (L4903)
+- var `FORCE_ONLINE_RELEASE_CHECK = force_online_release_check` (L4907)
 - @brief CLI entry point for console_scripts and `-m` execution.
 - @details Returns an exit code (0 success, non-zero on error).
 - @param argv Input parameter `argv`.
 - @return {int} Function return value.
-- var `FORCE_ONLINE_RELEASE_CHECK = previous_force_online_release_check` (L4910)
-- var `VERBOSE = getattr(args, "verbose", False)` (L4927)
-- var `DEBUG = getattr(args, "debug", False)` (L4928)
+- var `FORCE_ONLINE_RELEASE_CHECK = previous_force_online_release_check` (L4914)
+- var `VERBOSE = getattr(args, "verbose", False)` (L4931)
+- var `DEBUG = getattr(args, "debug", False)` (L4932)
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
 |---|---|---|---|---|
@@ -1439,17 +1439,17 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 |`run_compress_cmd`|fn|pub|4334-4355|def run_compress_cmd(args: Namespace) -> None|
 |`run_find`|fn|pub|4356-4385|def run_find(args: Namespace) -> None|
 |`run_tokens`|fn|pub|4386-4415|def run_tokens(args: Namespace) -> None|
-|`run_files_static_check_cmd`|fn|pub|4416-4488|def run_files_static_check_cmd(files: list[str], args: Na...|
-|`run_project_static_check_cmd`|fn|pub|4489-4688|def run_project_static_check_cmd(args: Namespace) -> int|
-|`_resolve_project_base`|fn|priv|4756-4768|def _resolve_project_base(args: Namespace) -> Path|
-|`_resolve_project_src_dirs`|fn|priv|4769-4799|def _resolve_project_src_dirs(args: Namespace) -> tuple[P...|
-|`_is_config_schema_command`|fn|priv|4800-4819|def _is_config_schema_command(args: Namespace) -> bool|
-|`run_config_schema_command`|fn|pub|4820-4888|def run_config_schema_command(args: Namespace) -> int|
-|`main`|fn|pub|4889-5020|def main(argv: list[str] | None = None) -> int|
-|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4903||
-|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4910||
-|`VERBOSE`|var|pub|4927||
-|`DEBUG`|var|pub|4928||
+|`run_files_static_check_cmd`|fn|pub|4416-4490|def run_files_static_check_cmd(files: list[str], args: Na...|
+|`run_project_static_check_cmd`|fn|pub|4491-4690|def run_project_static_check_cmd(args: Namespace) -> int|
+|`_resolve_project_base`|fn|priv|4760-4772|def _resolve_project_base(args: Namespace) -> Path|
+|`_resolve_project_src_dirs`|fn|priv|4773-4803|def _resolve_project_src_dirs(args: Namespace) -> tuple[P...|
+|`_is_config_schema_command`|fn|priv|4804-4823|def _is_config_schema_command(args: Namespace) -> bool|
+|`run_config_schema_command`|fn|pub|4824-4892|def run_config_schema_command(args: Namespace) -> int|
+|`main`|fn|pub|4893-5024|def main(argv: list[str] | None = None) -> int|
+|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4907||
+|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|4914||
+|`VERBOSE`|var|pub|4931||
+|`DEBUG`|var|pub|4932||
 
 
 ---
@@ -2754,7 +2754,7 @@ from usereq.doxygen_parser import format_doxygen_fields_as_markdown
 
 ---
 
-# static_check.py | Python | 1293L | 37 symbols | 11 imports | 91 comments
+# static_check.py | Python | 1295L | 37 symbols | 11 imports | 91 comments
 > Path: `src/usereq/static_check.py`
 - @brief Static code analysis dispatch module implementing the Command checker class.
 - @details Provides `StaticCheckCommand`, the only static-check module, derived from the
@@ -2776,10 +2776,10 @@ with one trailing blank line per checker block.
 SRS-244 failure block (SRS-244).
 - command-report (`report_commands=True`): every executed checker invocation prints the
 markdown comment header `# Static-Check(Command[<cmd>]): <executed argv joined by single
-spaces>` (SRS-673), the checker stdout+stderr output when non-empty, the `Result: OK`/
-`Result: ERROR` line resolved from the checker exit code (SRS-688), and exactly one
-trailing blank line, on pass and on fail (SRS-689); drives `static-check` and
-`files-static-check`.
+spaces>` (SRS-673), the `Result: OK`/`Result: ERROR` line resolved from the checker exit
+code (SRS-688), exactly one blank line, and finally the checker stdout+stderr output when
+non-empty as the last lines of that block with no blank line after it, on pass and on fail
+(SRS-689); drives `static-check` and `files-static-check`.
 File resolution supports: explicit file paths, glob patterns (with full `**` recursive expansion),
 and direct-children-only directory traversal. No custom `--recursive` flag; recursive traversal
 is expressed via `**` glob syntax (e.g., `src/**/*.py`).
@@ -3024,73 +3024,73 @@ persisted entry insertion order within each language (SRS-626).
 
 ### class `class StaticCheckBase(abc.ABC)` : abc.ABC (L756-955)
 - @brief Abstract base of the static-check class hierarchy (SRS-669).
-- @details Owns input resolution (`_resolve_files`), the output-mode contract, the SRS-427 availability pre-flight, the per-file `run()` loop, the recursive `run_directory()` invocation, and the result-block renderer shared by every execution path. Subclasses MUST implement `is_available`, `_check_file`, and `_directory_command`; the base cannot be instantiated and provides no default checker label, default availability, or default pass result. Output modes (exactly one active per instance): - verbose: `fail_only=False` and `report_commands=False`; emits the SRS-244 header, `Result: OK` or the `Result: FAIL`/`Evidence:` block, and one trailing blank line per checker block. - fail-only: `fail_only=True`; a passing check emits nothing, a failing check emits the SRS-244 failure block (SRS-244). - command-report: `report_commands=True`; every executed invocation emits the markdown comment header `# Static-Check(Command[<cmd>]): <argv joined by single spaces>` (SRS-673), the checker stdout+stderr output when non-empty, the `Result: OK`/`Result: ERROR` line resolved from the checker exit code (SRS-688), and exactly one trailing blank line, on pass and on fail (SRS-689). Configured-but-unavailable checkers are skipped silently with exit code 0 and no output in every mode (SRS-427, SRS-428).
+- @details Owns input resolution (`_resolve_files`), the output-mode contract, the SRS-427 availability pre-flight, the per-file `run()` loop, the recursive `run_directory()` invocation, and the result-block renderer shared by every execution path. Subclasses MUST implement `is_available`, `_check_file`, and `_directory_command`; the base cannot be instantiated and provides no default checker label, default availability, or default pass result. Output modes (exactly one active per instance): - verbose: `fail_only=False` and `report_commands=False`; emits the SRS-244 header, `Result: OK` or the `Result: FAIL`/`Evidence:` block, and one trailing blank line per checker block. - fail-only: `fail_only=True`; a passing check emits nothing, a failing check emits the SRS-244 failure block (SRS-244). - command-report: `report_commands=True`; every executed invocation emits the markdown comment header `# Static-Check(Command[<cmd>]): <argv joined by single spaces>` (SRS-673), the `Result: OK`/`Result: ERROR` line resolved from the checker exit code (SRS-688), exactly one blank line, and finally the checker stdout+stderr output when non-empty as the last lines of that block with no blank line after it, on pass and on fail (SRS-689). Configured-but-unavailable checkers are skipped silently with exit code 0 and no output in every mode (SRS-427, SRS-428).
 - @see StaticCheckCommand
 - @satisfies SRS-427, SRS-428, SRS-669
-- fn `def __init__(` `priv` (L787-793)
+- fn `def __init__(` `priv` (L788-794)
   - @brief Tool label rendered in the verbose header line; assigned by subclasses.
-- fn `def is_available(self) -> tuple[bool, str]` (L822-829)
+- fn `def is_available(self) -> tuple[bool, str]` (L823-830)
   - @brief Probe checker availability before execution (SRS-427).
   - @details Called before every execution path; an unavailable checker is skipped silently with exit code 0 (SRS-428).
   - @return {tuple[bool, str]} Tuple `(available, reason)`; `(True, "")` when available.
-- fn `def _check_file(self, filepath: str) -> int` `priv` (L831-837)
+- fn `def _check_file(self, filepath: str) -> int` `priv` (L832-838)
   - @brief Perform the static analysis for a single file.
   - @param filepath Absolute path of the file to check.
   - @return 0 on pass, non-zero on failure.
-- fn `def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]` `priv` (L839-846)
+- fn `def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]` `priv` (L840-847)
   - @brief Build the checker command for one recursive directory-scan invocation.
   - @param target {str} Absolute root directory path passed as the checker target.
   - @param exclude_args {Sequence[str]} SRS-590 exclusion argument tokens.
   - @return {list[str]} Full subprocess argument vector.
-- fn `def run(self) -> int` (L851-886)
+- fn `def run(self) -> int` (L852-887)
   - @brief Execute the static check for all resolved files.
   - @details If the resolved file list is empty a warning is printed to stderr and 0 is returned. Before any file is checked the SRS-427 pre-flight availability probe runs; when the checker is unavailable the checker instance is skipped silently: no output in any mode, exit code 0, no exception raised, and the caller continues with the next configured static-check entry (SRS-428). For each file `_check_file` is called; the overall return code is the maximum of all per-file return codes (0 = all OK, 1 = at least one FAIL). Each checker block carries its own trailing blank line in verbose and command-report modes.
   - @return Exit code: 0 if all files pass (or file list is empty), 1 if any file fails.
   - @satisfies SRS-245, SRS-427, SRS-428, SRS-673
-- fn `def run_directory(self, target: str, exclude_dirs: Sequence[str] = ()) -> int` (L887-914)
+- fn `def run_directory(self, target: str, exclude_dirs: Sequence[str] = ()) -> int` (L888-915)
   - @brief Execute one recursive directory-scan checker invocation.
   - @details Runs the SRS-427 availability pre-flight; an unavailable checker is skipped silently with no output and exit code 0 while dispatch continues with the next configured entry (SRS-428). Otherwise executes `_directory_command(...)` exactly once with the root directory as target, resolving the subprocess working directory through `_directory_cwd(target)` (SRS-589, SRS-633), and renders the result block per the active output mode with the directory path in place of the filename (SRS-592, SRS-673).
   - @param target {str} Absolute root directory path scanned recursively by the checker.
   - @param exclude_dirs {Sequence[str]} Absolute directory paths excluded through module-native flags (SRS-590).
   - @return {int} Exit code: 0 on pass, 1 on fail.
   - @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592, SRS-673
-- fn `def _directory_cwd(self, target: str) -> str | None` `priv` (L915-928)
+- fn `def _directory_cwd(self, target: str) -> str | None` `priv` (L916-929)
   - @brief Resolve the subprocess working directory for one directory-scan invocation.
   - @details Base implementation: always None, so directory commands keep the process working directory (SRS-588, SRS-589). Overridden for working-directory-targeted checkers such as Command `cargo` (SRS-633).
   - @param target {str} Absolute root directory path passed as the checker target.
   - @return {Optional[str]} Working directory passed to `subprocess.run`; None inherits the process working directory.
   - @see run_directory, _directory_command
   - @satisfies SRS-589
-- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]` `priv` (L929-939)
+- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]` `priv` (L930-940)
   - @brief Build the module-native exclusion tokens for one excluded directory.
   - @details Base implementation: no exclusion tokens; `StaticCheckCommand` resolves cmd-native flags per SRS-590.
   - @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
   - @return {list[str]} Exclusion flag and path tokens appended before the target.
   - @satisfies SRS-590
-- fn `def _header_line(self, filepath: str) -> str` `priv` (L944-954)
+- fn `def _header_line(self, filepath: str) -> str` `priv` (L945-955)
   - @brief Build the per-file header line for output.
   - @details Format: `# Static-Check(<LABEL>): <filepath> [<extra_args>]`. When `extra_args` is empty the bracket section is omitted.
   - @param filepath Absolute path of the file being checked.
   - @return Formatted header string including label, filename, and extra args.
 
-### fn `def _execute(self, cmd: Sequence[str], cwd: str | None, target: str) -> int` `priv` (L955-994)
+### fn `def _execute(self, cmd: Sequence[str], cwd: str | None, target: str) -> int` `priv` (L956-996)
 - @brief Execute one checker argv and render its result block per the active output mode.
-- @details Runs `subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)` exactly once; a `FileNotFoundError` maps to exit code 1 with English evidence naming the missing executable. Evidence is the concatenation of stdout and stderr, right-stripped. Rendering per mode: verbose emits the header, `Result: OK` with one trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank line; fail-only emits nothing on pass and the failure block otherwise (SRS-244); command-report emits the SRS-673 markdown comment header, the evidence when non-empty, the SRS-688 `Result: OK`/`Result: ERROR` line, and exactly one trailing blank line on both outcomes (SRS-689). Complexity: O(1) per invocation plus subprocess time. Side effects: stdout emission; one OS process.
+- @details Runs `subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)` exactly once; a `FileNotFoundError` maps to exit code 1 with English evidence naming the missing executable. Evidence is the concatenation of stdout and stderr, right-stripped. Rendering per mode: verbose emits the header, `Result: OK` with one trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank line; fail-only emits nothing on pass and the failure block otherwise (SRS-244); command-report emits the SRS-673 markdown comment header, the SRS-688 `Result: OK`/`Result: ERROR` line, exactly one blank line, and finally the evidence when non-empty as the last lines of that block on both outcomes (SRS-689). Complexity: O(1) per invocation plus subprocess time. Side effects: stdout emission; one OS process.
 - @param cmd {Sequence[str]} Full subprocess argument vector.
 - @param cwd {Optional[str]} Subprocess working directory; None inherits the process cwd.
 - @param target {str} File, directory, or configuration-file path rendered in the verbose header line.
 - @return {int} Checker exit code; 1 when the checker executable is missing.
 - @satisfies SRS-244, SRS-673, SRS-688, SRS-689
 
-### fn `def _render_block(` `priv` (L995-996)
+### fn `def _render_block(` `priv` (L997-998)
 
-### fn `def _emit_line(self, line: str) -> None` `priv` (L1036-1045)
+### fn `def _emit_line(self, line: str) -> None` `priv` (L1038-1047)
 - @brief Render one checker result block per the active output mode.
 - @brief Emit one markdown output line.
 - @details - command-report: `"# Static-Check(<LABEL>): <argv joined by single spaces>"`
-markdown comment header (SRS-673), then `evidence` when non-empty, then
-`"Result: OK"` when `rc` is 0 or `"Result: ERROR"` otherwise (SRS-688), then
-one empty line (SRS-689).
+markdown comment header (SRS-673), then `"Result: OK"` when `rc` is 0 or
+`"Result: ERROR"` otherwise (SRS-688), then one empty line, then `evidence`
+when non-empty as the final lines of the block (SRS-689).
 - verbose pass: header, `Result: OK`, one empty line; verbose failure: header,
 `Result: FAIL`, `Evidence:`, evidence, one empty line (SRS-244, SRS-592).
 - fail-only pass: no output; fail-only failure: the verbose failure block (SRS-244).
@@ -3106,12 +3106,12 @@ missing-executable diagnostic.
 - @return {None} Function return value.
 - @satisfies SRS-244, SRS-592, SRS-673, SRS-688, SRS-689
 
-### class `class StaticCheckCommand(StaticCheckBase)` : StaticCheckBase (L1046-1245)
+### class `class StaticCheckCommand(StaticCheckBase)` : StaticCheckBase (L1048-1247)
 - @brief Command static-check class; runs an external command on each resolved file.
 - @details The only static-check module (SRS-244), derived from the abstract `StaticCheckBase`; overrides `_check_file` to invoke the user-supplied `cmd` as a subprocess resolved on the user `PATH`. Header label: `Command[<cmd>]`. `cmd` availability is resolved by the SRS-427 pre-flight through `_resolve_command_installation`: `shutil.which(cmd)` on `PATH` first, then the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` executable-regular-file fallback when a project base is supplied. PATH-resolved commands keep the literal `<cmd>` subprocess `argv[0]` form (SRS-244); fallback-resolved commands execute the resolved binary path (SRS-645). An unavailable `cmd` skips this checker silently with no output and no failure contribution while dispatch continues with the next configured entry (SRS-428); the constructor does not raise. Directory-scan execution runs through `run_directory` (SRS-588, SRS-590); config-file scan execution runs through `run_config_file`, which dispatches one project-scoped invocation from a project-managed configuration file (SRS-650, SRS-652).
 - @see StaticCheckBase
 - @satisfies SRS-244, SRS-427, SRS-428, SRS-650, SRS-652
-- fn `def __init__(` `priv` (L1067-1075)
+- fn `def __init__(` `priv` (L1069-1077)
   - @brief Command static-check class; runs an external command on each resolved file.
   - @details The only static-check module (SRS-244), derived from the abstract
 `StaticCheckBase`; overrides `_check_file` to invoke the user-supplied `cmd` as a
@@ -3129,7 +3129,7 @@ dispatches one project-scoped invocation from a project-managed configuration fi
 (SRS-650, SRS-652).
   - @see StaticCheckBase
   - @satisfies SRS-244, SRS-427, SRS-428, SRS-650, SRS-652
-- fn `def is_available(self) -> tuple[bool, str]` (L1108-1135)
+- fn `def is_available(self) -> tuple[bool, str]` (L1110-1137)
   - @brief Initialize the command checker with optional project-local resolution context.
   - @brief Probe the external command binary through the SRS-643 resolution.
   - @details Stores `cmd`, resolves and stores the project base, sets `LABEL` dynamically
@@ -3151,30 +3151,30 @@ external command.
   - @see _resolve_command_installation
   - @satisfies SRS-427, SRS-645
   - @satisfies SRS-427, SRS-428, SRS-643, SRS-645
-- fn `def _executable(self) -> str` `priv` (L1136-1146)
+- fn `def _executable(self) -> str` `priv` (L1138-1148)
   - @brief Resolve the subprocess `argv[0]` for the next invocation.
   - @details Mirrors the SRS-645 execution contract: the fallback binary path is cached by `is_available()` only when `shutil.which(cmd)` misses. Complexity: O(1).
   - @return {str} `self._resolved_cmd` (SRS-643 project-local fallback binary path) when set, otherwise the literal `cmd` token (SRS-244).
   - @satisfies SRS-645
-- fn `def _check_file(self, filepath: str) -> int` `priv` (L1147-1171)
+- fn `def _check_file(self, filepath: str) -> int` `priv` (L1149-1173)
   - @brief Run the external command on `filepath` and emit the result block.
   - @details Classic commands invoke `<cmd> [extra_args...] <filepath>`. Crate-level commands (SRS-632, `_CRATE_LEVEL_COMMANDS`) invoke `<cmd> [extra_args...]` without the filepath, executing with the subprocess working directory set to the input file's parent directory. Executes `self._resolved_cmd` as `argv[0]` when availability resolved through the SRS-643 project-local fallback, keeping the literal `cmd` `argv[0]` form otherwise (SRS-645, SRS-244). Result rendering follows the active output mode (`StaticCheckBase._execute`).
   - @param filepath Absolute path of the file to analyse.
   - @return 0 when the command exits 0, 1 otherwise.
   - @satisfies SRS-244, SRS-253, SRS-256, SRS-632
-- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]` `priv` (L1172-1183)
+- fn `def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]` `priv` (L1174-1185)
   - @brief Build the cmd-native exclusion tokens for one excluded directory.
   - @details Flags: `cppcheck` -> `-i`, `eslint` -> `--ignore-pattern`, `ruff` -> `--exclude`; `pyright` exposes no command-line exclusion option and every other `cmd` yields no tokens (SRS-590).
   - @param exclude_dir {str} Absolute directory path excluded from the recursive scan.
   - @return {list[str]} Exclusion flag and path tokens; empty for unknown `cmd` binaries.
-- fn `def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]` `priv` (L1184-1203)
+- fn `def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]` `priv` (L1186-1205)
   - @brief Build the external command for one recursive directory-scan invocation.
   - @details Execution order keeps the per-file form `<cmd> [params...] <target>` with the root directory replacing the filename (SRS-588). Crate-level commands omit both the exclusion tokens (SRS-634) and the target path; targeting happens through the subprocess working directory resolved by `_directory_cwd` (SRS-633).
   - @param target {str} Absolute root directory path passed as the command target.
   - @param exclude_args {Sequence[str]} SRS-590 exclusion tokens for this `cmd`.
   - @return {list[str]} `[<resolved-cmd>, <extra_args>..., <exclude_args>..., <target>]`; `[<resolved-cmd>, <extra_args>...]` for crate-level commands (SRS-633). `<resolved-cmd>` is `self._resolved_cmd` (SRS-643 fallback binary path) when set, falling back to `cmd` (SRS-645, SRS-244).
   - @satisfies SRS-588, SRS-633, SRS-634
-- fn `def _directory_cwd(self, target: str) -> str | None` `priv` (L1204-1220)
+- fn `def _directory_cwd(self, target: str) -> str | None` `priv` (L1206-1222)
   - @brief Resolve the subprocess working directory for one Command directory-scan invocation.
   - @details Crate-level commands target the crate through the working directory so cargo performs its native upward `Cargo.toml` discovery from the scanned root (SRS-633); the target root is not appended to the command vector and no exclusion flags are emitted (SRS-634).
   - @param target {str} Absolute root directory path passed as the checker target.
@@ -3182,7 +3182,7 @@ external command.
   - @see StaticCheckBase._directory_cwd, _directory_command
   - @satisfies SRS-632, SRS-633
 
-### fn `def run_config_file(self, config_path: str, config_args: Sequence[str]) -> int` (L1221-1250)
+### fn `def run_config_file(self, config_path: str, config_args: Sequence[str]) -> int` (L1223-1252)
 - @brief Execute one project-scoped config-file static-check invocation.
 - @details Runs the SRS-427 availability pre-flight; an unavailable checker is skipped silently with no output and exit code 0 while dispatch continues with the next configured entry (SRS-428). Composes `<resolved-cmd> [params...] [config_args...]` (SRS-650, SRS-652), resolving `argv[0]` through the SRS-643 project-local fallback when availability resolved there (SRS-645), and executes it once with the subprocess working directory set to the stored project base (SRS-650). Renders the result block per the active output mode with `config_path` in place of the filename (SRS-244, SRS-673).
 - @param config_path {str} Absolute project-managed configuration file path rendered in the verbose header in place of the filename (SRS-652).
@@ -3191,7 +3191,7 @@ external command.
 - @see dispatch_static_check_config_file
 - @satisfies SRS-427, SRS-428, SRS-645, SRS-650, SRS-652, SRS-673
 
-### fn `def run_static_check(argv: Sequence[str]) -> int` (L1256-1294)
+### fn `def run_static_check(argv: Sequence[str]) -> int` (L1258-1296)
 - @brief Parse `test-static-check` sub-argv and dispatch to the Command checker.
 - @details Expected argument format: `command <cmd> [FILES...]` (SRS-668). The token after `command` is `<cmd>`; all remaining tokens are FILES. Any other first token raises `ReqError` exit code 1. No custom `--recursive` flag is parsed; recursive traversal is expressed via `**` glob patterns in `[FILES]` (e.g., `src/**/*.py`). Dispatches to `StaticCheckCommand(cmd, inputs=FILES)` in verbose output mode (SRS-244).
 - @param argv Remaining argument tokens after `test-static-check` (i.e. [subcommand, ...]).
@@ -3217,28 +3217,28 @@ external command.
 |`audit_static_check_installation`|fn|pub|666-668|def audit_static_check_installation(|
 |`_resolve_files`|fn|priv|708-750|def _resolve_files(inputs: Sequence[str]) -> list[str]|
 |`StaticCheckBase`|class|pub|756-955|class StaticCheckBase(abc.ABC)|
-|`StaticCheckBase.__init__`|fn|priv|787-793|def __init__(|
-|`StaticCheckBase.is_available`|fn|pub|822-829|def is_available(self) -> tuple[bool, str]|
-|`StaticCheckBase._check_file`|fn|priv|831-837|def _check_file(self, filepath: str) -> int|
-|`StaticCheckBase._directory_command`|fn|priv|839-846|def _directory_command(self, target: str, exclude_args: S...|
-|`StaticCheckBase.run`|fn|pub|851-886|def run(self) -> int|
-|`StaticCheckBase.run_directory`|fn|pub|887-914|def run_directory(self, target: str, exclude_dirs: Sequen...|
-|`StaticCheckBase._directory_cwd`|fn|priv|915-928|def _directory_cwd(self, target: str) -> str | None|
-|`StaticCheckBase._dir_exclude_tokens`|fn|priv|929-939|def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]|
-|`StaticCheckBase._header_line`|fn|priv|944-954|def _header_line(self, filepath: str) -> str|
-|`_execute`|fn|priv|955-994|def _execute(self, cmd: Sequence[str], cwd: str | None, t...|
-|`_render_block`|fn|priv|995-996|def _render_block(|
-|`_emit_line`|fn|priv|1036-1045|def _emit_line(self, line: str) -> None|
-|`StaticCheckCommand`|class|pub|1046-1245|class StaticCheckCommand(StaticCheckBase)|
-|`StaticCheckCommand.__init__`|fn|priv|1067-1075|def __init__(|
-|`StaticCheckCommand.is_available`|fn|pub|1108-1135|def is_available(self) -> tuple[bool, str]|
-|`StaticCheckCommand._executable`|fn|priv|1136-1146|def _executable(self) -> str|
-|`StaticCheckCommand._check_file`|fn|priv|1147-1171|def _check_file(self, filepath: str) -> int|
-|`StaticCheckCommand._dir_exclude_tokens`|fn|priv|1172-1183|def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]|
-|`StaticCheckCommand._directory_command`|fn|priv|1184-1203|def _directory_command(self, target: str, exclude_args: S...|
-|`StaticCheckCommand._directory_cwd`|fn|priv|1204-1220|def _directory_cwd(self, target: str) -> str | None|
-|`run_config_file`|fn|pub|1221-1250|def run_config_file(self, config_path: str, config_args: ...|
-|`run_static_check`|fn|pub|1256-1294|def run_static_check(argv: Sequence[str]) -> int|
+|`StaticCheckBase.__init__`|fn|priv|788-794|def __init__(|
+|`StaticCheckBase.is_available`|fn|pub|823-830|def is_available(self) -> tuple[bool, str]|
+|`StaticCheckBase._check_file`|fn|priv|832-838|def _check_file(self, filepath: str) -> int|
+|`StaticCheckBase._directory_command`|fn|priv|840-847|def _directory_command(self, target: str, exclude_args: S...|
+|`StaticCheckBase.run`|fn|pub|852-887|def run(self) -> int|
+|`StaticCheckBase.run_directory`|fn|pub|888-915|def run_directory(self, target: str, exclude_dirs: Sequen...|
+|`StaticCheckBase._directory_cwd`|fn|priv|916-929|def _directory_cwd(self, target: str) -> str | None|
+|`StaticCheckBase._dir_exclude_tokens`|fn|priv|930-940|def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]|
+|`StaticCheckBase._header_line`|fn|priv|945-955|def _header_line(self, filepath: str) -> str|
+|`_execute`|fn|priv|956-996|def _execute(self, cmd: Sequence[str], cwd: str | None, t...|
+|`_render_block`|fn|priv|997-998|def _render_block(|
+|`_emit_line`|fn|priv|1038-1047|def _emit_line(self, line: str) -> None|
+|`StaticCheckCommand`|class|pub|1048-1247|class StaticCheckCommand(StaticCheckBase)|
+|`StaticCheckCommand.__init__`|fn|priv|1069-1077|def __init__(|
+|`StaticCheckCommand.is_available`|fn|pub|1110-1137|def is_available(self) -> tuple[bool, str]|
+|`StaticCheckCommand._executable`|fn|priv|1138-1148|def _executable(self) -> str|
+|`StaticCheckCommand._check_file`|fn|priv|1149-1173|def _check_file(self, filepath: str) -> int|
+|`StaticCheckCommand._dir_exclude_tokens`|fn|priv|1174-1185|def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]|
+|`StaticCheckCommand._directory_command`|fn|priv|1186-1205|def _directory_command(self, target: str, exclude_args: S...|
+|`StaticCheckCommand._directory_cwd`|fn|priv|1206-1222|def _directory_cwd(self, target: str) -> str | None|
+|`run_config_file`|fn|pub|1223-1252|def run_config_file(self, config_path: str, config_args: ...|
+|`run_static_check`|fn|pub|1258-1296|def run_static_check(argv: Sequence[str]) -> int|
 
 
 ---
