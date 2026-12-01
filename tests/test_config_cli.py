@@ -153,7 +153,7 @@ class HomeTestCase(unittest.TestCase):
     @property
     def config_path(self) -> Path:
         """! @brief Return the isolated global configuration file path. """
-        return self.home / ".config" / "usereq" / "config.json"
+        return self.home / ".config" / "cli-usereq" / "config.json"
 
     def run_cli(self, argv: list[str]) -> tuple[int, str, str]:
         """! @brief Run one CLI invocation with captured streams. """

@@ -81,7 +81,7 @@ class GlobalConfigIsolatedTestCase(unittest.TestCase):
     """!
     @brief Base class isolating the user HOME for global-config CLI tests.
     @details Patches `usereq.cli.home_dir` to a disposable directory so
-    `~/.config/usereq/config.json` never touches the developer environment.
+    `~/.config/cli-usereq/config.json` never touches the developer environment.
     """
 
     def setUp(self) -> None:
@@ -90,7 +90,7 @@ class GlobalConfigIsolatedTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
-        self.config_path = self.home / ".config" / "usereq" / "config.json"
+        self.config_path = self.home / ".config" / "cli-usereq" / "config.json"
         super().setUp()
 
     def write_global_config(self, payload: dict) -> None:

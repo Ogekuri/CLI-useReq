@@ -81,7 +81,7 @@ delete_dirs=(
     ".agents/skills"
     ".openclaw/workspace/skills"
     ".config/opencode/skills"
-    ".config/usereq"
+    ".config/cli-usereq"
     ".pi/agent/skills"
 )
 
@@ -111,7 +111,7 @@ else
 
     # @brief Executes the smoke-test directory configuration command.
     # @details Writes docs-dir, src-dir, and tests-dir to the disposable
-    # `~/.config/usereq/config.json`.
+    # `~/.config/cli-usereq/config.json`.
     "${SCRIPT_PATH}/req.sh" \
         --prj-base "${FOLDER_PATH}" set-docs-dir docs \
         set-src-dir src set-tests-dir tests
@@ -135,7 +135,7 @@ else
 
     # @brief Executes the smoke-test configuration command.
     # @details Writes the canonical provider and static-check configuration to the
-    # disposable `~/.config/usereq/config.json` without installing artifacts.
+    # disposable `~/.config/cli-usereq/config.json` without installing artifacts.
     "${SCRIPT_PATH}/req.sh" \
         --enable antigravity \
         --enable claude \

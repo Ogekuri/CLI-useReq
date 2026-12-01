@@ -22,7 +22,7 @@
 
 <p align="center">
 <strong>The `req` CLI provisions requirements-driven development skills for LLM agents.</strong><br>
-In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as user-level skills for the CLIs and agents you already use — exposed as `/skill:req-<name>` or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 20 programming languages, plus git-worktree helpers for parallel task execution. Everything is driven by one user-global configuration file (`~/.config/usereq/config.json`); nothing is written into your project repository. It runs as a Python package (installed as `req`, `usereq`, or `cli-usereq`) or directly via `uvx`.
+In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as user-level skills for the CLIs and agents you already use — exposed as `/skill:req-<name>` or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 20 programming languages, plus git-worktree helpers for parallel task execution. Everything is driven by one user-global configuration file (`~/.config/cli-usereq/config.json`); nothing is written into your project repository. It runs as a Python package (installed as `req`, `usereq`, or `cli-usereq`) or directly via `uvx`.
 </p>
 
 <p align="center">
@@ -154,9 +154,18 @@ Skills are always installed into **user-level CLI configuration directories unde
 
 ## Configuration
 
-All configuration lives in a single user-global file: `~/.config/usereq/config.json`. No configuration files are written to the project home or git repository path.
+All configuration lives in a single user-global file: `~/.config/cli-usereq/config.json`. No configuration files are written to the project home or git repository path, and no per-project configuration is read or written: the same global values apply to every project the tool is used on.
 
 Canonical keys: `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, `auto-install`.
+
+### Legacy per-project configuration migration
+
+A project created by older releases may still hold a per-project configuration file at `<prj-base>/.req/config.json`. It is never loaded as configuration. Instead, the first command that validates a supplied `--prj-base` (for example `req --prj-base <P> docs-check` or `req --prj-base <P> tokens`) moves it once:
+
+- every canonical key stored in the legacy file (`docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, `auto-install`) replaces the stored value of that key in `~/.config/cli-usereq/config.json`; every other stored global key is preserved; non-canonical legacy keys (such as `base-path`, `git-path`, or `guidelines-dir`) are dropped;
+- the merged result is validated as a whole and written atomically, and only then is the legacy file removed;
+- when the legacy file is unreadable, is not a JSON object, or holds a value the schema rejects, the command prints an English error to stderr and exits with code 11, leaving both files unchanged (fix or delete the legacy file manually);
+- commands that do not validate `--prj-base` (for example `req --enable pi` or `req install`) never trigger the migration. No legacy value is converted, and the previous `~/.config/usereq/` location is not read.
 
 ### Configuration commands
 
@@ -165,7 +174,7 @@ The configuration file is inspected and edited exclusively through these command
 ```bash
 req --print [PATH]           # render the configuration tree, or one subtree/parameter
 req --info [PATH]            # render schema documentation, defaults, and copyable commands
-req --print-raw              # print the unmodified bytes of ~/.config/usereq/config.json
+req --print-raw              # print the unmodified bytes of ~/.config/cli-usereq/config.json
 req --get PATH               # print the JSON value stored at PATH
 req --set PATH VALUE         # validate and store VALUE at PATH
 req --unset PATH             # restore the schema default or remove the addressed element
@@ -206,7 +215,7 @@ req --enable PROVIDER
 
 Behavior:
 
-- `--enable` only updates `~/.config/usereq/config.json`; it never installs artifacts. Enabling a provider again replaces all its previously persisted entries while preserving every other provider.
+- `--enable` only updates `~/.config/cli-usereq/config.json`; it never installs artifacts. Enabling a provider again replaces all its previously persisted entries while preserving every other provider.
 - `--disable PROVIDER` removes all persisted entries of that provider (unknown tokens exit with code 1).
 - Unknown or invalid tokens print an English error identifying the invalid token and exit with code 1.
 - Configuration flags may be combined with the `install` subcommand in one invocation (`req --enable pi install`): configuration is applied first, then installation proceeds.
@@ -258,7 +267,7 @@ A standalone testbed is available: `req test-static-check command <cmd> [FILES..
 req audit    # audit static-check tool installation; --prj-base is optional
 ```
 
-- `req audit` loads the configured static-check entries from `~/.config/usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 17 rows, including `pyright --outputjson` and `ruff check` under `Python`.
+- `req audit` loads the configured static-check entries from `~/.config/cli-usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 17 rows, including `pyright --outputjson` and `ruff check` under `Python`.
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
 - `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
 
@@ -268,7 +277,7 @@ req audit    # audit static-check tool installation; --prj-base is optional
 
 - `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `references`, `compress`, `find`, `static-check`, `files-static-check`); the `install` subcommand neither requires nor accepts it, while `audit` accepts it as optional context.
 - `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); not required by any analysis subcommand.
-- `--prj-base` and `--git-base` are never persisted in `~/.config/usereq/config.json`.
+- `--prj-base` and `--git-base` are never persisted in `~/.config/cli-usereq/config.json`.
 - The configuration commands `--print`, `--info`, `--print-raw`, `--get`, `--set`, and `--unset` require neither base argument; paths are resolved from the configuration schema, not from a project.
 
 ### Analysis subcommands
@@ -433,7 +442,7 @@ This section describes the Git behavior when executing the commands provided by 
   - Execute commands from a working branch (not in detached HEAD).
   - Preferably, the working tree should be clean: avoid unintended changes in the repository before starting the scripts.
   - Save all files and verify that you are in the correct project directory.
-  - **IMPORTANT:** `useReq/req` stores its configuration in the user-global file `~/.config/usereq/config.json`; no configuration is written to the project repository, so git worktree checkouts need no configuration tracking.
+  - **IMPORTANT:** `useReq/req` stores its configuration in the user-global file `~/.config/cli-usereq/config.json`; no configuration is written to the project repository, so git worktree checkouts need no configuration tracking.
 
 - What the scripts do to the repository:
   - The scripts may modify, create, or remove files in the working tree (files on disk).

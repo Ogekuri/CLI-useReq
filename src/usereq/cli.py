@@ -82,11 +82,17 @@ VALID_PROVIDERS = frozenset(VALID_PROVIDER_NAMES)
 GLOBAL_CONFIG_DIRNAME = ".config"
 """! @brief Root configuration directory name located under the user HOME (SRS-387)."""
 
-GLOBAL_CONFIG_APP_DIRNAME = "usereq"
+GLOBAL_CONFIG_APP_DIRNAME = "cli-usereq"
 """! @brief Application subdirectory name under ``~/.config`` (SRS-387)."""
 
 GLOBAL_CONFIG_FILENAME = "config.json"
 """! @brief Canonical user-global configuration JSON filename (SRS-387)."""
+
+LEGACY_PROJECT_CONFIG_DIRNAME = ".req"
+"""! @brief Legacy per-project configuration directory name under the project base (SRS-678)."""
+
+LEGACY_PROJECT_CONFIG_FILENAME = "config.json"
+"""! @brief Legacy per-project configuration JSON filename (SRS-678)."""
 
 
 def home_dir() -> Path:
@@ -103,7 +109,7 @@ def home_dir() -> Path:
 def get_global_config_path() -> Path:
     """!
     @brief Resolve the single user-global configuration file path.
-    @details Builds ``~/.config/usereq/config.json`` from the effective home directory
+    @details Builds ``~/.config/cli-usereq/config.json`` from the effective home directory
     returned by :func:`home_dir`.
     @return {Path} Absolute path of the user-global configuration file.
     @satisfies SRS-387
@@ -496,7 +502,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         dest="config_print_raw",
         help=(
-            "Print the raw bytes of ~/.config/usereq/config.json without tree "
+            "Print the raw bytes of ~/.config/cli-usereq/config.json without tree "
             "formatting or headings."
         ),
     )
@@ -507,7 +513,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="config_write",
         help=(
             "Write the schema default of every configuration parameter missing "
-            "from ~/.config/usereq/config.json without altering stored values."
+            "from ~/.config/cli-usereq/config.json without altering stored values."
         ),
     )
     parser.add_argument(
@@ -2106,7 +2112,7 @@ def save_config(
       `"static-check"`; preserved unchanged when None.
     @param providers Optional list of provider names to persist under the `"providers"`
       key (SRS-279).
-    @details Writes the configuration payload to `~/.config/usereq/config.json`, creating
+    @details Writes the configuration payload to `~/.config/cli-usereq/config.json`, creating
     missing parent directories on first write, via read-modify-write so unspecified
     canonical keys (including `"auto-install"`) are preserved. Only canonical keys from
     `PERSISTED_CONFIG_KEYS` are written; `--prj-base` and `--git-base` are never written
@@ -2133,7 +2139,7 @@ def update_directory_config(
     """!
     @brief Persist one or more directory configuration keys while preserving unrelated keys.
     @details Loads the existing raw configuration payload when present, replaces only the
-    supplied directory keys, and rewrites `~/.config/usereq/config.json` with parent
+    supplied directory keys, and rewrites `~/.config/cli-usereq/config.json` with parent
     directories created on demand. `--prj-base` and `--git-base` are never persisted
     (SRS-394, SRS-398, SRS-399, SRS-400, SRS-401).
     @param docs_dir_value Project-relative docs directory value, or None to keep current.
@@ -2170,7 +2176,7 @@ def load_config() -> dict[str, str | list[str]]:
     """!
     @brief Loads directory parameters from the user-global configuration file.
     @return Dictionary containing `docs-dir`, `tests-dir`, and `src-dir` values.
-    @details Reads `~/.config/usereq/config.json`; when the file is absent every key falls
+    @details Reads `~/.config/cli-usereq/config.json`; when the file is absent every key falls
     back to its default (`usereq/docs`, `tests`, `src`). Present but invalid values raise
     `ReqError`; `--prj-base` and `--git-base` are never read from the file
     (SRS-359, SRS-361, SRS-362, SRS-394, SRS-407).
@@ -2221,7 +2227,7 @@ def load_static_check_from_config() -> dict:
     """!
     @brief Load the `"static-check"` section from the user-global configuration file without validation errors.
     @return Dict of static-check config (canonical-lang -> list[config-dict]).
-    @details Reads `~/.config/usereq/config.json` silently. When the payload stores no
+    @details Reads `~/.config/cli-usereq/config.json` silently. When the payload stores no
     `"static-check"` entry (including a missing or unreadable file), returns a deep copy of
     `DEFAULT_STATIC_CHECK` (SRS-424); a present entry, including an empty or invalid object,
     suppresses the defaults and is normalized like before: per-language entries that are
@@ -2285,7 +2291,7 @@ def load_persisted_providers() -> list[str]:
     @brief Load persisted provider names from the user-global configuration file.
     @return List of valid provider names; empty list if key is missing, config is
     unreadable, or no persisted entry is a valid provider name.
-    @details Reads the ``"providers"`` key from `~/.config/usereq/config.json` (SRS-064,
+    @details Reads the ``"providers"`` key from `~/.config/cli-usereq/config.json` (SRS-064,
     SRS-279). Foreign entries (non-string values or strings that are not valid provider
     names, e.g. legacy `PROVIDER:ARTIFACT` SPEC strings persisted by the pre-1.20 grammar)
     are dropped with one English stderr warning each; provider-reading commands
@@ -2551,7 +2557,7 @@ def _is_provider_config_command(args: Namespace) -> bool:
     @brief Check if args request a provider/static-check/auto-install configuration command.
     @param args Parsed CLI namespace.
     @return True when any configuration flag is present.
-    @details Configuration commands only update `~/.config/usereq/config.json` and never
+    @details Configuration commands only update `~/.config/cli-usereq/config.json` and never
     install artifacts (SRS-276, SRS-413, SRS-414, SRS-415, SRS-420).
     """
     return bool(
@@ -3148,7 +3154,7 @@ def run_audit(args: Namespace) -> None:
     @return {None} Function return value.
     @details Resolves the optional `--prj-base` through the SRS-395 existence validation
     when provided and never requires it (SRS-621, SRS-622); loads the static-check entries
-    from `~/.config/usereq/config.json`, resolving the SRS-424 default configuration when
+    from `~/.config/cli-usereq/config.json`, resolving the SRS-424 default configuration when
     the `"static-check"` key is absent (SRS-623); audits only `Command` entries through
     `shutil.which(cmd)` with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback
     (SRS-624) and prints exactly one audit table with `Language`,
@@ -3200,7 +3206,7 @@ def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None:
         return
     if not load_persisted_providers():
         print(
-            "Warning: no enabled providers in ~/.config/usereq/config.json; skipping auto-install after upgrade.",
+            "Warning: no enabled providers in ~/.config/cli-usereq/config.json; skipping auto-install after upgrade.",
             file=sys.stderr,
         )
         return
@@ -3216,7 +3222,7 @@ def run_set_directories(args: Namespace) -> None:
     @brief Persist `set-docs-dir`, `set-src-dir`, and `set-tests-dir` positional values.
     @details Requires `--prj-base` (SRS-396), normalizes each supplied path against the
     project base, rejects absolute or escaping paths, and writes only the supplied keys to
-    `~/.config/usereq/config.json` while preserving unrelated keys (SRS-398, SRS-399,
+    `~/.config/cli-usereq/config.json` while preserving unrelated keys (SRS-398, SRS-399,
     SRS-400, SRS-401). No project directory is created and no provider artifact is generated.
     @param args Parsed CLI namespace carrying the `set_docs_dir`, `set_src_dir`, and
       `set_tests_dir` values.
@@ -3311,7 +3317,7 @@ def _validate_enable_static_check_command_executables(
 def run(args: Namespace) -> None:
     """!
     @brief Handles the main installation flow installing skills for persisted providers.
-    @details Loads the persisted `"providers"` names from `~/.config/usereq/config.json`
+    @details Loads the persisted `"providers"` names from `~/.config/cli-usereq/config.json`
     (SRS-064, SRS-279) and requires at least one enabled provider (SRS-035), installs
     `req-<prompt_name>/SKILL.md` skill artifacts into the user-level hardcoded skills
     roots (SRS-381..SRS-386, SRS-464, SRS-486) with home-relative packaged-resource token
@@ -3347,7 +3353,7 @@ def run(args: Namespace) -> None:
         parser = build_parser()
         parser.print_help()
         raise ReqError(
-            "Error: at least one enabled provider is required in ~/.config/usereq/config.json (configure it with --enable PROVIDER)",
+            "Error: at least one enabled provider is required in ~/.config/cli-usereq/config.json (configure it with --enable PROVIDER)",
             4,
         )
 
@@ -3789,15 +3795,92 @@ def _is_directory_config_command(args: Namespace) -> bool:
     }
 
 
+def legacy_project_config_path(project_base: Path) -> Path:
+    """!
+    @brief Resolve the legacy per-project configuration file path.
+    @param project_base {Path} Absolute project base resolved from `--prj-base`.
+    @return {Path} `<project_base>/.req/config.json`; composed lexically, never tested for
+      existence here.
+    @satisfies SRS-678
+    """
+    return project_base / LEGACY_PROJECT_CONFIG_DIRNAME / LEGACY_PROJECT_CONFIG_FILENAME
+
+
+def migrate_legacy_project_config(project_base: Path) -> None:
+    """!
+    @brief Move the legacy per-project configuration into the user-global configuration file.
+    @param project_base {Path} Absolute project base resolved from a supplied `--prj-base`.
+    @return {None} Function return value.
+    @throws ReqError Exit code 11 when the legacy file is unreadable, is not a JSON object,
+      or yields an SRS-530-invalid merged configuration; both files then remain unchanged.
+      Exit code 11 also when the user-global write fails or the legacy file cannot be removed.
+    @details No-op when `<project_base>/.req/config.json` is absent (SRS-684). Otherwise
+      reads the legacy JSON object, overlays each SRS-288 canonical key it stores onto the raw
+      user-global payload (`~/.config/cli-usereq/config.json`; absent file = empty payload)
+      while preserving every other stored key and dropping every non-canonical legacy key
+      (SRS-680, SRS-681). The merged payload is validated against the schema
+      (`config_cli.normalize_config`, SRS-530), persisted through the SRS-531 atomic writer
+      (`config_cli.write_config`, which materializes schema defaults for absent keys), and
+      only then is the legacy file unlinked (SRS-682). `config_cli.ConfigError` is translated
+      to `ReqError` exit code 11; no legacy value format conversion is performed. Complexity
+      O(k) over the stored keys; side effects: one user-global rewrite, one legacy deletion.
+    @see legacy_project_config_path, _require_prj_base
+    @satisfies SRS-388, SRS-680, SRS-681, SRS-682, SRS-683, SRS-684
+    """
+    legacy_path = legacy_project_config_path(project_base)
+    if not legacy_path.is_file():
+        return
+    try:
+        legacy_text = legacy_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ReqError(
+            f"Error: cannot read legacy configuration file '{legacy_path}': {exc}", 11
+        ) from exc
+    try:
+        legacy_payload = json.loads(legacy_text)
+    except json.JSONDecodeError as exc:
+        raise ReqError(
+            f"Error: legacy configuration file '{legacy_path}' is not valid JSON: "
+            f"{exc.msg} at line {exc.lineno} column {exc.colno}.",
+            11,
+        ) from exc
+    if not isinstance(legacy_payload, dict):
+        raise ReqError(
+            f"Error: legacy configuration file '{legacy_path}' must contain a JSON object.",
+            11,
+        )
+    config_path = get_global_config_path()
+    try:
+        merged = dict(config_cli.read_raw_payload(config_path))
+        for key in PERSISTED_CONFIG_KEYS:
+            if key in legacy_payload:
+                merged[key] = legacy_payload[key]
+        validated = config_cli.normalize_config(merged)
+        config_cli.write_config(config_path, validated)
+    except config_cli.ConfigError as exc:
+        raise ReqError(exc.message, 11) from exc
+    try:
+        legacy_path.unlink()
+    except OSError as exc:
+        raise ReqError(
+            f"Error: cannot remove legacy configuration file '{legacy_path}' after "
+            f"migrating its values into '{config_path}': {exc}",
+            11,
+        ) from exc
+
+
 def _require_prj_base(args: Namespace) -> Path:
     """!
     @brief Return the mandatory absolute project base for the current command.
     @param args Parsed CLI namespace.
     @return {Path} Absolute project base path.
-    @throws ReqError If `--prj-base` is absent or the resolved path does not exist.
+    @throws ReqError If `--prj-base` is absent or the resolved path does not exist; exit code 11
+      when the SRS-679 legacy configuration migration fails.
     @details `--prj-base` is command-line only and is never loaded from configuration
-      (SRS-392, SRS-394, SRS-395, SRS-396).
-    @satisfies SRS-392, SRS-394, SRS-395, SRS-396
+      (SRS-392, SRS-394, SRS-395, SRS-396). After existence validation the SRS-679 legacy
+      configuration migration runs, so every caller reads configuration values only after
+      `<prj-base>/.req/config.json` has been moved into the user-global file (SRS-388).
+    @satisfies SRS-392, SRS-394, SRS-395, SRS-396, SRS-679
     """
     prj_base = getattr(args, "prj_base", None)
     if prj_base is None:
@@ -3805,6 +3888,7 @@ def _require_prj_base(args: Namespace) -> Path:
     project_base = Path(prj_base).resolve()
     if not project_base.exists():
         raise ReqError(f"Error: --prj-base '{project_base}' does not exist", 2)
+    migrate_legacy_project_config(project_base)
     return project_base
 
 
@@ -4305,7 +4389,7 @@ def run_tokens(args: Namespace) -> None:
     @return None.
     @exception ReqError Raised when no canonical documentation file exists in configured docs-dir.
     @details Uses the mandatory `--prj-base` project base joined with the docs-dir value
-      from ~/.config/usereq/config.json, selects only REQUIREMENTS.md/WORKFLOW.md/REFERENCES.md
+      from ~/.config/cli-usereq/config.json, selects only REQUIREMENTS.md/WORKFLOW.md/REFERENCES.md
       as direct regular files in fixed order, and delegates summary rendering to
       run_files_tokens.
     @satisfies SRS-387, SRS-392, SRS-396, SRS-408
@@ -4336,7 +4420,7 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
     @param args Parsed CLI namespace; the mandatory `--prj-base` resolves the dispatch context.
     @return Exit code: 0 if all checked files pass (or none are checked), 1 if any fail.
     @details
-      Static-check configuration is loaded from `~/.config/usereq/config.json`.
+      Static-check configuration is loaded from `~/.config/cli-usereq/config.json`.
       When the global configuration file cannot be located, emits a warning to stderr and
       continues with the SRS-424 default static-check configuration (SRS-254).
       Project base for dispatch context is the mandatory `--prj-base` value (SRS-253).
@@ -4435,7 +4519,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       scan (SRS-655).
       Per selected file, for each scan root and language:
       - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on lowercase extension.
-      - Looks up language in the `"static-check"` section of `~/.config/usereq/config.json`;
+      - Looks up language in the `"static-check"` section of `~/.config/cli-usereq/config.json`;
         skips silently when no tool is configured for the file's language.
       - Dispatches `"scan-by-dir"`-false entries per selected file via
         `dispatch_static_check_for_file(filepath, lang_config, report_commands=True, project_base=...)`
@@ -4686,7 +4770,7 @@ def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]:
     """!
     @brief Resolve project base and src-dirs for project source commands.
     @details Loads the `src-dir` list from the user-global configuration file
-    (`~/.config/usereq/config.json`) and resolves it against the mandatory `--prj-base`
+    (`~/.config/cli-usereq/config.json`) and resolves it against the mandatory `--prj-base`
     project base (SRS-392, SRS-396).
     @param args Input parameter `args`.
     @return {tuple[Path, list[str]]} Tuple `(project_base, src_dirs)`.
@@ -4851,7 +4935,7 @@ def main(argv: list[str] | None = None) -> int:
             run_set_directories(args)
             return 0
         # Provider/static-check/auto-install configuration commands persist to
-        # ~/.config/usereq/config.json and never install by themselves (SRS-276, SRS-413,
+        # ~/.config/cli-usereq/config.json and never install by themselves (SRS-276, SRS-413,
         # SRS-414, SRS-415, SRS-420); when combined with the install subcommand they are
         # applied first and installation proceeds afterwards.
         if _is_provider_config_command(args):
