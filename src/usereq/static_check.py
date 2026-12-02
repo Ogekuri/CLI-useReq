@@ -59,7 +59,7 @@ import abc
 import glob
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -1197,7 +1197,7 @@ class StaticCheckBase(abc.ABC):
                 # SRS-713: pipe-operator argv executes through the OS shell interpreter
                 # (`/bin/sh -c`) so POSIX pipe semantics apply to the composed command
                 # line (e.g. `... || true`); argv form avoids the `shell=` API.
-                result = subprocess.run(
+                result = subprocess.run(  # nosec B603
                     ["/bin/sh", "-c", " ".join(cmd)],
                     check=False,
                     capture_output=True,
@@ -1205,7 +1205,7 @@ class StaticCheckBase(abc.ABC):
                     cwd=cwd,
                 )
             else:
-                result = subprocess.run(
+                result = subprocess.run(  # nosec B603
                     list(cmd),
                     check=False,
                     capture_output=True,

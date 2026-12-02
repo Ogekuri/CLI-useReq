@@ -174,14 +174,14 @@ class TestParseDoxygenComment:
         """! @brief Enforce 10 generated extraction scenarios for each supported Doxygen tag."""
         counts = Counter(tag for tag, _, _, _ in DOXYGEN_CASE_MATRIX)
 
-        assert len(DOXYGEN_CASE_MATRIX) == TOTAL_REQUIRED_EXTRACTION_TESTS
+        assert len(DOXYGEN_CASE_MATRIX) == TOTAL_REQUIRED_EXTRACTION_TESTS  # nosec B101
         for tag in DOXYGEN_TAGS:
-            assert counts[tag] == SCENARIOS_PER_TAG
+            assert counts[tag] == SCENARIOS_PER_TAG  # nosec B101
 
     @pytest.mark.parametrize(("comment", "expected"), DOXYGEN_CASE_PARAMS)
     def test_parse_doxygen_comment_generated_matrix(self, comment, expected):
         """! @brief Validate parser output against deterministic expected dictionary for each generated comment scenario."""
-        assert parse_doxygen_comment(comment) == expected
+        assert parse_doxygen_comment(comment) == expected  # nosec B101
 
     def test_multiple_tags(self):
         """! @brief Extract multiple tags from one comment block preserving independent keys."""
@@ -193,10 +193,10 @@ class TestParseDoxygenComment:
         """
 
         result = parse_doxygen_comment(comment)
-        assert result["brief"] == ["Short description."]
-        assert result["details"] == ["Longer detailed description."]
-        assert result["param"] == ["x First parameter."]
-        assert result["return"] == ["Result value."]
+        assert result["brief"] == ["Short description."]  # nosec B101
+        assert result["details"] == ["Longer detailed description."]  # nosec B101
+        assert result["param"] == ["x First parameter."]  # nosec B101
+        assert result["return"] == ["Result value."]  # nosec B101
 
     def test_satisfies_does_not_hide_other_tags(self):
         """! @brief Ensure @satisfies is parsed without suppressing other supported tags."""
@@ -209,20 +209,20 @@ class TestParseDoxygenComment:
         """
 
         result = parse_doxygen_comment(comment)
-        assert result["brief"] == ["Summary."]
-        assert result["details"] == ["Expanded context."]
-        assert result["sa"] == ["RelatedSymbol"]
-        assert result["satisfies"] == ["SRS-213"]
-        assert result["return"] == ["done"]
+        assert result["brief"] == ["Summary."]  # nosec B101
+        assert result["details"] == ["Expanded context."]  # nosec B101
+        assert result["sa"] == ["RelatedSymbol"]  # nosec B101
+        assert result["satisfies"] == ["SRS-213"]  # nosec B101
+        assert result["return"] == ["done"]  # nosec B101
 
     def test_empty_comment(self):
         """! @brief Return empty dictionary when comment text is empty."""
-        assert parse_doxygen_comment("") == {}
+        assert parse_doxygen_comment("") == {}  # nosec B101
 
     def test_no_doxygen_tags(self):
         """! @brief Return empty dictionary when comment contains no recognized Doxygen tags."""
         comment = "This is a regular comment without any Doxygen tags."
-        assert parse_doxygen_comment(comment) == {}
+        assert parse_doxygen_comment(comment) == {}  # nosec B101
 
 
 class TestFormatDoxygenFieldsAsMarkdown:
@@ -232,7 +232,7 @@ class TestFormatDoxygenFieldsAsMarkdown:
         """! @brief Format a single brief field as markdown bullet."""
         fields = {"brief": ["Short description."]}
         lines = format_doxygen_fields_as_markdown(fields)
-        assert lines == ["- @brief Short description."]
+        assert lines == ["- @brief Short description."]  # nosec B101
 
     def test_format_multiple_fields(self):
         """! @brief Format multiple fields preserving DOXYGEN_TAGS ordering."""
@@ -243,23 +243,23 @@ class TestFormatDoxygenFieldsAsMarkdown:
         }
 
         lines = format_doxygen_fields_as_markdown(fields)
-        assert lines[0].startswith("- @brief")
-        assert lines[1].startswith("- @param")
-        assert lines[2].startswith("- @return")
+        assert lines[0].startswith("- @brief")  # nosec B101
+        assert lines[1].startswith("- @param")  # nosec B101
+        assert lines[2].startswith("- @return")  # nosec B101
 
     def test_preserve_original_tag_tokens(self):
         """! @brief Preserve original Doxygen tag tokens in markdown bullets."""
         fields = {"see": ["other_func()"], "sa": ["module"]}
         lines = format_doxygen_fields_as_markdown(fields)
 
-        assert lines[0].startswith("- @see ")
-        assert lines[1].startswith("- @sa ")
+        assert lines[0].startswith("- @see ")  # nosec B101
+        assert lines[1].startswith("- @sa ")  # nosec B101
 
     def test_skip_missing_tags(self):
         """! @brief Omit markdown entries for tags not present in the parsed field dictionary."""
         fields = {"brief": ["Summary."]}
         lines = format_doxygen_fields_as_markdown(fields)
-        assert len(lines) == 1
+        assert len(lines) == 1  # nosec B101
 
     def test_format_multiple_values_of_same_tag_as_distinct_lines(self):
         """! @brief Emit one markdown bullet per extracted field occurrence for the same tag."""
@@ -268,7 +268,7 @@ class TestFormatDoxygenFieldsAsMarkdown:
             "return": ["Result value."],
         }
         lines = format_doxygen_fields_as_markdown(fields)
-        assert lines == [
+        assert lines == [  # nosec B101
             "- @param[in] x First input.",
             "- @param[in] y Second input.",
             "- @return Result value.",
@@ -283,15 +283,15 @@ class TestStripCommentDelimiters:
         text = "/** \n * Content \n */"
         result = _strip_comment_delimiters(text)
 
-        assert "/**" not in result
-        assert "*/" not in result
-        assert "Content" in result
+        assert "/**" not in result  # nosec B101
+        assert "*/" not in result  # nosec B101
+        assert "Content" in result  # nosec B101
 
     def test_strip_python_hash(self):
         """! @brief Remove Python hash markers across multiline comment blocks."""
         text = "# Comment line 1\n# Comment line 2"
         result = _strip_comment_delimiters(text)
-        assert result == "Comment line 1\nComment line 2"
+        assert result == "Comment line 1\nComment line 2"  # nosec B101
 
 
 class TestNormalizeWhitespace:
@@ -301,13 +301,13 @@ class TestNormalizeWhitespace:
         """! @brief Collapse repeated spaces to single spaces in one line."""
         text = "word1    word2"
         result = _normalize_whitespace(text)
-        assert result == "word1 word2"
+        assert result == "word1 word2"  # nosec B101
 
     def test_remove_trailing_whitespace(self):
         """! @brief Strip trailing whitespace while preserving newline separators."""
         text = "line1  \nline2  "
         result = _normalize_whitespace(text)
-        assert result == "line1\nline2"
+        assert result == "line1\nline2"  # nosec B101
 
 
 class TestFixtureFileLevelDoxygenDocumentation:
@@ -319,9 +319,9 @@ class TestFixtureFileLevelDoxygenDocumentation:
         fixture_path = FIXTURE_DIR / fixture_name
         header_window = _extract_fixture_header_window(fixture_path)
 
-        assert "@file" in header_window, f"{fixture_name}: missing @file in header"
-        assert "@brief" in header_window, f"{fixture_name}: missing @brief in header"
-        assert "@details" in header_window, f"{fixture_name}: missing @details in header"
+        assert "@file" in header_window, f"{fixture_name}: missing @file in header"  # nosec B101
+        assert "@brief" in header_window, f"{fixture_name}: missing @brief in header"  # nosec B101
+        assert "@details" in header_window, f"{fixture_name}: missing @details in header"  # nosec B101
 
 
 def _fixture_language_from_path(fixture_path: Path) -> str:
@@ -499,7 +499,7 @@ class TestFixtureDoxygenFieldExtraction:
         construct_elements = [element for element in elements if not _is_comment_element(element)]
         comment_elements = [element for element in elements if _is_comment_element(element)]
 
-        assert construct_elements, f"No constructs extracted from fixture {fixture_name}"
+        assert construct_elements, f"No constructs extracted from fixture {fixture_name}"  # nosec B101
 
         for construct in construct_elements:
             expected_fields = _expected_doxygen_fields_for_construct(
@@ -507,7 +507,7 @@ class TestFixtureDoxygenFieldExtraction:
                 comment_elements,
                 construct_elements,
             )
-            assert construct.doxygen_fields == expected_fields, (
+            assert construct.doxygen_fields == expected_fields, (  # nosec B101
                 f"Unexpected Doxygen fields for fixture={fixture_name} "
                 f"type={construct.type_label} name={construct.name} "
                 f"lines={construct.line_start}-{construct.line_end}"

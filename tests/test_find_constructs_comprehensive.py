@@ -341,7 +341,7 @@ class TestFindConstructsComprehensive:
         """! @brief Verify EXPECTED_CONSTRUCTS covers all 20 supported languages."""
         required_languages = set(LANGUAGE_TAGS.keys())
         covered_languages = set(EXPECTED_CONSTRUCTS.keys())
-        assert required_languages == covered_languages, (
+        assert required_languages == covered_languages, (  # nosec B101
             f"Missing language coverage: "
             f"{required_languages - covered_languages}"
         )
@@ -353,7 +353,7 @@ class TestFindConstructsComprehensive:
         @param language Language identifier to test.
         """
         fixture_path = self.get_fixture_path(fixtures_dir, language)
-        assert fixture_path.exists(), f"Missing fixture for {language}: {fixture_path}"
+        assert fixture_path.exists(), f"Missing fixture for {language}: {fixture_path}"  # nosec B101
 
     @pytest.mark.parametrize("language", list(LANGUAGE_TAGS.keys()))
     def test_fixture_has_minimum_five_constructs_per_tag(self, fixtures_dir, language):
@@ -379,7 +379,7 @@ class TestFindConstructsComprehensive:
         required_tags = LANGUAGE_TAGS[language]
         for tag in sorted(required_tags):
             tag_count = len(names_by_tag.get(tag, set()))
-            assert tag_count >= 5, (
+            assert tag_count >= 5, (  # nosec B101
                 f"Fixture {language} has only {tag_count} constructs for {tag}. "
                 f"Expected at least 5."
             )
@@ -411,7 +411,7 @@ class TestFindConstructsComprehensive:
         names = sorted(
             set(re.findall(rf"{re.escape(tag)}: `([^`]+)`", all_constructs_output))
         )
-        assert len(names) >= 5, (
+        assert len(names) >= 5, (  # nosec B101
             f"Fixture {language} has only {len(names)} constructs for {tag}. "
             f"Expected at least 5."
         )
@@ -421,7 +421,7 @@ class TestFindConstructsComprehensive:
                 tag,
                 f"^{re.escape(construct_name)}$",
             )
-            assert f"{tag}: `{construct_name}`" in output, (
+            assert f"{tag}: `{construct_name}`" in output, (  # nosec B101
                 f"Missing extracted construct for {language}:{tag}:{construct_name}"
             )
 
@@ -434,7 +434,7 @@ class TestFindConstructsComprehensive:
 
         expected_classes = EXPECTED_CONSTRUCTS["python"]["CLASS"]
         for class_name in expected_classes:
-            assert f"CLASS: `{class_name}`" in output, f"Missing class: {class_name}"
+            assert f"CLASS: `{class_name}`" in output, f"Missing class: {class_name}"  # nosec B101
 
     def test_python_class_complete_extraction(self, fixtures_dir):
         """! @brief Test that CLASS extraction includes complete code without truncation."""
@@ -442,9 +442,9 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "CLASS", "^Config$")
 
         # Verify complete construct: Config class should include its methods
-        assert "def get(self, key: str, default: str = " in output, "Config class missing get method"
-        assert "def __post_init__(self) -> None:" in output, "Config class missing __post_init__ method"
-        assert 'raise ValueError("Config name cannot be empty")' in output, "Config class missing validation logic"
+        assert "def get(self, key: str, default: str = " in output, "Config class missing get method"  # nosec B101
+        assert "def __post_init__(self) -> None:" in output, "Config class missing __post_init__ method"  # nosec B101
+        assert 'raise ValueError("Config name cannot be empty")' in output, "Config class missing validation logic"  # nosec B101
 
     def test_python_function_extraction(self, fixtures_dir):
         """! @brief Test FUNCTION extraction from Python fixture."""
@@ -455,7 +455,7 @@ class TestFindConstructsComprehensive:
         # Test subset of key functions
         key_functions = {"regular_function", "async_function", "generator_function"}
         for func_name in key_functions:
-            assert f"FUNCTION: `{func_name}`" in output, f"Missing function: {func_name}"
+            assert f"FUNCTION: `{func_name}`" in output, f"Missing function: {func_name}"  # nosec B101
 
     def test_python_function_complete_extraction(self, fixtures_dir):
         """! @brief Test that FUNCTION extraction includes complete code without truncation."""
@@ -463,29 +463,29 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "FUNCTION", "^multi_return_paths$")
 
         # Verify complete construct: multi_return_paths should include all match cases from beginning to end
-        assert "match value:" in output, "Function missing match statement"
-        assert 'case 0:' in output, "Function missing case 0"
-        assert 'return "zero"' in output, "Function missing zero return"
-        assert "case n if n < 0:" in output, "Function missing negative case"
-        assert "return abs(n)" in output, "Function missing abs return"
-        assert "case n if n > 100:" in output, "Function missing > 100 case"
-        assert "return None" in output, "Function missing None return"
-        assert "case _:" in output, "Function missing default case"
-        assert "return str(value)" in output, "Function missing final return"
+        assert "match value:" in output, "Function missing match statement"  # nosec B101
+        assert 'case 0:' in output, "Function missing case 0"  # nosec B101
+        assert 'return "zero"' in output, "Function missing zero return"  # nosec B101
+        assert "case n if n < 0:" in output, "Function missing negative case"  # nosec B101
+        assert "return abs(n)" in output, "Function missing abs return"  # nosec B101
+        assert "case n if n > 100:" in output, "Function missing > 100 case"  # nosec B101
+        assert "return None" in output, "Function missing None return"  # nosec B101
+        assert "case _:" in output, "Function missing default case"  # nosec B101
+        assert "return str(value)" in output, "Function missing final return"  # nosec B101
 
     def test_python_decorator_pattern(self, fixtures_dir):
         """! @brief Test DECORATOR extraction with pattern matching."""
         fixture = str(self.get_fixture_path(fixtures_dir, "python"))
         output = find_constructs_in_files([fixture], "DECORATOR", "data.*")
 
-        assert "DECORATOR: `dataclass`" in output
+        assert "DECORATOR: `dataclass`" in output  # nosec B101
 
     def test_python_variable_extraction(self, fixtures_dir):
         """! @brief Test VARIABLE extraction from Python fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "python"))
         output = find_constructs_in_files([fixture], "VARIABLE", "MAX.*")
 
-        assert "VARIABLE: `MAX_RETRIES`" in output
+        assert "VARIABLE: `MAX_RETRIES`" in output  # nosec B101
 
     # ── C construct tests ─────────────────────────────────────────────────────
 
@@ -496,21 +496,21 @@ class TestFindConstructsComprehensive:
 
         expected_structs = EXPECTED_CONSTRUCTS["c"]["STRUCT"]
         for struct_name in expected_structs:
-            assert f"STRUCT: `{struct_name}`" in output, f"Missing struct: {struct_name}"
+            assert f"STRUCT: `{struct_name}`" in output, f"Missing struct: {struct_name}"  # nosec B101
 
     def test_c_union_extraction(self, fixtures_dir):
         """! @brief Test UNION extraction from C fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "c"))
         output = find_constructs_in_files([fixture], "UNION", ".*")
 
-        assert "UNION: `Data`" in output
+        assert "UNION: `Data`" in output  # nosec B101
 
     def test_c_enum_extraction(self, fixtures_dir):
         """! @brief Test ENUM extraction from C fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "c"))
         output = find_constructs_in_files([fixture], "ENUM", ".*")
 
-        assert "ENUM: `Color`" in output
+        assert "ENUM: `Color`" in output  # nosec B101
 
     def test_c_typedef_extraction(self, fixtures_dir):
         """! @brief Test TYPEDEF extraction from C fixture."""
@@ -521,7 +521,7 @@ class TestFindConstructsComprehensive:
         # not function pointer or struct typedefs
         expected_typedefs = {"my_int", "byte_t"}
         for typedef_name in expected_typedefs:
-            assert f"TYPEDEF: `{typedef_name}`" in output, f"Missing typedef: {typedef_name}"
+            assert f"TYPEDEF: `{typedef_name}`" in output, f"Missing typedef: {typedef_name}"  # nosec B101
 
     def test_c_macro_extraction(self, fixtures_dir):
         """! @brief Test MACRO extraction from C fixture."""
@@ -530,7 +530,7 @@ class TestFindConstructsComprehensive:
 
         expected_macros = {"MAX_SIZE", "CLAMP", "STRINGIFY"}
         for macro_name in expected_macros:
-            assert f"MACRO: `{macro_name}`" in output, f"Missing macro: {macro_name}"
+            assert f"MACRO: `{macro_name}`" in output, f"Missing macro: {macro_name}"  # nosec B101
 
     def test_c_function_extraction(self, fixtures_dir):
         """! @brief Test FUNCTION extraction from C fixture."""
@@ -539,7 +539,7 @@ class TestFindConstructsComprehensive:
 
         expected_functions = {"main", "greet", "factorial"}
         for func_name in expected_functions:
-            assert f"FUNCTION: `{func_name}`" in output, f"Missing function: {func_name}"
+            assert f"FUNCTION: `{func_name}`" in output, f"Missing function: {func_name}"  # nosec B101
 
     # ── Rust construct tests ──────────────────────────────────────────────────
 
@@ -550,14 +550,14 @@ class TestFindConstructsComprehensive:
 
         expected_structs = EXPECTED_CONSTRUCTS["rust"]["STRUCT"]
         for struct_name in expected_structs:
-            assert f"STRUCT: `{struct_name}`" in output, f"Missing struct: {struct_name}"
+            assert f"STRUCT: `{struct_name}`" in output, f"Missing struct: {struct_name}"  # nosec B101
 
     def test_rust_enum_extraction(self, fixtures_dir):
         """! @brief Test ENUM extraction from Rust fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "rust"))
         output = find_constructs_in_files([fixture], "ENUM", ".*")
 
-        assert "ENUM: `MyEnum`" in output
+        assert "ENUM: `MyEnum`" in output  # nosec B101
 
     def test_rust_trait_extraction(self, fixtures_dir):
         """! @brief Test TRAIT extraction from Rust fixture."""
@@ -566,14 +566,14 @@ class TestFindConstructsComprehensive:
 
         expected_traits = {"MyTrait", "Parser"}
         for trait_name in expected_traits:
-            assert f"TRAIT: `{trait_name}`" in output, f"Missing trait: {trait_name}"
+            assert f"TRAIT: `{trait_name}`" in output, f"Missing trait: {trait_name}"  # nosec B101
 
     def test_rust_impl_extraction(self, fixtures_dir):
         """! @brief Test IMPL extraction from Rust fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "rust"))
         output = find_constructs_in_files([fixture], "IMPL", "My.*")
 
-        assert "MyStruct" in output or "MyTrait" in output
+        assert "MyStruct" in output or "MyTrait" in output  # nosec B101
 
     def test_rust_macro_extraction(self, fixtures_dir):
         """! @brief Test MACRO extraction from Rust fixture."""
@@ -582,14 +582,14 @@ class TestFindConstructsComprehensive:
 
         expected_macros = {"hashmap", "my_macro"}
         for macro_name in expected_macros:
-            assert f"MACRO: `{macro_name}`" in output, f"Missing macro: {macro_name}"
+            assert f"MACRO: `{macro_name}`" in output, f"Missing macro: {macro_name}"  # nosec B101
 
     def test_rust_constant_extraction(self, fixtures_dir):
         """! @brief Test CONSTANT extraction from Rust fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "rust"))
         output = find_constructs_in_files([fixture], "CONSTANT", "MY.*")
 
-        assert "MY_CONST" in output or "MY_STATIC" in output
+        assert "MY_CONST" in output or "MY_STATIC" in output  # nosec B101
 
     def test_rust_type_alias_extraction(self, fixtures_dir):
         """! @brief Test TYPE_ALIAS extraction from Rust fixture."""
@@ -598,7 +598,7 @@ class TestFindConstructsComprehensive:
 
         expected_aliases = {"IoResult", "MyAlias"}
         for alias_name in expected_aliases:
-            assert f"TYPE_ALIAS: `{alias_name}`" in output, f"Missing type alias: {alias_name}"
+            assert f"TYPE_ALIAS: `{alias_name}`" in output, f"Missing type alias: {alias_name}"  # nosec B101
 
     # ── Additional language sampling tests ────────────────────────────────────
 
@@ -607,7 +607,7 @@ class TestFindConstructsComprehensive:
         fixture = str(self.get_fixture_path(fixtures_dir, "typescript"))
         output = find_constructs_in_files([fixture], "INTERFACE", ".*")
 
-        assert "INTERFACE: `User`" in output
+        assert "INTERFACE: `User`" in output  # nosec B101
 
     def test_typescript_type_alias_extraction(self, fixtures_dir):
         """! @brief Test TYPE_ALIAS extraction from TypeScript fixture."""
@@ -615,14 +615,14 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "TYPE_ALIAS", ".*")
 
         # TypeScript fixture should have type aliases
-        assert "TYPE_ALIAS:" in output
+        assert "TYPE_ALIAS:" in output  # nosec B101
 
     def test_java_class_extraction(self, fixtures_dir):
         """! @brief Test CLASS extraction from Java fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "java"))
         output = find_constructs_in_files([fixture], "CLASS", ".*")
 
-        assert "CLASS: `MyClass`" in output
+        assert "CLASS: `MyClass`" in output  # nosec B101
 
     def test_java_interface_extraction(self, fixtures_dir):
         """! @brief Test INTERFACE extraction from Java fixture."""
@@ -630,14 +630,14 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "INTERFACE", ".*")
 
         # Java fixture should have interfaces
-        assert "INTERFACE:" in output
+        assert "INTERFACE:" in output  # nosec B101
 
     def test_go_function_extraction(self, fixtures_dir):
         """! @brief Test FUNCTION extraction from Go fixture."""
         fixture = str(self.get_fixture_path(fixtures_dir, "go"))
         output = find_constructs_in_files([fixture], "FUNCTION", "main")
 
-        assert "FUNCTION: `main`" in output
+        assert "FUNCTION: `main`" in output  # nosec B101
 
     def test_go_struct_extraction(self, fixtures_dir):
         """! @brief Test STRUCT extraction from Go fixture."""
@@ -645,7 +645,7 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "STRUCT", ".*")
 
         # Go fixture should have structs
-        assert "STRUCT:" in output
+        assert "STRUCT:" in output  # nosec B101
 
     def test_cpp_class_extraction(self, fixtures_dir):
         """! @brief Test CLASS extraction from C++ fixture."""
@@ -653,7 +653,7 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "CLASS", ".*")
 
         # C++ fixture should have classes
-        assert "CLASS:" in output
+        assert "CLASS:" in output  # nosec B101
 
     def test_cpp_namespace_extraction(self, fixtures_dir):
         """! @brief Test NAMESPACE extraction from C++ fixture."""
@@ -661,7 +661,7 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "NAMESPACE", ".*")
 
         # C++ fixture should have namespaces
-        assert "NAMESPACE:" in output
+        assert "NAMESPACE:" in output  # nosec B101
 
     # ── Pattern matching tests ────────────────────────────────────────────────
 
@@ -672,13 +672,13 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "CLASS", "^Config$")
 
         # Verify complete as-is extraction: fields/methods and comments are preserved
-        assert "class Config:" in output, "Missing class declaration"
-        assert "Configuration data holder" in output, "As-is extraction must preserve the class docstring"
-        assert "name: str" in output, "Missing first field"
-        assert "debug: bool = False" in output, "Missing last field"
-        assert "def get(self, key: str" in output, "Missing get method"
-        assert "def __post_init__(self)" in output, "Missing __post_init__ method"
-        assert 'raise ValueError("Config name cannot be empty")' in output, "Missing validation at end"
+        assert "class Config:" in output, "Missing class declaration"  # nosec B101
+        assert "Configuration data holder" in output, "As-is extraction must preserve the class docstring"  # nosec B101
+        assert "name: str" in output, "Missing first field"  # nosec B101
+        assert "debug: bool = False" in output, "Missing last field"  # nosec B101
+        assert "def get(self, key: str" in output, "Missing get method"  # nosec B101
+        assert "def __post_init__(self)" in output, "Missing __post_init__ method"  # nosec B101
+        assert 'raise ValueError("Config name cannot be empty")' in output, "Missing validation at end"  # nosec B101
 
     def test_pattern_matching_case_sensitive(self, fixtures_dir):
         """! @brief Test case-sensitive regex pattern matching."""
@@ -686,7 +686,7 @@ class TestFindConstructsComprehensive:
 
         # Should match MAX_RETRIES but not max_retries
         output = find_constructs_in_files([fixture], "VARIABLE", "^MAX.*")
-        assert "MAX_RETRIES" in output
+        assert "MAX_RETRIES" in output  # nosec B101
 
     def test_pattern_matching_anchored(self, fixtures_dir):
         """! @brief Test anchored regex patterns."""
@@ -694,11 +694,11 @@ class TestFindConstructsComprehensive:
 
         # Exact match for 'main' function
         output = find_constructs_in_files([fixture], "FUNCTION", "^main$")
-        assert "FUNCTION: `main`" in output
+        assert "FUNCTION: `main`" in output  # nosec B101
         # Should not match min_val or other functions containing 'main'
         lines = output.split("\n")
         main_lines = [line for line in lines if "FUNCTION:" in line]
-        assert len(main_lines) <= 2  # Header line + main function
+        assert len(main_lines) <= 2  # Header line + main function  # nosec B101
 
     def test_multiple_tags_extraction(self, fixtures_dir):
         """! @brief Test extraction with multiple tag filter."""
@@ -706,7 +706,7 @@ class TestFindConstructsComprehensive:
 
         # Extract both classes and functions
         output = find_constructs_in_files([fixture], "CLASS|FUNCTION", "My.*")
-        assert "CLASS: `MyClass`" in output
+        assert "CLASS: `MyClass`" in output  # nosec B101
         # Should also find functions starting with 'my' or 'My'
 
     def test_line_numbers_included_by_default(self, fixtures_dir):
@@ -714,7 +714,7 @@ class TestFindConstructsComprehensive:
         fixture = str(self.get_fixture_path(fixtures_dir, "python"))
         output = find_constructs_in_files([fixture], "CLASS", "MyClass")
 
-        assert "1:" in output  # Check for <n>: format
+        assert "1:" in output  # Check for <n>: format  # nosec B101
 
     def test_extraction_preserves_comments_as_is(self, fixtures_dir):
         """! @brief SRS-609: extraction must reproduce source lines as-is, comments included."""
@@ -722,8 +722,8 @@ class TestFindConstructsComprehensive:
         output = find_constructs_in_files([fixture], "CLASS", "MyClass")
 
         # As-is extraction keeps the docstring content and original line numbers
-        assert "Class docstring for MyClass." in output
-        assert "62: class MyClass:" in output
+        assert "Class docstring for MyClass." in output  # nosec B101
+        assert "62: class MyClass:" in output  # nosec B101
 
     # ── Error and edge case tests ─────────────────────────────────────────────
 

@@ -27,7 +27,7 @@ import io
 import json
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import tempfile
 import unittest
 from pathlib import Path
@@ -73,18 +73,18 @@ EXPECTED_PROMPTS = sorted(
 
 def make_git_repo(path: Path) -> None:
     """Initialize a deterministic git repository for command-level tests."""
-    subprocess.run(["git", "init"], cwd=str(path), capture_output=True, check=False)
-    subprocess.run(
+    subprocess.run(["git", "init"], cwd=str(path), capture_output=True, check=False)  # nosec B603 B607
+    subprocess.run(  # nosec B603 B607
         ["git", "config", "user.email", "tests@example.com"],
         cwd=str(path),
         capture_output=True, check=False,
     )
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "config", "user.name", "tests"],
         cwd=str(path),
         capture_output=True, check=False,
     )
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "commit", "--allow-empty", "-m", "init"],
         cwd=str(path),
         capture_output=True, check=False,
@@ -900,43 +900,43 @@ class TestUserLevelPathHelpers(unittest.TestCase):
     """SRS-381..SRS-386/SRS-462/SRS-463/SRS-486: user-level skills path helpers."""
 
     def test_get_global_config_path_under_home(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):
+        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):  # nosec B108
             path = cli.get_global_config_path()
-        self.assertEqual(path, Path("/tmp/testhome/.config/cli-usereq/config.json"))
+        self.assertEqual(path, Path("/tmp/testhome/.config/cli-usereq/config.json"))  # nosec B108
 
     def test_provider_skills_roots(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):
+        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):  # nosec B108
             self.assertEqual(
                 cli.provider_skills_root("antigravity"),
-                Path("/tmp/testhome/.gemini/config/skills"),
+                Path("/tmp/testhome/.gemini/config/skills"),  # nosec B108
             )
             self.assertEqual(
                 cli.provider_skills_root("claude"),
-                Path("/tmp/testhome/.claude/skills"),
+                Path("/tmp/testhome/.claude/skills"),  # nosec B108
             )
             self.assertEqual(
                 cli.provider_skills_root("codex"),
-                Path("/tmp/testhome/.codex/skills"),
+                Path("/tmp/testhome/.codex/skills"),  # nosec B108
             )
             self.assertEqual(
                 cli.provider_skills_root("copilot"),
-                Path("/tmp/testhome/.copilot/skills"),
+                Path("/tmp/testhome/.copilot/skills"),  # nosec B108
             )
             self.assertEqual(
                 cli.provider_skills_root("openclaw"),
-                Path("/tmp/testhome/.openclaw/workspace/skills"),
+                Path("/tmp/testhome/.openclaw/workspace/skills"),  # nosec B108
             )
             self.assertEqual(
                 cli.provider_skills_root("opencode"),
-                Path("/tmp/testhome/.config/opencode/skills"),
+                Path("/tmp/testhome/.config/opencode/skills"),  # nosec B108
             )
             self.assertEqual(
                 cli.provider_skills_root("pi"),
-                Path("/tmp/testhome/.pi/agent/skills"),
+                Path("/tmp/testhome/.pi/agent/skills"),  # nosec B108
             )
 
     def test_provider_skills_path_renders_home_relative(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):
+        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):  # nosec B108
             self.assertEqual(cli.provider_skills_path("pi"), "~/.pi/agent/skills")
             self.assertEqual(cli.provider_skills_path("codex"), "~/.codex/skills")
             self.assertEqual(cli.provider_skills_path("copilot"), "~/.copilot/skills")
@@ -964,7 +964,7 @@ class TestUserLevelPathHelpers(unittest.TestCase):
             )
 
     def test_unknown_provider_raises(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")), self.assertRaises(cli.ReqError):
+        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")), self.assertRaises(cli.ReqError):  # nosec B108
             cli.provider_skills_root("bogus")
 
 
@@ -1196,12 +1196,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(rc, 0)
             self.assertFalse(wt_path.exists())
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-roundtrip-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1229,7 +1229,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             )
             self.assertNotEqual(rc, 0)
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 [
                     "git",
                     "worktree",
@@ -1240,7 +1240,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-partial-full"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1313,12 +1313,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(rc, 0)
             self.assertTrue((wt_path / ".venv" / "pyvenv.cfg").exists())
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-venv-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1347,12 +1347,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(rc, 0)
             self.assertFalse((wt_path / ".venv").exists())
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-noven-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1384,12 +1384,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(rc, 0)
             self.assertFalse((wt_path / ".venv").exists())
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-nofb-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1421,12 +1421,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(rc, 0)
             self.assertTrue((wt_path / "node_modules" / "probe.js").exists())
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-nm-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1455,12 +1455,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(rc, 0)
             self.assertFalse((wt_path / "node_modules").exists())
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-nonm-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1492,12 +1492,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             self.assertEqual(rc, 0)
             self.assertFalse((wt_path / "node_modules").exists())
         finally:
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
             )
-            subprocess.run(
+            subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", "usereq-nonmgit-wt"],
                 cwd=str(self.TEST_DIR),
                 capture_output=True, check=False,
@@ -1730,7 +1730,7 @@ class TestLegacyProjectConfigMigration(HomeIsolatedTestCase):
                 "tests-dir": "tests",
                 "src-dir": ["src", "lib"],
                 "base-path": str(self.TEST_DIR),
-                "guidelines-dir": "/tmp/guidelines",
+                "guidelines-dir": "/tmp/guidelines",  # nosec B108
             }
         )
         self.create_docs("docs")

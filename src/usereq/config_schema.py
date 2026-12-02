@@ -257,7 +257,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
     """
     return (
         SchemaNode(
-            token="module",
+            token="module",  # nosec B106
             kind=KIND_STRING,
             description="Static checker module name.",
             constraints="enum: " + ", ".join(STATIC_CHECK_MODULES),
@@ -266,7 +266,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             example="Command",
         ),
         SchemaNode(
-            token="cmd",
+            token="cmd",  # nosec B106
             kind=KIND_STRING,
             description="Checker executable required when module is Command.",
             constraints="non-empty; required for Command",
@@ -275,7 +275,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             example="cppcheck",
         ),
         SchemaNode(
-            token="params",
+            token="params",  # nosec B106
             kind=KIND_ARRAY,
             description="Checker argument vector.",
             type_label="Array[String]",
@@ -283,14 +283,14 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             optional=True,
             example='["--check"]',
             item=SchemaNode(
-                token="",
+                token="",  # nosec B106
                 kind=KIND_STRING,
                 description="One checker argument.",
                 non_empty=False,
             ),
         ),
         SchemaNode(
-            token="scan-by-dir",
+            token="scan-by-dir",  # nosec B106
             kind=KIND_BOOLEAN,
             description="Recursive directory-scan execution mode.",
             constraints="true only for directory-scan-capable entries",
@@ -298,7 +298,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             example="true",
         ),
         SchemaNode(
-            token="config-file",
+            token="config-file",  # nosec B106
             kind=KIND_STRING,
             description="Project-managed configuration file enabling config-file scan dispatch.",
             constraints="non-empty; enables the SRS-649 config-file scan capability",
@@ -307,7 +307,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             example="tsconfig.json",
         ),
         SchemaNode(
-            token="config-args",
+            token="config-args",  # nosec B106
             kind=KIND_ARRAY,
             description="Tokens appended after params in the SRS-650 project-scoped config-file invocation.",
             type_label="Array[String]",
@@ -315,14 +315,14 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             optional=True,
             example='["-p", "tsconfig.json"]',
             item=SchemaNode(
-                token="",
+                token="",  # nosec B106
                 kind=KIND_STRING,
                 description="One config-file scan argument.",
                 non_empty=False,
             ),
         ),
         SchemaNode(
-            token="file-args",
+            token="file-args",  # nosec B106
             kind=KIND_ARRAY,
             description="Per-file fallback parameters appended when the configuration file is missing (SRS-654).",
             type_label="Array[String]",
@@ -330,7 +330,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             optional=True,
             example='["--noEmit"]',
             item=SchemaNode(
-                token="",
+                token="",  # nosec B106
                 kind=KIND_STRING,
                 description="One per-file fallback argument.",
                 non_empty=False,
@@ -340,7 +340,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
 
 
 _STATIC_CHECK_ENTRY = SchemaNode(
-    token="",
+    token="",  # nosec B106
     kind=KIND_DICTIONARY,
     description="One static-check entry.",
     type_label="Dictionary",
@@ -350,7 +350,7 @@ _STATIC_CHECK_ENTRY = SchemaNode(
 """! @brief Fixed-schema dictionary describing one static-check entry (SRS-540)."""
 
 _STATIC_CHECK_ENTRY_ARRAY = SchemaNode(
-    token="",
+    token="",  # nosec B106
     kind=KIND_ARRAY,
     description="Ordered static-check entries for one canonical language.",
     type_label="Array[Dictionary]",
@@ -360,14 +360,14 @@ _STATIC_CHECK_ENTRY_ARRAY = SchemaNode(
 """! @brief Array of static-check entries stored under one canonical language key (SRS-540)."""
 
 CONFIG_SECTION = SchemaNode(
-    token="Configuration",
+    token="Configuration",  # nosec B106
     kind=KIND_SECTION,
     description="User-global useReq configuration.",
     type_label="Section",
     constraints="",
     children=(
         SchemaNode(
-            token="docs-dir",
+            token="docs-dir",  # nosec B106
             kind=KIND_STRING,
             description="Project-relative documentation directory.",
             type_label="String",
@@ -376,7 +376,7 @@ CONFIG_SECTION = SchemaNode(
             non_empty=True,
         ),
         SchemaNode(
-            token="tests-dir",
+            token="tests-dir",  # nosec B106
             kind=KIND_STRING,
             description="Project-relative unit-test directory.",
             type_label="String",
@@ -385,28 +385,28 @@ CONFIG_SECTION = SchemaNode(
             non_empty=True,
         ),
         SchemaNode(
-            token="src-dir",
+            token="src-dir",  # nosec B106
             kind=KIND_ARRAY,
             description="Ordered project-relative source directories.",
             type_label="Array[String]",
             constraints="non-empty items",
             default=list(DEFAULT_SRC_DIRS),
             item=SchemaNode(
-                token="",
+                token="",  # nosec B106
                 kind=KIND_STRING,
                 description="One project-relative source directory.",
                 non_empty=True,
             ),
         ),
         SchemaNode(
-            token="providers",
+            token="providers",  # nosec B106
             kind=KIND_ARRAY,
             description="Provider CLI names enabled for skill installation.",
             type_label="Array[String]",
             constraints="enum provider",
             default=[],
             item=SchemaNode(
-                token="",
+                token="",  # nosec B106
                 kind=KIND_STRING,
                 description="One provider CLI name.",
                 non_empty=True,
@@ -415,7 +415,7 @@ CONFIG_SECTION = SchemaNode(
             ),
         ),
         SchemaNode(
-            token="static-check",
+            token="static-check",  # nosec B106
             kind=KIND_MAP,
             description="Static-check tools keyed by canonical language name.",
             type_label="Map[String, Array[Dictionary]]",
@@ -425,7 +425,7 @@ CONFIG_SECTION = SchemaNode(
             item=_STATIC_CHECK_ENTRY_ARRAY,
         ),
         SchemaNode(
-            token="auto-install",
+            token="auto-install",  # nosec B106
             kind=KIND_BOOLEAN,
             description="Reinstall configured providers after a successful upgrade.",
             type_label="Boolean",

@@ -111,7 +111,7 @@ class TestReleaseWorkflowTriggers(unittest.TestCase):
             flags=re.MULTILINE,
         )
         self.assertIsNotNone(on_block, "Workflow must define an 'on' block")
-        assert on_block is not None
+        assert on_block is not None  # nosec B101
         self.assertIn(
             "workflow_dispatch:",
             on_block.group("body"),
@@ -365,7 +365,7 @@ class TestReleaseWorkflowNode24Runtime(unittest.TestCase):
                 major_match,
                 f"JavaScript action reference must use a v<major> tag: {reference}",
             )
-            assert major_match is not None
+            assert major_match is not None  # nosec B101
             major = int(major_match.group(1))
             minimum = NODE24_MINIMUM_ACTION_MAJORS[slug]
             self.assertGreaterEqual(

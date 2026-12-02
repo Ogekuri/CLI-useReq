@@ -14,7 +14,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tomllib
 from pathlib import Path
@@ -58,13 +58,13 @@ def _read_uv_lock_packages() -> set[str]:
 
     lock_data = tomllib.loads(UV_LOCK_PATH.read_text(encoding="utf-8"))
     package_entries = lock_data.get("package", [])
-    assert isinstance(package_entries, list), "uv.lock must define a [[package]] list"
+    assert isinstance(package_entries, list), "uv.lock must define a [[package]] list"  # nosec B101
     package_names = {
         _normalize_requirement_name(entry["name"])
         for entry in package_entries
         if isinstance(entry, dict) and isinstance(entry.get("name"), str)
     }
-    assert package_names, "uv.lock must define at least one package name"
+    assert package_names, "uv.lock must define at least one package name"  # nosec B101
     return package_names
 
 
@@ -76,8 +76,8 @@ def test_repository_uses_uv_lock_and_omits_requirements_txt() -> None:
     @satisfies SRS-055
     """
 
-    assert UV_LOCK_PATH.exists(), "uv.lock must exist at repository root"
-    assert not REQUIREMENTS_PATH.exists(), "requirements.txt must not exist at repository root"
+    assert UV_LOCK_PATH.exists(), "uv.lock must exist at repository root"  # nosec B101
+    assert not REQUIREMENTS_PATH.exists(), "requirements.txt must not exist at repository root"  # nosec B101
 
 
 def test_gitignore_unignores_uv_lock_and_not_requirements_txt() -> None:
@@ -89,8 +89,8 @@ def test_gitignore_unignores_uv_lock_and_not_requirements_txt() -> None:
     """
 
     content = GITIGNORE_PATH.read_text(encoding="utf-8")
-    assert "!uv.lock" in content, ".gitignore must include !uv.lock unignore rule"
-    assert (
+    assert "!uv.lock" in content, ".gitignore must include !uv.lock unignore rule"  # nosec B101
+    assert (  # nosec B101
         "!requirements.txt" not in content
     ), ".gitignore must not include !requirements.txt unignore rule"
 
@@ -111,7 +111,7 @@ def test_pyproject_dependencies_are_present_in_uv_lock() -> None:
         for entry in project_dependencies
     }
     uv_lock_packages = _read_uv_lock_packages()
-    assert pyproject_packages <= uv_lock_packages, (
+    assert pyproject_packages <= uv_lock_packages, (  # nosec B101
         f"pyproject.toml declares packages not represented in uv.lock: "
         f"{sorted(pyproject_packages - uv_lock_packages)}"
     )
@@ -134,7 +134,7 @@ def test_pyproject_dependencies_exclude_ruff_and_pyright() -> None:
         for entry in project_dependencies
     }
     bundled_static_tools = {"ruff", "pyright"} & normalized_deps
-    assert not bundled_static_tools, (
+    assert not bundled_static_tools, (  # nosec B101
         f"pyproject.toml [project].dependencies must not bundle static-analysis "
         f"tools, found: {sorted(bundled_static_tools)}"
     )
@@ -143,7 +143,7 @@ def test_pyproject_dependencies_exclude_ruff_and_pyright() -> None:
         for entry in pyproject_data.get("dependency-groups", {}).get("dev", [])
         if isinstance(entry, str)
     }
-    assert {"ruff", "pyright"} <= dev_packages, (
+    assert {"ruff", "pyright"} <= dev_packages, (  # nosec B101
         f"[dependency-groups].dev must declare ruff and pyright, found: "
         f"{sorted(dev_packages)}"
     )
@@ -157,15 +157,15 @@ def test_req_sh_executes_cli_with_uv_run() -> None:
     """
 
     content = REQ_SCRIPT_PATH.read_text(encoding="utf-8")
-    assert "exec uv run" in content
-    assert "python -m usereq.cli" in content
-    assert '"$@"' in content
-    assert "virtualenv" not in content
-    assert "pip install -r" not in content
-    assert "/bin/activate" not in content
-    assert "${VENVDIR}/bin/python3" not in content
-    assert "REQ_HASH_FILE=" not in content
-    assert "sha256sum" not in content
+    assert "exec uv run" in content  # nosec B101
+    assert "python -m usereq.cli" in content  # nosec B101
+    assert '"$@"' in content  # nosec B101
+    assert "virtualenv" not in content  # nosec B101
+    assert "pip install -r" not in content  # nosec B101
+    assert "/bin/activate" not in content  # nosec B101
+    assert "${VENVDIR}/bin/python3" not in content  # nosec B101
+    assert "REQ_HASH_FILE=" not in content  # nosec B101
+    assert "sha256sum" not in content  # nosec B101
 
 
 def test_req_sh_forwards_git_base_argument(tmp_path: Path) -> None:
@@ -181,7 +181,7 @@ def test_req_sh_forwards_git_base_argument(tmp_path: Path) -> None:
 
     target_cwd = tmp_path / "external-project"
     target_cwd.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         [str(REQ_SCRIPT_PATH), "git-check", "--git-base", str(target_cwd)],
         cwd=target_cwd,
         capture_output=True,
@@ -189,8 +189,8 @@ def test_req_sh_forwards_git_base_argument(tmp_path: Path) -> None:
         check=False,
     )
 
-    assert result.returncode != 0
-    assert "is not inside a git repository" in result.stderr
+    assert result.returncode != 0  # nosec B101
+    assert "is not inside a git repository" in result.stderr  # nosec B101
 
 
 def test_python_module_cli_entrypoint_emits_no_runpy_runtimewarning() -> None:
@@ -207,7 +207,7 @@ def test_python_module_cli_entrypoint_emits_no_runpy_runtimewarning() -> None:
     if existing_pythonpath:
         composed_pythonpath = f"{composed_pythonpath}:{existing_pythonpath}"
     env = {**os.environ, "PYTHONPATH": composed_pythonpath}
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         [sys.executable, "-m", "usereq.cli", "--ver"],
         cwd=REPO_ROOT,
         env=env,
@@ -216,9 +216,9 @@ def test_python_module_cli_entrypoint_emits_no_runpy_runtimewarning() -> None:
         check=False,
     )
 
-    assert result.returncode == 0, result.stderr
-    assert "RuntimeWarning" not in result.stderr, result.stderr
-    assert "usereq.cli" not in result.stderr, result.stderr
+    assert result.returncode == 0, result.stderr  # nosec B101
+    assert "RuntimeWarning" not in result.stderr, result.stderr  # nosec B101
+    assert "usereq.cli" not in result.stderr, result.stderr  # nosec B101
 
 
 def test_python_module_cli_executes_main_for_ver_flag() -> None:
@@ -234,7 +234,7 @@ def test_python_module_cli_executes_main_for_ver_flag() -> None:
     if existing_pythonpath:
         composed_pythonpath = f"{composed_pythonpath}:{existing_pythonpath}"
     env = {**os.environ, "PYTHONPATH": composed_pythonpath}
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         [sys.executable, "-m", "usereq.cli", "--ver"],
         cwd=REPO_ROOT,
         env=env,
@@ -243,8 +243,8 @@ def test_python_module_cli_executes_main_for_ver_flag() -> None:
         check=False,
     )
 
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip(), "Expected version output on stdout for --ver"
+    assert result.returncode == 0, result.stderr  # nosec B101
+    assert result.stdout.strip(), "Expected version output on stdout for --ver"  # nosec B101
 
 
 def test_readme_includes_requirements_section_with_uv_tool() -> None:
@@ -255,8 +255,8 @@ def test_readme_includes_requirements_section_with_uv_tool() -> None:
     """
 
     content = README_PATH.read_text(encoding="utf-8")
-    assert "## Requirements" in content
-    assert "Astral `uv` tool is required" in content
+    assert "## Requirements" in content  # nosec B101
+    assert "Astral `uv` tool is required" in content  # nosec B101
 
 
 def _get_package_data_patterns() -> list[str]:
@@ -298,7 +298,7 @@ def test_package_data_covers_required_operational_resource_subdirectories() -> N
             covered_dirs.add(parts[1])
 
     missing = REQUIRED_OPERATIONAL_RESOURCE_SUBDIRS - covered_dirs
-    assert not missing, (
+    assert not missing, (  # nosec B101
         "Required operational resource subdirectories not covered by package-data: "
         f"{sorted(missing)}. Required: {sorted(REQUIRED_OPERATIONAL_RESOURCE_SUBDIRS)}, "
         f"Covered: {sorted(covered_dirs)}"
@@ -330,7 +330,7 @@ def test_package_data_patterns_reference_existing_directories() -> None:
             continue
 
     nonexistent = referenced_dirs - existing_dirs
-    assert not nonexistent, (
+    assert not nonexistent, (  # nosec B101
         f"Package-data references non-existent resource directories: {sorted(nonexistent)}. "
         f"Existing: {sorted(existing_dirs)}"
     )
@@ -353,7 +353,7 @@ def test_package_data_matches_actual_resource_files() -> None:
         ):
             all_resource_files.append(child)
 
-    assert all_resource_files, "No resource files found under src/usereq/resources/"
+    assert all_resource_files, "No resource files found under src/usereq/resources/"  # nosec B101
 
     unmatched: list[str] = []
     for resource_file in all_resource_files:
@@ -362,7 +362,7 @@ def test_package_data_matches_actual_resource_files() -> None:
         if not matched:
             unmatched.append(rel_path)
 
-    assert not unmatched, (
+    assert not unmatched, (  # nosec B101
         f"Resource files not matched by any package-data pattern: {sorted(unmatched)}"
     )
 
@@ -378,7 +378,7 @@ def test_pyproject_project_name_matches_pypi_trusted_publisher() -> None:
 
     pyproject_data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
     project_name = pyproject_data["project"]["name"]
-    assert project_name == "cli-usereq", (
+    assert project_name == "cli-usereq", (  # nosec B101
         f"pyproject.toml [project].name must be cli-usereq to match the registered "
         f"PyPI trusted publisher, found: {project_name!r}"
     )
@@ -395,16 +395,16 @@ def test_pyproject_declares_ogekuri_author_and_repository_urls() -> None:
     pyproject_data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
     authors = pyproject_data["project"]["authors"]
     author_names = {author.get("name") for author in authors}
-    assert "Ogekuri" in author_names, (
+    assert "Ogekuri" in author_names, (  # nosec B101
         f"pyproject.toml [project].authors must declare Ogekuri, found: {sorted(author_names)}"
     )
 
     project_urls = pyproject_data["project"]["urls"]
     expected_url = "https://github.com/Ogekuri/CLI-useReq"
-    assert project_urls.get("Homepage") == expected_url, (
+    assert project_urls.get("Homepage") == expected_url, (  # nosec B101
         f"[project.urls] Homepage must be {expected_url}, found: {project_urls.get('Homepage')!r}"
     )
-    assert project_urls.get("Repository") == expected_url, (
+    assert project_urls.get("Repository") == expected_url, (  # nosec B101
         f"[project.urls] Repository must be {expected_url}, found: {project_urls.get('Repository')!r}"
     )
 
@@ -419,7 +419,7 @@ def test_pyproject_does_not_define_unsupported_uv_forms_section() -> None:
 
     pyproject_data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
     uv_settings = pyproject_data.get("tool", {}).get("uv", {})
-    assert "forms" not in uv_settings, (
+    assert "forms" not in uv_settings, (  # nosec B101
         "pyproject.toml MUST NOT define [tool.uv.forms.*] because current uv "
         "settings schema rejects `forms` and emits runtime warnings."
     )
@@ -434,13 +434,13 @@ def test_pyproject_license_uses_spdx_expression_with_license_file() -> None:
 
     pyproject_data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
     project = pyproject_data["project"]
-    assert project.get("license") == "GPL-3.0-only", (
+    assert project.get("license") == "GPL-3.0-only", (  # nosec B101
         f"pyproject.toml [project].license must be the SPDX string GPL-3.0-only, found: {project.get('license')!r}"
     )
-    assert project.get("license-files") == ["LICENSE"], (
+    assert project.get("license-files") == ["LICENSE"], (  # nosec B101
         f"pyproject.toml [project].license-files must be ['LICENSE'], found: {project.get('license-files')!r}"
     )
-    assert (REPO_ROOT / "LICENSE").is_file(), "LICENSE file must exist at repository root"
+    assert (REPO_ROOT / "LICENSE").is_file(), "LICENSE file must exist at repository root"  # nosec B101
 
 
 def test_pyproject_pytest_is_declared_only_as_development_dependency() -> None:
@@ -463,16 +463,16 @@ def test_pyproject_pytest_is_declared_only_as_development_dependency() -> None:
         for entry in dev_entries
         if isinstance(entry, str)
     }
-    assert "pytest" not in runtime_packages, (
+    assert "pytest" not in runtime_packages, (  # nosec B101
         "pytest must not be a runtime dependency in [project].dependencies"
     )
-    assert not ({"ruff", "pyright"} & runtime_packages), (
+    assert not ({"ruff", "pyright"} & runtime_packages), (  # nosec B101
         f"ruff and pyright must not be runtime dependencies, found: {sorted(runtime_packages)}"
     )
-    assert {"ruff", "pyright"} <= dev_packages, (
+    assert {"ruff", "pyright"} <= dev_packages, (  # nosec B101
         f"ruff and pyright must be dev dependencies, found: {sorted(dev_packages)}"
     )
-    assert "pytest" in dev_packages, (
+    assert "pytest" in dev_packages, (  # nosec B101
         f"[dependency-groups].dev must declare pytest, found: {sorted(dev_packages)}"
     )
 
@@ -491,7 +491,7 @@ def test_pyproject_build_system_requires_pep639_capable_setuptools() -> None:
         for match in (re.match(r"^setuptools\s*>=\s*([0-9]+)", entry) for entry in requires)
         if match is not None
     ]
-    assert floors and max(floors) >= 77, (
+    assert floors and max(floors) >= 77, (  # nosec B101
         f"[build-system].requires must pin setuptools>=77, found: {requires!r}"
     )
 
@@ -505,17 +505,17 @@ def test_manifest_prunes_generated_egg_info_from_sdist() -> None:
     """
 
     manifest_path = REPO_ROOT / "MANIFEST.in"
-    assert manifest_path.is_file(), "MANIFEST.in must exist at repository root"
+    assert manifest_path.is_file(), "MANIFEST.in must exist at repository root"  # nosec B101
     manifest_lines = [
         line.strip() for line in manifest_path.read_text(encoding="utf-8").splitlines()
     ]
-    assert "prune src/*.egg-info" in manifest_lines, (
+    assert "prune src/*.egg-info" in manifest_lines, (  # nosec B101
         f"MANIFEST.in must prune src/*.egg-info, found lines: {manifest_lines!r}"
     )
     gitignore_lines = [
         line.strip() for line in GITIGNORE_PATH.read_text(encoding="utf-8").splitlines()
     ]
-    assert "!MANIFEST.in" in gitignore_lines, (
+    assert "!MANIFEST.in" in gitignore_lines, (  # nosec B101
         ".gitignore must re-include MANIFEST.in so the tracked manifest is versionable"
     )
 
@@ -537,7 +537,7 @@ def test_gitignore_default_exclusion_precedes_reinclusion_rules() -> None:
     """
     rules = [line for line in _gitignore_lines() if line and not line.startswith("#")]
     first_reinclusion = next(index for index, rule in enumerate(rules) if rule.startswith("!"))
-    assert "/*" in rules[:first_reinclusion], (
+    assert "/*" in rules[:first_reinclusion], (  # nosec B101
         ".gitignore must exclude everything by default before any !-re-inclusion rule"
     )
 
@@ -559,8 +559,8 @@ def test_gitignore_reincludes_dist_directory_and_contents() -> None:
         if "Exlucde specific files and directories" in line
     )
     include_section = lines[include_index:exclude_index]
-    assert "!dist/" in include_section, ".gitignore include section must contain !dist/"
-    assert "!dist/**/*" in include_section, (
+    assert "!dist/" in include_section, ".gitignore include section must contain !dist/"  # nosec B101
+    assert "!dist/**/*" in include_section, (  # nosec B101
         ".gitignore include section must contain !dist/**/*"
     )
 
@@ -576,7 +576,7 @@ def test_gitignore_contains_no_dist_exclusion_rule() -> None:
         line for line in _gitignore_lines()
         if line and not line.startswith(("#", "!")) and line.lstrip("/").startswith("dist")
     ]
-    assert offending == [], f".gitignore must not exclude dist/, found rules: {offending!r}"
+    assert offending == [], f".gitignore must not exclude dist/, found rules: {offending!r}"  # nosec B101
 
 
 def test_gitignore_leaves_dist_artifacts_unignored_by_git() -> None:
@@ -596,8 +596,8 @@ def test_gitignore_leaves_dist_artifacts_unignored_by_git() -> None:
         "dist/nested/tracked.whl",
     ]
     for sample_path in sample_paths:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 B607
             ["git", "-C", str(REPO_ROOT), "check-ignore", "--no-index", "-q", "--", sample_path],
             capture_output=True, check=False,
         )
-        assert result.returncode == 1, f"git must not ignore {sample_path}"
+        assert result.returncode == 1, f"git must not ignore {sample_path}"  # nosec B101

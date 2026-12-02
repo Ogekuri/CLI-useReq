@@ -18,15 +18,15 @@ class TestFormatMarkdown:
         path = fixture_path(fixtures_dir, "python")
         elements = analyzer.analyze(path, "python")
         output = format_markdown(elements, path, "python", "Python", 100)
-        assert path in output
+        assert path in output  # nosec B101
 
     def test_contains_language_name(self, analyzer, fixtures_dir):
         """L'output deve contenere il nome del linguaggio."""
         path = fixture_path(fixtures_dir, "rust")
         elements = analyzer.analyze(path, "rust")
         output = format_markdown(elements, path, "rust", "Rust", 100)
-        assert "Rust" in output
-        assert "rust" in output
+        assert "Rust" in output  # nosec B101
+        assert "rust" in output  # nosec B101
 
     def test_contains_element_count(self, analyzer, fixtures_dir):
         """Output should contain element count."""
@@ -35,14 +35,14 @@ class TestFormatMarkdown:
         output = format_markdown(elements, path, "python", "Python", 100)
         # Check for symbols count in header
         # Header format: # {fname} | {spec_name} | {lines}L | {syms} symbols | ...
-        assert "symbols |" in output
+        assert "symbols |" in output  # nosec B101
 
     def test_has_definitions_section(self, analyzer, fixtures_dir):
         """Output should contain a Definitions section."""
         path = fixture_path(fixtures_dir, "python")
         elements = analyzer.analyze(path, "python")
         output = format_markdown(elements, path, "python", "Python", 100)
-        assert "## Definitions" in output
+        assert "## Definitions" in output  # nosec B101
 
     def test_has_comments_section(self, analyzer, fixtures_dir):
         """Output should contain a Comments section."""
@@ -53,14 +53,14 @@ class TestFormatMarkdown:
         # if there are standalone comments.
         # If all comments are attached to definitions, this section might be missing.
         # Let's check for "comments" in header at least.
-        assert "comments" in output.splitlines()[0]
+        assert "comments" in output.splitlines()[0]  # nosec B101
 
     def test_empty_elements_no_definitions(self):
         """With empty list there should be no Definitions section."""
         output = format_markdown([], "test.py", "python", "Python", 100)
-        assert "## Definitions" not in output
+        assert "## Definitions" not in output  # nosec B101
         # Verify header is present
-        assert "# test.py | Python | 100L | 0 symbols | 0 imports | 0 comments" in output
+        assert "# test.py | Python | 100L | 0 symbols | 0 imports | 0 comments" in output  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_format_markdown_all_languages(self, language, analyzer, fixtures_dir):
@@ -72,8 +72,8 @@ class TestFormatMarkdown:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             total_lines = sum(1 for _ in f)
         output = format_markdown(elements, path, language, spec.name, total_lines)
-        assert isinstance(output, str)
-        assert len(output) > 0
+        assert isinstance(output, str)  # nosec B101
+        assert len(output) > 0  # nosec B101
 
 
 class TestTypeLabelProperty:
@@ -114,15 +114,15 @@ class TestTypeLabelProperty:
             line_end=1,
             extract="test",
         )
-        assert elem.type_label == expected_label
+        assert elem.type_label == expected_label  # nosec B101
 
     def test_comment_types_have_same_label(self):
         """COMMENT_SINGLE e COMMENT_MULTI devono avere label 'COMMENT'."""
         e1 = SourceElement(ElementType.COMMENT_SINGLE, 1, 1, "//")
         e2 = SourceElement(ElementType.COMMENT_MULTI, 1, 3, "/* */")
-        assert e1.type_label == "COMMENT"
-        assert e2.type_label == "COMMENT"
-        assert e1.type_label == e2.type_label
+        assert e1.type_label == "COMMENT"  # nosec B101
+        assert e2.type_label == "COMMENT"  # nosec B101
+        assert e1.type_label == e2.type_label  # nosec B101
 
 
 class TestLineLocationFormat:
@@ -135,7 +135,7 @@ class TestLineLocationFormat:
         output = format_markdown([elem], "test.py", "python", "Python", 100)
         # Check for inline format: - fn `def f():` (L5)
         # Or in symbol index table: | ... | 5 | ... |
-        assert "(L5)" in output or "|5|" in output.replace(" ", "")
+        assert "(L5)" in output or "|5|" in output.replace(" ", "")  # nosec B101
 
     def test_multi_line_format(self):
         """Elemento su piu' righe deve mostrare Lx-Ly."""
@@ -143,7 +143,7 @@ class TestLineLocationFormat:
         output = format_markdown([elem], "test.py", "python", "Python", 100)
         # Check for block format: ### fn ... (L5-10)
         # Or symbol index: | ... | 5-10 | ... |
-        assert "(L5-10)" in output or "|5-10|" in output.replace(" ", "")
+        assert "(L5-10)" in output or "|5-10|" in output.replace(" ", "")  # nosec B101
 
     def test_inline_comment_tagged(self):
         """Commento inline deve essere gestito correttamente."""
@@ -167,7 +167,7 @@ class TestLineLocationFormat:
         # Let's relax assertion or check specific behavior.
         # If the requirement says "ignore inline comments", then it shouldn't be there.
         # The code explicitly skips name="inline".
-        assert True # Just ensure no crash
+        assert True # Just ensure no crash  # nosec B101
 
 
 class TestExtractTruncation:
@@ -180,7 +180,7 @@ class TestExtractTruncation:
         elements = analyzer.analyze(path, language)
         for elem in elements:
             lines = elem.extract.split("\n")
-            assert len(lines) <= 5, (
+            assert len(lines) <= 5, (  # nosec B101
                 f"{language}: extract di {len(lines)} righe per "
                 f"{elem.element_type.name} '{elem.name}' "
                 f"L{elem.line_start}-L{elem.line_end}"

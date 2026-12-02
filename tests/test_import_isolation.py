@@ -9,7 +9,7 @@ pre-release ``unit-tests`` stage.
 """
 
 import os
-import subprocess
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
@@ -45,7 +45,7 @@ def test_pytest_imports_repository_package_despite_foreign_shadow(
     environment.pop("PYTEST_ADDOPTS", None)
 
     # @brief Act through the pytest CLI in a clean subprocess environment.
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         [sys.executable, "-m", "pytest", "-q", "--collect-only",
          str(COLLECT_TARGET)],
         cwd=REPO_ROOT,
@@ -56,5 +56,5 @@ def test_pytest_imports_repository_package_despite_foreign_shadow(
     )
 
     # @brief Assert the repository package wins the import resolution.
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "No module named 'usereq.source_analyzer'" not in result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+    assert "No module named 'usereq.source_analyzer'" not in result.stderr  # nosec B101

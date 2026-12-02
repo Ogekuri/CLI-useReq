@@ -55,41 +55,41 @@ def validate_tree_structure(lines: list[str], root_details: bool = False) -> Non
     @details Verifies ancestor segment encoding, sibling order, detail ownership, and the
     absence of structural markers on detail lines (SRS-544).
     """
-    assert lines, "rendered output must not be empty"
+    assert lines, "rendered output must not be empty"  # nosec B101
     last_flags: list[bool] = []
     previous_at_depth: dict[int, bool] = {}
     owner: tuple[int, bool] | None = None
     for line in lines[1:]:
-        assert line.strip(), "empty output line"
+        assert line.strip(), "empty output line"  # nosec B101
         segments, rest = split_prefix(line)
         if rest.startswith(TREE_MARKERS):
             is_last = rest.startswith("└── ")
             depth = len(segments)
-            assert depth <= len(last_flags), f"depth jump on line: {line!r}"
+            assert depth <= len(last_flags), f"depth jump on line: {line!r}"  # nosec B101
             for position in range(depth):
                 expected = "    " if last_flags[position] else "│   "
-                assert segments[position] == expected, f"bad ancestor prefix: {line!r}"
+                assert segments[position] == expected, f"bad ancestor prefix: {line!r}"  # nosec B101
             for position in [key for key in previous_at_depth if key > depth]:
                 del previous_at_depth[position]
-            assert previous_at_depth.get(depth) is not True, (
+            assert previous_at_depth.get(depth) is not True, (  # nosec B101
                 f"node after final sibling: {line!r}"
             )
             last_flags = last_flags[:depth] + [is_last]
             previous_at_depth[depth] = is_last
             owner = (depth, is_last)
         else:
-            assert not rest.startswith(TREE_MARKERS), f"malformed marker: {line!r}"
+            assert not rest.startswith(TREE_MARKERS), f"malformed marker: {line!r}"  # nosec B101
             if owner is None:
-                assert root_details, f"detail before any node: {line!r}"
-                assert segments == ["    "], f"root detail prefix: {line!r}"
+                assert root_details, f"detail before any node: {line!r}"  # nosec B101
+                assert segments == ["    "], f"root detail prefix: {line!r}"  # nosec B101
                 continue
             depth, is_last = owner
-            assert len(segments) == depth + 1, f"detail depth mismatch: {line!r}"
+            assert len(segments) == depth + 1, f"detail depth mismatch: {line!r}"  # nosec B101
             for position in range(depth):
                 expected = "    " if last_flags[position] else "│   "
-                assert segments[position] == expected, f"bad detail ancestor: {line!r}"
+                assert segments[position] == expected, f"bad detail ancestor: {line!r}"  # nosec B101
             expected_own = "    " if is_last else "│   "
-            assert segments[-1] == expected_own, f"bad detail continuation: {line!r}"
+            assert segments[-1] == expected_own, f"bad detail continuation: {line!r}"  # nosec B101
 
 
 def validate_tables(lines: list[str]) -> int:
@@ -111,15 +111,15 @@ def validate_tables(lines: list[str]) -> int:
         block: list[str] = []
         while position < len(lines):
             current_segments, current_rest = split_prefix(lines[position])
-            assert "".join(current_segments) == prefix, "table owner prefix mismatch"
+            assert "".join(current_segments) == prefix, "table owner prefix mismatch"  # nosec B101
             block.append(current_rest)
             position += 1
             if current_rest.startswith("╰"):
                 break
-        assert block[0].startswith("╭"), "table must start with a rounded top border"
-        assert block[-1].startswith("╰"), "table must end with a rounded bottom border"
+        assert block[0].startswith("╭"), "table must start with a rounded top border"  # nosec B101
+        assert block[-1].startswith("╰"), "table must end with a rounded bottom border"  # nosec B101
         widths = {display_width(row) for row in block}
-        assert len(widths) == 1, f"table rows differ in width: {sorted(widths)}"
+        assert len(widths) == 1, f"table rows differ in width: {sorted(widths)}"  # nosec B101
         border_columns = None
         for row in block:
             columns = []
@@ -133,7 +133,7 @@ def validate_tables(lines: list[str]) -> int:
                 ) else (0 if unicodedata.combining(char) else 1)
             if border_columns is None:
                 border_columns = columns
-            assert border_columns == columns, "misaligned table border columns"
+            assert border_columns == columns, "misaligned table border columns"  # nosec B101
         tables += 1
     return tables
 

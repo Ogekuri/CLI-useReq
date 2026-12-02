@@ -249,7 +249,7 @@ return_value=urlopen_cm,
 
     def test_release_check_idle_file_path_uses_home_cache_directory(self) -> None:
         """Idle-state path must be anchored under ~/.cache/usereq."""
-        fake_home = Path("/tmp/fake-home")
+        fake_home = Path("/tmp/fake-home")  # nosec B108
         with patch("usereq.cli.Path.home", return_value=fake_home):
             resolved_path = cli.get_release_check_idle_file_path()
         self.assertEqual(

@@ -10,7 +10,7 @@ executable for injected removal failures; no network or user paths are touched.
 import os
 import shlex
 import shutil
-import subprocess
+import subprocess  # nosec B404
 from pathlib import Path
 
 import pytest
@@ -36,7 +36,7 @@ def _create_repository(tmp_path: Path) -> Path:
     script.chmod(0o755)
     shutil.copyfile(REPOSITORY_ROOT / ".gitignore", repository / ".gitignore")
     (repository / "src").mkdir()
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "init", "--quiet", str(repository)], check=True, capture_output=True,
     )
     return repository
@@ -85,7 +85,7 @@ def _create_fake_rm(tmp_path: Path, binary_dir: Path, inject_rm_failure: bool) -
     @satisfies SRS-548
     """
     real_rm = shutil.which("rm")
-    assert real_rm is not None, "rm executable must be available for the fixture"
+    assert real_rm is not None, "rm executable must be available for the fixture"  # nosec B101
     consumed_flag = tmp_path / "rm-failure-consumed"
     failure_clause = ""
     if inject_rm_failure:
@@ -153,7 +153,7 @@ def _run_build(repository: Path, tmp_path: Path, binary_dir: Path) -> subprocess
     @return {subprocess.CompletedProcess[str]} Captured process result.
     @satisfies SRS-546
     """
-    return subprocess.run(
+    return subprocess.run(  # nosec B603 B607
         ["bash", str(repository / "scripts" / "build.sh")],
         cwd=tmp_path,
         env=_environment(tmp_path, str(binary_dir) + os.pathsep + os.defpath),
@@ -197,23 +197,23 @@ def test_build_removes_all_untracked_dist_versions(tmp_path: Path) -> None:
     result = _run_build(repository, tmp_path, binary_dir)
 
     # @brief Assert stale removal, artifact retention, intermediate cleanup, and summary.
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
     for entry in stale:
-        assert not entry.exists()
-    assert (dist / "package.tar.gz").exists()
-    assert (dist / "package.whl").exists()
-    assert not (repository / "build").exists()
-    assert not egg_info.exists()
-    assert "[build] stage dist-preparation" in result.stdout
-    assert "[build] stage intermediate-preparation" in result.stdout
-    assert "[build] stage intermediate-cleanup" in result.stdout
-    assert "[build] artifacts in dist/:" in result.stdout
-    assert "  package.tar.gz" in result.stdout
-    assert "  package.whl" in result.stdout
-    assert "[build] removed 8 path(s):" in result.stdout
-    assert "  dist/cli_usereq-0.0.1.tar.gz" in result.stdout
-    assert "  src/cli_usereq.egg-info" in result.stdout
-    assert "[build] skipped 0 git-tracked path(s):" in result.stdout
+        assert not entry.exists()  # nosec B101
+    assert (dist / "package.tar.gz").exists()  # nosec B101
+    assert (dist / "package.whl").exists()  # nosec B101
+    assert not (repository / "build").exists()  # nosec B101
+    assert not egg_info.exists()  # nosec B101
+    assert "[build] stage dist-preparation" in result.stdout  # nosec B101
+    assert "[build] stage intermediate-preparation" in result.stdout  # nosec B101
+    assert "[build] stage intermediate-cleanup" in result.stdout  # nosec B101
+    assert "[build] artifacts in dist/:" in result.stdout  # nosec B101
+    assert "  package.tar.gz" in result.stdout  # nosec B101
+    assert "  package.whl" in result.stdout  # nosec B101
+    assert "[build] removed 8 path(s):" in result.stdout  # nosec B101
+    assert "  dist/cli_usereq-0.0.1.tar.gz" in result.stdout  # nosec B101
+    assert "  src/cli_usereq.egg-info" in result.stdout  # nosec B101
+    assert "[build] skipped 0 git-tracked path(s):" in result.stdout  # nosec B101
 
 
 def test_build_preserves_git_tracked_dist_entry(tmp_path: Path) -> None:
@@ -234,7 +234,7 @@ def test_build_preserves_git_tracked_dist_entry(tmp_path: Path) -> None:
     tracked_artifact.write_text("release payload", encoding="utf-8")
     stale_artifact = dist / "stale-release-0.1.0.tar.gz"
     stale_artifact.write_text("stale payload", encoding="utf-8")
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "-C", str(repository), "add", "-f", "--", "dist/tracked-release-0.75.0.whl"],
         check=True, capture_output=True,
     )
@@ -244,16 +244,16 @@ def test_build_preserves_git_tracked_dist_entry(tmp_path: Path) -> None:
     result = _run_build(repository, tmp_path, binary_dir)
 
     # @brief Assert tracked preservation, untracked removal, and skip reporting.
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert tracked_artifact.read_text(encoding="utf-8") == "release payload"
-    assert not stale_artifact.exists()
-    assert (
+    assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+    assert tracked_artifact.read_text(encoding="utf-8") == "release payload"  # nosec B101
+    assert not stale_artifact.exists()  # nosec B101
+    assert (  # nosec B101
         "WARNING: cleanup skipped for 'dist/tracked-release-0.75.0.whl'"
         " because it contains git-tracked files"
     ) in result.stderr
-    assert "[build] skipped 1 git-tracked path(s):" in result.stdout
-    assert "  dist/tracked-release-0.75.0.whl" in result.stdout
-    assert (repository / "dist" / "package.tar.gz").exists()
+    assert "[build] skipped 1 git-tracked path(s):" in result.stdout  # nosec B101
+    assert "  dist/tracked-release-0.75.0.whl" in result.stdout  # nosec B101
+    assert (repository / "dist" / "package.tar.gz").exists()  # nosec B101
 
 
 @pytest.mark.parametrize(
@@ -281,7 +281,7 @@ def test_build_prunes_only_untracked_egg_info(
     egg_info.mkdir()
     (egg_info / "PKG-INFO").write_text("stale metadata", encoding="utf-8")
     if tracked_egg_info:
-        subprocess.run(
+        subprocess.run(  # nosec B603 B607
             ["git", "-C", str(repository), "add", "-f", "--", "src/cli_usereq.egg-info"],
             check=True, capture_output=True,
         )
@@ -291,14 +291,14 @@ def test_build_prunes_only_untracked_egg_info(
     result = _run_build(repository, tmp_path, binary_dir)
 
     # @brief Assert success, artifact retention, summary output, and egg-info policy.
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "Release build failed" not in result.stderr
-    assert (repository / "dist" / "package.tar.gz").exists()
-    assert (repository / "dist" / "package.whl").exists()
-    assert "[build] artifacts in dist/:" in result.stdout
-    assert egg_info.exists() is tracked_egg_info
+    assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+    assert "Release build failed" not in result.stderr  # nosec B101
+    assert (repository / "dist" / "package.tar.gz").exists()  # nosec B101
+    assert (repository / "dist" / "package.whl").exists()  # nosec B101
+    assert "[build] artifacts in dist/:" in result.stdout  # nosec B101
+    assert egg_info.exists() is tracked_egg_info  # nosec B101
     if tracked_egg_info:
-        assert "WARNING: cleanup skipped for 'src/cli_usereq.egg-info'" in result.stderr
+        assert "WARNING: cleanup skipped for 'src/cli_usereq.egg-info'" in result.stderr  # nosec B101
 
 
 def test_build_removal_failure_aborts_before_compile(tmp_path: Path) -> None:
@@ -323,10 +323,10 @@ def test_build_removal_failure_aborts_before_compile(tmp_path: Path) -> None:
     result = _run_build(repository, tmp_path, binary_dir)
 
     # @brief Assert failure propagation and stage ordering.
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "Release build failed at stage dist-preparation." in result.stderr
-    assert "[build] stage compile" not in result.stdout
-    assert (dist / "stale-one.tar.gz").exists() or (dist / "stale-two.whl").exists()
+    assert result.returncode == 1, result.stdout + result.stderr  # nosec B101
+    assert "Release build failed at stage dist-preparation." in result.stderr  # nosec B101
+    assert "[build] stage compile" not in result.stdout  # nosec B101
+    assert (dist / "stale-one.tar.gz").exists() or (dist / "stale-two.whl").exists()  # nosec B101
 
 
 def test_build_reports_post_build_intermediate_cleanup(tmp_path: Path) -> None:
@@ -347,12 +347,12 @@ def test_build_reports_post_build_intermediate_cleanup(tmp_path: Path) -> None:
     result = _run_build(repository, tmp_path, binary_dir)
 
     # @brief Assert success and the post-build cleanup summary.
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "Release build failed" not in result.stderr
-    assert "[build] removed 2 path(s):" in result.stdout
-    assert "  build" in result.stdout
-    assert "  src/cli_usereq.egg-info" in result.stdout
-    assert "[build] skipped 0 git-tracked path(s):" in result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+    assert "Release build failed" not in result.stderr  # nosec B101
+    assert "[build] removed 2 path(s):" in result.stdout  # nosec B101
+    assert "  build" in result.stdout  # nosec B101
+    assert "  src/cli_usereq.egg-info" in result.stdout  # nosec B101
+    assert "[build] skipped 0 git-tracked path(s):" in result.stdout  # nosec B101
 
 
 def test_build_requires_git_command(tmp_path: Path) -> None:
@@ -371,12 +371,12 @@ def test_build_requires_git_command(tmp_path: Path) -> None:
     binary_dir.mkdir()
     for tool in ("bash", "readlink", "dirname"):
         resolved = shutil.which(tool)
-        assert resolved is not None, f"{tool} must be available for the fixture"
+        assert resolved is not None, f"{tool} must be available for the fixture"  # nosec B101
         (binary_dir / tool).symlink_to(resolved)
     _create_fake_uv(binary_dir)
 
     # @brief Act through the public shell interface from a foreign directory.
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603 B607
         ["bash", str(repository / "scripts" / "build.sh")],
         cwd=tmp_path,
         env=_environment(tmp_path, str(binary_dir)),
@@ -386,6 +386,6 @@ def test_build_requires_git_command(tmp_path: Path) -> None:
     )
 
     # @brief Assert the missing git dependency aborts the build.
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "ERROR: git command not found in PATH" in result.stderr
-    assert "[build] stage compile" not in result.stdout
+    assert result.returncode == 1, result.stdout + result.stderr  # nosec B101
+    assert "ERROR: git command not found in PATH" in result.stderr  # nosec B101
+    assert "[build] stage compile" not in result.stdout  # nosec B101

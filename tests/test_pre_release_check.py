@@ -11,7 +11,7 @@ pytest entry points.
 
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404
 from pathlib import Path
 
 import pytest
@@ -57,12 +57,12 @@ def test_pre_release_cleanup_preserves_only_tracked_cache(
     cache_file.write_text("cache payload", encoding="utf-8")
     venv_file = repository / ".venv" / "sentinel"
     venv_file.write_text("environment payload", encoding="utf-8")
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "init", "--quiet", str(repository)], check=True,
         capture_output=True,
     )
     if tracked_cache:
-        subprocess.run(
+        subprocess.run(  # nosec B603 B607
             ["git", "-C", str(repository), "add", "--", ".ruff_cache"],
             check=True, capture_output=True,
         )
@@ -109,26 +109,26 @@ def test_pre_release_cleanup_preserves_only_tracked_cache(
     expected_output = 1 if fail_sync else 0
 
     # @brief Act through the public shell interface from a foreign directory.
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603 B607
         ["bash", str(script), "--allow-dirty"], cwd=tmp_path,
         env=environment, capture_output=True, text=True, check=False,
     )
 
     # @brief Assert cleanup, failure propagation, temporary-dir removal, and payload integrity.
-    assert result.returncode == expected_output, result.stdout + result.stderr
-    assert cache_file.exists() is tracked_cache
-    assert venv_file.read_text(encoding="utf-8") == "environment payload"
-    assert not (repository / "dist").exists()
-    assert not any(temp_root.iterdir())
+    assert result.returncode == expected_output, result.stdout + result.stderr  # nosec B101
+    assert cache_file.exists() is tracked_cache  # nosec B101
+    assert venv_file.read_text(encoding="utf-8") == "environment payload"  # nosec B101
+    assert not (repository / "dist").exists()  # nosec B101
+    assert not any(temp_root.iterdir())  # nosec B101
     if tracked_cache:
-        assert cache_file.read_text(encoding="utf-8") == "cache payload"
-        assert "WARNING: cleanup skipped for '.ruff_cache'" in result.stderr
+        assert cache_file.read_text(encoding="utf-8") == "cache payload"  # nosec B101
+        assert "WARNING: cleanup skipped for '.ruff_cache'" in result.stderr  # nosec B101
     if fail_sync:
-        assert "Pre-release check failed at stage dependency-sync." in result.stderr
-        assert "stage build" not in result.stdout
-        assert "Pre-release check passed." not in result.stdout
+        assert "Pre-release check failed at stage dependency-sync." in result.stderr  # nosec B101
+        assert "stage build" not in result.stdout  # nosec B101
+        assert "Pre-release check passed." not in result.stdout  # nosec B101
     else:
-        assert "Pre-release check passed." in result.stdout
+        assert "Pre-release check passed." in result.stdout  # nosec B101
 
 
 def test_pre_release_check_leaves_dist_directory_untouched(tmp_path: Path) -> None:
@@ -165,11 +165,11 @@ def test_pre_release_check_leaves_dist_directory_untouched(tmp_path: Path) -> No
     tracked_artifact.write_text("release payload", encoding="utf-8")
     untracked_artifact = dist / "previous-release.tar.gz"
     untracked_artifact.write_text("previous payload", encoding="utf-8")
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "init", "--quiet", str(repository)], check=True,
         capture_output=True,
     )
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "-C", str(repository), "add", "--", "dist/tracked-release.whl"],
         check=True, capture_output=True,
     )
@@ -213,21 +213,21 @@ def test_pre_release_check_leaves_dist_directory_untouched(tmp_path: Path) -> No
     })
 
     # @brief Act through the public shell interface from a foreign directory.
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603 B607
         ["bash", str(script), "--allow-dirty"], cwd=tmp_path,
         env=environment, capture_output=True, text=True, check=False,
     )
 
     # @brief Assert dist/ independence, temporary cleanup, and success reporting.
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert tracked_artifact.read_text(encoding="utf-8") == "release payload"
-    assert untracked_artifact.read_text(encoding="utf-8") == "previous payload"
-    assert sorted(entry.name for entry in dist.iterdir()) == [
+    assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+    assert tracked_artifact.read_text(encoding="utf-8") == "release payload"  # nosec B101
+    assert untracked_artifact.read_text(encoding="utf-8") == "previous payload"  # nosec B101
+    assert sorted(entry.name for entry in dist.iterdir()) == [  # nosec B101
         "previous-release.tar.gz", "tracked-release.whl",
     ]
-    assert not any(temp_root.iterdir())
-    assert "dist/" not in result.stderr
-    assert "Pre-release check passed." in result.stdout
+    assert not any(temp_root.iterdir())  # nosec B101
+    assert "dist/" not in result.stderr  # nosec B101
+    assert "Pre-release check passed." in result.stdout  # nosec B101
 
 
 @pytest.mark.parametrize(
@@ -288,7 +288,7 @@ def test_pre_release_check_stale_venv_pytest_entry_point(
         encoding="utf-8",
     )
     pytest_entry_point.chmod(0o755)
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "init", "--quiet", str(repository)], check=True,
         capture_output=True,
     )
@@ -351,7 +351,7 @@ def test_pre_release_check_stale_venv_pytest_entry_point(
     })
 
     # @brief Act through the public shell interface from a foreign directory.
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603 B607
         ["bash", str(script), "--allow-dirty"], cwd=tmp_path,
         env=environment, capture_output=True, text=True, check=False,
     )
@@ -359,15 +359,15 @@ def test_pre_release_check_stale_venv_pytest_entry_point(
     # @brief Assert repair success or dependency-sync gating with English guidance.
     shebang = pytest_entry_point.read_text(encoding="utf-8").splitlines()[0]
     if heal_succeeds:
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "Pre-release check passed." in result.stdout
-        assert shebang == f"#!{repository}/.venv/bin/python3"
-        assert "stale virtual environment entry point" in result.stderr
+        assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+        assert "Pre-release check passed." in result.stdout  # nosec B101
+        assert shebang == f"#!{repository}/.venv/bin/python3"  # nosec B101
+        assert "stale virtual environment entry point" in result.stderr  # nosec B101
     else:
-        assert result.returncode == 1, result.stdout + result.stderr
-        assert (
+        assert result.returncode == 1, result.stdout + result.stderr  # nosec B101
+        assert (  # nosec B101
             "Pre-release check failed at stage dependency-sync." in result.stderr
         )
-        assert "still targets a foreign interpreter" in result.stderr
-        assert "stage unit-tests" not in result.stdout
-        assert shebang == f"#!{foreign_python}"
+        assert "still targets a foreign interpreter" in result.stderr  # nosec B101
+        assert "stage unit-tests" not in result.stdout  # nosec B101
+        assert shebang == f"#!{foreign_python}"  # nosec B101

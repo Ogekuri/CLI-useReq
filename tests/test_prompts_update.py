@@ -12,7 +12,7 @@ or git index mutations occur.
 """
 
 import re
-import subprocess
+import subprocess  # nosec B404
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +42,7 @@ def _extract_commit_update_body() -> str:
         script_text,
         re.DOTALL | re.MULTILINE,
     )
-    assert match is not None, (
+    assert match is not None, (  # nosec B101
         "commit_update function definition not found in scripts/prompts-update.sh"
     )
     return match.group("body")
@@ -57,7 +57,7 @@ def test_commit_update_subject_uses_canonical_repository_format():
     @return {None} Function return value.
     """
     body = _extract_commit_update_body()
-    assert f'-m "{EXPECTED_COMMIT_SUBJECT}"' in body
+    assert f'-m "{EXPECTED_COMMIT_SUBJECT}"' in body  # nosec B101
 
 
 def test_commit_update_message_states_previous_and_new_versions():
@@ -68,7 +68,7 @@ def test_commit_update_message_states_previous_and_new_versions():
     @return {None} Function return value.
     """
     body = _extract_commit_update_body()
-    assert EXPECTED_VERSION_STATEMENT in body
+    assert EXPECTED_VERSION_STATEMENT in body  # nosec B101
 
 
 def _run_should_proceed_update(tmp_path: Path, latest_version: str, stored_version: str) -> int:
@@ -90,9 +90,9 @@ def _run_should_proceed_update(tmp_path: Path, latest_version: str, stored_versi
     gate_match = re.search(
         r"^should_proceed_update\(\) \{\n.*?^\}\n", script_text, re.DOTALL | re.MULTILINE
     )
-    assert log_match is not None, "log function definition not found"
-    assert constant_match is not None, "PROMPTS_VERSION_REL definition not found"
-    assert gate_match is not None, "should_proceed_update definition not found"
+    assert log_match is not None, "log function definition not found"  # nosec B101
+    assert constant_match is not None, "PROMPTS_VERSION_REL definition not found"  # nosec B101
+    assert gate_match is not None, "should_proceed_update definition not found"  # nosec B101
     gate_script = tmp_path / "should-proceed-update.sh"
     gate_script.write_text(
         log_match.group(0)
@@ -101,7 +101,7 @@ def _run_should_proceed_update(tmp_path: Path, latest_version: str, stored_versi
         + 'should_proceed_update "$1" "$2"\n',
         encoding="utf-8",
     )
-    completed = subprocess.run(
+    completed = subprocess.run(  # nosec B603 B607
         ["bash", str(gate_script), latest_version, stored_version],
         capture_output=True,
         text=True,
@@ -117,9 +117,9 @@ def test_should_proceed_update_aborts_for_equal_or_lower_version(tmp_path):
     synchronization never runs for lower-than-or-equal comparisons (SRS-599).
     @return {None} Function return value.
     """
-    assert _run_should_proceed_update(tmp_path, "1.2.3", "1.2.3") == 1
-    assert _run_should_proceed_update(tmp_path, "v1.2.3", "v1.2.3") == 1
-    assert _run_should_proceed_update(tmp_path, "1.2.2", "1.2.3") == 1
+    assert _run_should_proceed_update(tmp_path, "1.2.3", "1.2.3") == 1  # nosec B101
+    assert _run_should_proceed_update(tmp_path, "v1.2.3", "v1.2.3") == 1  # nosec B101
+    assert _run_should_proceed_update(tmp_path, "1.2.2", "1.2.3") == 1  # nosec B101
 
 
 def test_should_proceed_update_proceeds_for_strictly_greater_or_unknown(tmp_path):
@@ -129,6 +129,6 @@ def test_should_proceed_update_proceeds_for_strictly_greater_or_unknown(tmp_path
     proceeds with exit status 0 (SRS-600).
     @return {None} Function return value.
     """
-    assert _run_should_proceed_update(tmp_path, "1.2.4", "1.2.3") == 0
-    assert _run_should_proceed_update(tmp_path, "v1.2.4", "v1.2.3") == 0
-    assert _run_should_proceed_update(tmp_path, "1.2.4", "unknown") == 0
+    assert _run_should_proceed_update(tmp_path, "1.2.4", "1.2.3") == 0  # nosec B101
+    assert _run_should_proceed_update(tmp_path, "v1.2.4", "v1.2.3") == 0  # nosec B101
+    assert _run_should_proceed_update(tmp_path, "1.2.4", "unknown") == 0  # nosec B101

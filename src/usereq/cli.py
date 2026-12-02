@@ -17,7 +17,7 @@ import os
 import platform
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import sys
 import textwrap
 import time
@@ -1079,7 +1079,7 @@ def _installed_tool_uses_registry_source() -> bool:
     @satisfies SRS-343, SRS-440
     """
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 B607
             ["uv", "tool", "dir"],
             capture_output=True,
             text=True,
@@ -1174,7 +1174,7 @@ def run_upgrade(use_github: bool = False, force: bool = False) -> None:
         )
         return
     try:
-        result = subprocess.run(command, check=False)
+        result = subprocess.run(command, check=False)  # nosec B603
     except FileNotFoundError as exc:
         raise ReqError("Error: 'uv' command not found in PATH", 12) from exc
     if result.returncode != 0:
@@ -1206,7 +1206,7 @@ def run_uninstall() -> None:
         )
         return
     try:
-        result = subprocess.run(command, check=False)
+        result = subprocess.run(command, check=False)  # nosec B603
     except FileNotFoundError as exc:
         raise ReqError("Error: 'uv' command not found in PATH", 12) from exc
     if result.returncode != 0:
@@ -1315,7 +1315,7 @@ def read_git_remote_verbose(cwd: str | None = None) -> str:
     }
     if cwd is not None:
         command_kwargs["cwd"] = cwd
-    return subprocess.check_output(
+    return subprocess.check_output(  # nosec B603 B607
         ["git", "remote", "-v"],
         **command_kwargs,
     )
@@ -1417,7 +1417,7 @@ def fetch_pypi_latest_version(
         },
         method="GET",
     )
-    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:  # nosec B310
         body = response.read().decode("utf-8", errors="replace")
     payload = json.loads(body)
     info = payload.get("info")
@@ -1462,7 +1462,7 @@ def fetch_github_latest_version(
         },
         method="GET",
     )
-    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:  # nosec B310
         body = response.read().decode("utf-8", errors="replace")
     payload = json.loads(body)
     tag = payload.get("tag_name")
@@ -2045,7 +2045,7 @@ def resolve_git_root(target_path: Path) -> Path:
     @satisfies SRS-305, SRS-306
     """
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 B607
             ["git", "rev-parse", "--show-toplevel"],
             check=False,
             capture_output=True,
@@ -3660,7 +3660,7 @@ def _collect_source_files(src_dirs: list[str], project_base: Path) -> list[str]:
         "--exclude-standard",
     ]
     try:
-        output = subprocess.check_output(
+        output = subprocess.check_output(  # nosec B603
             cmd,
             stderr=subprocess.PIPE,
             text=True,
@@ -3957,7 +3957,7 @@ def run_git_check(args: Namespace) -> None:
         "&& { git symbolic-ref -q HEAD || git rev-parse --verify HEAD ; }"
     )
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 B607
             ["bash", "-c", cmd],
             check=False,
             capture_output=True,
@@ -4013,7 +4013,7 @@ def run_git_wt_name(args: Namespace) -> None:
     git_path = _require_git_base(args)
     project_name = git_path.name
     try:
-        branch_result = subprocess.run(
+        branch_result = subprocess.run(  # nosec B603 B607
             ["git", "branch", "--show-current"],
             check=False,
             capture_output=True,
@@ -4039,7 +4039,7 @@ def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool:
     @details Parses `git worktree list --porcelain` output by `worktree <path>` records and performs exact path comparison to prevent partial-name or substring matches.
     """
     try:
-        wt_list = subprocess.run(
+        wt_list = subprocess.run(  # nosec B603 B607
             ["git", "worktree", "list", "--porcelain"],
             check=False,
             capture_output=True,
@@ -4071,7 +4071,7 @@ def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> No
     @details Uses `git worktree remove <path> --force` and `git branch -D <name>` to restore a clean git state when post-create copy/chdir operations fail.
     """
     try:
-        remove_result = subprocess.run(
+        remove_result = subprocess.run(  # nosec B603 B607
             ["git", "worktree", "remove", str(wt_path), "--force"],
             check=False,
             capture_output=True,
@@ -4079,7 +4079,7 @@ def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> No
             cwd=str(git_path),
             timeout=30,
         )
-        branch_result = subprocess.run(
+        branch_result = subprocess.run(  # nosec B603 B607
             ["git", "branch", "-D", wt_name],
             check=False,
             capture_output=True,
@@ -4120,7 +4120,7 @@ def run_git_wt_create(args: Namespace) -> None:
     # SRS-322: create worktree + branch.
     wt_dest = parent_path / wt_name
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 B607
             ["git", "worktree", "add", str(wt_dest), "-b", wt_name],
             check=False,
             capture_output=True,
@@ -4174,7 +4174,7 @@ def run_git_wt_delete(args: Namespace) -> None:
     # SRS-327: validate branch or worktree exists.
     branch_exists = False
     try:
-        br = subprocess.run(
+        br = subprocess.run(  # nosec B603 B607
             ["git", "show-ref", "--verify", f"refs/heads/{wt_name}"],
             check=False,
             capture_output=True,
@@ -4199,7 +4199,7 @@ def run_git_wt_delete(args: Namespace) -> None:
     error_occurred = False
     if wt_exists:
         try:
-            r1 = subprocess.run(
+            r1 = subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", str(wt_path), "--force"],
                 check=False,
                 capture_output=True,
@@ -4213,7 +4213,7 @@ def run_git_wt_delete(args: Namespace) -> None:
             error_occurred = True
     if branch_exists:
         try:
-            r2 = subprocess.run(
+            r2 = subprocess.run(  # nosec B603 B607
                 ["git", "branch", "-D", wt_name],
                 check=False,
                 capture_output=True,

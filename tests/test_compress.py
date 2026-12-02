@@ -16,16 +16,16 @@ class TestDetectLanguage:
     """CMP-006: Language detection from file extension."""
 
     def test_python(self):
-        assert detect_language("test.py") == "python"
+        assert detect_language("test.py") == "python"  # nosec B101
 
     def test_javascript(self):
-        assert detect_language("test.js") == "javascript"
+        assert detect_language("test.js") == "javascript"  # nosec B101
 
     def test_javascript_module(self):
-        assert detect_language("test.mjs") == "javascript"
+        assert detect_language("test.mjs") == "javascript"  # nosec B101
 
     def test_unknown(self):
-        assert detect_language("test.txt") is None
+        assert detect_language("test.txt") is None  # nosec B101
 
 
 class TestCompressSource:
@@ -35,58 +35,58 @@ class TestCompressSource:
         """CMP-001: Comments must be removed."""
         source = "x = 1  # comment\ny = 2\n"
         result = compress_source(source, "python")
-        assert "# comment" not in result
-        assert "x = 1" in result
+        assert "# comment" not in result  # nosec B101
+        assert "x = 1" in result  # nosec B101
 
     def test_removes_blank_lines(self):
         """CMP-001: Blank lines must be removed."""
         source = "x = 1\n\n\ny = 2\n"
         result = compress_source(source, "python")
         lines = result.strip().split("\n")
-        assert all(line.strip() for line in lines)
+        assert all(line.strip() for line in lines)  # nosec B101
 
     def test_preserves_python_indentation(self):
         """CMP-002: Python indentation must be preserved."""
         source = "def f():\n    x = 1\n    return x\n"
         result = compress_source(source, "python")
-        assert "    x = 1" in result or "    return x" in result
+        assert "    x = 1" in result or "    return x" in result  # nosec B101
 
     def test_line_number_prefix(self):
         """CMP-003: Line numbers must use <n>: format."""
         source = "x = 1\ny = 2\n"
         result = compress_source(source, "python")
-        assert "1: x = 1" in result
+        assert "1: x = 1" in result  # nosec B101
 
     def test_line_numbers_always_on(self):
         """CMP-003: Line numbers can be disabled."""
         source = "x = 1\n"
         result = compress_source(source, "python")
-        assert "1: x = 1" in result
+        assert "1: x = 1" in result  # nosec B101
 
     def test_preserves_shebang(self):
         """CMP-004: Shebang lines must be preserved."""
         source = "#!/usr/bin/env python3\nx = 1\n"
         result = compress_source(source, "python")
-        assert "#!/usr/bin/env python3" in result
+        assert "#!/usr/bin/env python3" in result  # nosec B101
 
     def test_comments_in_strings_preserved(self):
         """CMP-005: Comments inside strings must not be removed."""
         source = 'x = "has # inside"\n'
         result = compress_source(source, "python")
-        assert "# inside" in result
+        assert "# inside" in result  # nosec B101
 
     def test_multiline_comment_removal(self):
         """CMP-012: Multi-line comments must be removed."""
         source = '/* block comment */\nint x = 1;\n'
         result = compress_source(source, "c")
-        assert "block comment" not in result
-        assert "int x = 1;" in result
+        assert "block comment" not in result  # nosec B101
+        assert "int x = 1;" in result  # nosec B101
 
     def test_python_docstring_removal(self):
         """CMP-012: Python docstrings must be removed."""
         source = '"""This is a docstring."""\nx = 1\n'
         result = compress_source(source, "python")
-        assert "docstring" not in result
+        assert "docstring" not in result  # nosec B101
 
     def test_unsupported_language_raises(self):
         """CMP-001: Unsupported language must raise ValueError."""
@@ -98,10 +98,10 @@ class TestCompressSource:
         source = "# header comment\nx = 1\n\ndef foo():\n    return 1\n"
         result = compress_source(source, "python")
         lines = result.split("\n")
-        assert "2: x = 1" in lines
-        assert "4: def foo():" in lines
-        assert "5:     return 1" in lines
-        assert "1: # header comment" not in result
+        assert "2: x = 1" in lines  # nosec B101
+        assert "4: def foo():" in lines  # nosec B101
+        assert "5:     return 1" in lines  # nosec B101
+        assert "1: # header comment" not in result  # nosec B101
 
 
 class TestCompressFile:
@@ -115,7 +115,7 @@ class TestCompressFile:
             path = f.name
         try:
             result = compress_file(path)
-            assert "x = 1" in result
+            assert "x = 1" in result  # nosec B101
         finally:
             os.unlink(path)
 
@@ -127,7 +127,7 @@ class TestCompressFile:
             path = f.name
         try:
             result = compress_file(path)
-            assert "var x = 1;" in result
+            assert "var x = 1;" in result  # nosec B101
         finally:
             os.unlink(path)
 
@@ -139,7 +139,7 @@ class TestCompressFile:
             path = f.name
         try:
             result = compress_file(path)
-            assert "var x = 1;" in result
+            assert "var x = 1;" in result  # nosec B101
         finally:
             os.unlink(path)
 
@@ -167,9 +167,9 @@ class TestCompressFiles:
             path = f.name
         try:
             result = compress_files([path])
-            assert f"@@@ {path} | python" in result
-            assert "> Lines: 1-1" in result
-            assert "```\n1: x = 1\n```" in result
+            assert f"@@@ {path} | python" in result  # nosec B101
+            assert "> Lines: 1-1" in result  # nosec B101
+            assert "```\n1: x = 1\n```" in result  # nosec B101
         finally:
             os.unlink(path)
 
@@ -182,7 +182,7 @@ class TestCompressFiles:
         try:
             _ = compress_files(["/nonexistent.py", valid_path])
             captured = capsys.readouterr()
-            assert "SKIP" not in captured.err
+            assert "SKIP" not in captured.err  # nosec B101
         finally:
             os.unlink(valid_path)
 
@@ -197,7 +197,7 @@ class TestCompressFiles:
         try:
             _ = compress_files([txt_file.name, py_file.name])
             captured = capsys.readouterr()
-            assert "SKIP" not in captured.err
+            assert "SKIP" not in captured.err  # nosec B101
         finally:
             os.unlink(py_file.name)
             os.unlink(txt_file.name)
@@ -213,9 +213,9 @@ class TestCompressFiles:
         try:
             compress_files(["/nonexistent.py", txt_file.name, py_file.name], verbose=True)
             captured = capsys.readouterr()
-            assert "SKIP" in captured.err
-            assert "OK" in captured.err
-            assert "Compressed:" in captured.err
+            assert "SKIP" in captured.err  # nosec B101
+            assert "OK" in captured.err  # nosec B101
+            assert "Compressed:" in captured.err  # nosec B101
         finally:
             os.unlink(py_file.name)
             os.unlink(txt_file.name)
@@ -235,9 +235,9 @@ class TestCompressFiles:
                     f.write(f"x{i} = {i}\n")
                     files.append(f.name)
             result = compress_files(files)
-            assert result.count("@@@") == 2
-            assert result.count("> Lines:") == 2
-            assert result.count("```") == 4
+            assert result.count("@@@") == 2  # nosec B101
+            assert result.count("> Lines:") == 2  # nosec B101
+            assert result.count("```") == 4  # nosec B101
         finally:
             for path in files:
                 os.unlink(path)

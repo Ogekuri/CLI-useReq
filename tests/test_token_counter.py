@@ -21,26 +21,26 @@ class TestTokenCounter:
         """count_tokens must return > 0 for non-empty content."""
         counter = TokenCounter()
         result = counter.count_tokens("Hello world, this is a test.")
-        assert result > 0
+        assert result > 0  # nosec B101
 
     def test_count_tokens_empty(self):
         """count_tokens must return 0 for empty string."""
         counter = TokenCounter()
-        assert counter.count_tokens("") == 0
+        assert counter.count_tokens("") == 0  # nosec B101
 
     def test_count_chars(self):
         """count_chars must return the string length."""
         result = TokenCounter.count_chars("hello")
-        assert result == 5
+        assert result == 5  # nosec B101
 
     def test_count_chars_empty(self):
         """count_chars must return 0 for empty string."""
-        assert TokenCounter.count_chars("") == 0
+        assert TokenCounter.count_chars("") == 0  # nosec B101
 
     def test_default_encoding(self):
         """Default encoding must be cl100k_base."""
         counter = TokenCounter()
-        assert counter.encoding.name == "cl100k_base"
+        assert counter.encoding.name == "cl100k_base"  # nosec B101
 
 
 class TestCountFileMetrics:
@@ -49,19 +49,19 @@ class TestCountFileMetrics:
     def test_returns_dict_with_keys(self):
         """Must return dict with 'tokens' and 'chars' keys."""
         result = count_file_metrics("Hello world")
-        assert "tokens" in result
-        assert "chars" in result
+        assert "tokens" in result  # nosec B101
+        assert "chars" in result  # nosec B101
 
     def test_tokens_positive(self):
         """Tokens count must be positive for non-empty content."""
         result = count_file_metrics("def foo():\n    return 42\n")
-        assert result["tokens"] > 0
+        assert result["tokens"] > 0  # nosec B101
 
     def test_chars_correct(self):
         """Chars count must match content length."""
         content = "test content"
         result = count_file_metrics(content)
-        assert result["chars"] == len(content)
+        assert result["chars"] == len(content)  # nosec B101
 
 
 class TestCountFilesMetrics:
@@ -75,21 +75,21 @@ class TestCountFilesMetrics:
             path = f.name
         try:
             results = count_files_metrics([path])
-            assert isinstance(results, list)
-            assert len(results) == 1
-            assert results[0]["file"] == path
-            assert results[0]["tokens"] > 0
-            assert results[0]["chars"] > 0
+            assert isinstance(results, list)  # nosec B101
+            assert len(results) == 1  # nosec B101
+            assert results[0]["file"] == path  # nosec B101
+            assert results[0]["tokens"] > 0  # nosec B101
+            assert results[0]["chars"] > 0  # nosec B101
         finally:
             os.unlink(path)
 
     def test_error_includes_error_key(self):
         """Non-existent file must include 'error' key."""
         results = count_files_metrics(["/nonexistent/path.py"])
-        assert len(results) == 1
-        assert "error" in results[0]
-        assert results[0]["tokens"] == 0
-        assert results[0]["chars"] == 0
+        assert len(results) == 1  # nosec B101
+        assert "error" in results[0]  # nosec B101
+        assert results[0]["tokens"] == 0  # nosec B101
+        assert results[0]["chars"] == 0  # nosec B101
 
     def test_multiple_files(self):
         """Must handle multiple files."""
@@ -101,7 +101,7 @@ class TestCountFilesMetrics:
                     f.write(f"x = {i}\n")
                     files.append(f.name)
             results = count_files_metrics(files)
-            assert len(results) == 3
+            assert len(results) == 3  # nosec B101
         finally:
             for path in files:
                 os.unlink(path)
@@ -117,9 +117,9 @@ class TestFormatPackSummary:
             {"file": "test2.py", "tokens": 200, "chars": 1000},
         ]
         summary = format_pack_summary(results)
-        assert "Pack Summary" in summary
-        assert "Total Files: 2" in summary
-        assert "300" in summary  # total tokens
+        assert "Pack Summary" in summary  # nosec B101
+        assert "Total Files: 2" in summary  # nosec B101
+        assert "300" in summary  # total tokens  # nosec B101
 
     def test_error_file_shown(self):
         """Error files must show ERROR marker."""
@@ -127,13 +127,13 @@ class TestFormatPackSummary:
             {"file": "bad.py", "tokens": 0, "chars": 0, "error": "not found"},
         ]
         summary = format_pack_summary(results)
-        assert "ERROR" in summary
+        assert "ERROR" in summary  # nosec B101
 
     def test_returns_string(self):
         """Must return a string."""
         results = [{"file": "a.py", "tokens": 10, "chars": 50}]
         summary = format_pack_summary(results)
-        assert isinstance(summary, str)
+        assert isinstance(summary, str)  # nosec B101
 
 
 class TestTokenCounterErrorHandling:
@@ -145,4 +145,4 @@ class TestTokenCounterErrorHandling:
         counter = TokenCounter()
         # Normal strings should work
         result = counter.count_tokens("normal text")
-        assert result > 0
+        assert result > 0  # nosec B101

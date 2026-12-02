@@ -402,15 +402,15 @@ class TestAnalyzerAllLanguages:
     def test_fixture_exists(self, language):
         """SRC-014: Fixture must exist for every language."""
         path = fixture_path(language)
-        assert os.path.isfile(path), f"Fixture missing: {path}"
+        assert os.path.isfile(path), f"Fixture missing: {path}"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_analyze_returns_elements(self, language, analyzer):
         """SRC-001: analyze() must return a non-empty list for each language."""
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
-        assert isinstance(elements, list)
-        assert len(elements) > 0
+        assert isinstance(elements, list)  # nosec B101
+        assert len(elements) > 0  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_elements_are_source_elements(self, language, analyzer):
@@ -418,7 +418,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         for elem in elements:
-            assert isinstance(elem, SourceElement)
+            assert isinstance(elem, SourceElement)  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_element_line_numbers_positive(self, language, analyzer):
@@ -426,8 +426,8 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         for elem in elements:
-            assert elem.line_start >= 1
-            assert elem.line_end >= elem.line_start
+            assert elem.line_start >= 1  # nosec B101
+            assert elem.line_end >= elem.line_start  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_element_extract_not_empty(self, language, analyzer):
@@ -435,7 +435,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         for elem in elements:
-            assert elem.extract
+            assert elem.extract  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_element_type_is_valid(self, language, analyzer):
@@ -443,7 +443,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         for elem in elements:
-            assert isinstance(elem.element_type, ElementType)
+            assert isinstance(elem.element_type, ElementType)  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_expected_counts(self, language, analyzer):
@@ -452,7 +452,7 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         actual = count_by_type(elements)
         expected = EXPECTED_COUNTS[language]
-        assert actual == expected, (
+        assert actual == expected, (  # nosec B101
             f"{language}: counts differ.\n"
             f"  Expected: {_format_counts(expected)}\n"
             f"  Got:      {_format_counts(actual)}"
@@ -464,7 +464,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         expected_total = sum(EXPECTED_COUNTS[language].values())
-        assert len(elements) == expected_total
+        assert len(elements) == expected_total  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_has_comment(self, language, analyzer):
@@ -473,7 +473,7 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         comments = [e for e in elements if e.element_type in (
             ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI)]
-        assert len(comments) > 0
+        assert len(comments) > 0  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_type_label_not_unknown(self, language, analyzer):
@@ -481,7 +481,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         for elem in elements:
-            assert elem.type_label != "UNKNOWN"
+            assert elem.type_label != "UNKNOWN"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_elements_sorted_by_line(self, language, analyzer):
@@ -489,7 +489,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         for i in range(1, len(elements)):
-            assert elements[i].line_start >= elements[i - 1].line_start
+            assert elements[i].line_start >= elements[i - 1].line_start  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_extract_max_lines(self, language, analyzer):
@@ -498,7 +498,7 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         for elem in elements:
             lines = elem.extract.split("\n")
-            assert len(lines) <= 5
+            assert len(lines) <= 5  # nosec B101
 
 
 class TestExpectedNamedElements:
@@ -516,11 +516,11 @@ class TestExpectedNamedElements:
         elements = analyzer.analyze(path, language)
         typed = filter_elements(elements, element_type=elem_type)
         matches = [e for e in typed if e.name and name in e.name]
-        assert len(matches) > 0, (
+        assert len(matches) > 0, (  # nosec B101
             f"{language}: {elem_type.name} containing '{name}' not found"
         )
         line_matches = [e for e in matches if e.line_start == line_start]
-        assert len(line_matches) > 0, (
+        assert len(line_matches) > 0, (  # nosec B101
             f"{language}: {elem_type.name} '{name}' not found at line {line_start}"
         )
 
@@ -534,11 +534,11 @@ class TestLanguageAliases:
         path = fixture_path(canonical)
         elements_canonical = analyzer.analyze(path, canonical)
         elements_alias = analyzer.analyze(path, alias)
-        assert len(elements_canonical) == len(elements_alias)
+        assert len(elements_canonical) == len(elements_alias)  # nosec B101
         for e1, e2 in zip(elements_canonical, elements_alias):
-            assert e1.element_type == e2.element_type
-            assert e1.line_start == e2.line_start
-            assert e1.name == e2.name
+            assert e1.element_type == e2.element_type  # nosec B101
+            assert e1.line_start == e2.line_start  # nosec B101
+            assert e1.name == e2.name  # nosec B101
 
 
 class TestComments:
@@ -558,8 +558,8 @@ class TestComments:
         elements = analyzer.analyze(path, language)
         singles = filter_elements(elements, ElementType.COMMENT_SINGLE)
         non_inline = [e for e in singles if e.name != "inline"]
-        assert len(non_inline) > 0
-        assert non_inline[0].extract.strip().startswith(prefix)
+        assert len(non_inline) > 0  # nosec B101
+        assert non_inline[0].extract.strip().startswith(prefix)  # nosec B101
 
     @pytest.mark.parametrize("language", LANGUAGES_WITH_MULTILINE)
     def test_has_multiline_comment(self, language, analyzer):
@@ -567,7 +567,7 @@ class TestComments:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         multis = filter_elements(elements, ElementType.COMMENT_MULTI)
-        assert len(multis) > 0
+        assert len(multis) > 0  # nosec B101
 
     @pytest.mark.parametrize("language", LANGUAGES_WITHOUT_MULTILINE)
     def test_no_multiline_comment(self, language, analyzer):
@@ -575,7 +575,7 @@ class TestComments:
         path = fixture_path(language)
         elements = analyzer.analyze(path, language)
         multis = filter_elements(elements, ElementType.COMMENT_MULTI)
-        assert len(multis) == 0
+        assert len(multis) == 0  # nosec B101
 
 
 class TestErrors:
@@ -599,7 +599,7 @@ class TestErrors:
             path = f.name
         try:
             elements = analyzer.analyze(path, "python")
-            assert elements == []
+            assert elements == []  # nosec B101
         finally:
             os.unlink(path)
 
@@ -611,7 +611,7 @@ class TestErrors:
             path = f.name
         try:
             elements = analyzer.analyze(path, "python")
-            assert elements == []
+            assert elements == []  # nosec B101
         finally:
             os.unlink(path)
 
@@ -623,25 +623,25 @@ class TestLanguageNormalization:
         """Uppercase language must work."""
         path = fixture_path("python")
         elements = analyzer.analyze(path, "PYTHON")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
     def test_mixed_case(self, analyzer):
         """Mixed case language must work."""
         path = fixture_path("python")
         elements = analyzer.analyze(path, "Python")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
     def test_with_leading_dot(self, analyzer):
         """Language with leading dot must work."""
         path = fixture_path("python")
         elements = analyzer.analyze(path, ".py")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
     def test_with_spaces(self, analyzer):
         """Language with surrounding spaces must work."""
         path = fixture_path("python")
         elements = analyzer.analyze(path, "  python  ")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
 
 class TestBuildLanguageSpecs:
@@ -650,24 +650,24 @@ class TestBuildLanguageSpecs:
     def test_returns_dict(self):
         """Must return a dictionary."""
         specs = build_language_specs()
-        assert isinstance(specs, dict)
+        assert isinstance(specs, dict)  # nosec B101
 
     def test_all_core_languages_present(self):
         """All 20 core languages must be present."""
         specs = build_language_specs()
         for lang in ALL_LANGUAGES:
-            assert lang in specs
+            assert lang in specs  # nosec B101
 
     def test_aliases_point_to_same_spec(self):
         """Aliases must reference the same spec object."""
         specs = build_language_specs()
-        assert specs["js"] is specs["javascript"]
-        assert specs["ts"] is specs["typescript"]
-        assert specs["rs"] is specs["rust"]
-        assert specs["py"] is specs["python"]
-        assert specs["rb"] is specs["ruby"]
-        assert specs["hs"] is specs["haskell"]
-        assert specs["cs"] is specs["csharp"]
+        assert specs["js"] is specs["javascript"]  # nosec B101
+        assert specs["ts"] is specs["typescript"]  # nosec B101
+        assert specs["rs"] is specs["rust"]  # nosec B101
+        assert specs["py"] is specs["python"]  # nosec B101
+        assert specs["rb"] is specs["ruby"]  # nosec B101
+        assert specs["hs"] is specs["haskell"]  # nosec B101
+        assert specs["cs"] is specs["csharp"]  # nosec B101
 
     def test_each_spec_has_patterns(self):
         """Each spec must have at least one pattern."""
@@ -677,7 +677,7 @@ class TestBuildLanguageSpecs:
             if id(spec) in seen:
                 continue
             seen.add(id(spec))
-            assert len(spec.patterns) > 0
+            assert len(spec.patterns) > 0  # nosec B101
 
     def test_each_spec_has_single_comment(self):
         """Each spec must have a single-line comment delimiter."""
@@ -687,7 +687,7 @@ class TestBuildLanguageSpecs:
             if id(spec) in seen:
                 continue
             seen.add(id(spec))
-            assert spec.single_comment is not None
+            assert spec.single_comment is not None  # nosec B101
 
 
 class TestFormatMarkdown:
@@ -698,20 +698,20 @@ class TestFormatMarkdown:
         path = fixture_path("python")
         elements = analyzer.analyze(path, "python")
         output = format_markdown(elements, path, "python", "Python", 100)
-        assert path in output
+        assert path in output  # nosec B101
 
     def test_contains_definitions_section(self, analyzer):
         """Output must contain Definitions section."""
         path = fixture_path("python")
         elements = analyzer.analyze(path, "python")
         output = format_markdown(elements, path, "python", "Python", 100)
-        assert "## Definitions" in output
+        assert "## Definitions" in output  # nosec B101
 
     def test_empty_elements_no_definitions(self):
         """Empty list should not have Definitions."""
         output = format_markdown([], "test.py", "python", "Python", 100)
-        assert "## Definitions" not in output
-        assert "# test.py | Python | 100L | 0 symbols | 0 imports | 0 comments" in output
+        assert "## Definitions" not in output  # nosec B101
+        assert "# test.py | Python | 100L | 0 symbols | 0 imports | 0 comments" in output  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_format_markdown_all_languages(self, language, analyzer):
@@ -723,9 +723,9 @@ class TestFormatMarkdown:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             total_lines = sum(1 for _ in f)
         md = format_markdown(elements, path, language, spec.name, total_lines)
-        assert isinstance(md, str)
-        assert len(md) > 0
-        assert "## Definitions" in md or "## Comments" in md or "# File:" in md
+        assert isinstance(md, str)  # nosec B101
+        assert len(md) > 0  # nosec B101
+        assert "## Definitions" in md or "## Comments" in md or "# File:" in md  # nosec B101
 
 
 class TestInternalHelpers:
@@ -739,24 +739,24 @@ class TestInternalHelpers:
     def test_not_in_string(self):
         """Position outside string."""
         line = 'x = 5  # comment'
-        assert not self.analyzer._in_string_context(line, 7, self.py_spec)
+        assert not self.analyzer._in_string_context(line, 7, self.py_spec)  # nosec B101
 
     def test_in_double_quoted_string(self):
         """Position inside double-quoted string."""
         line = 'x = "hello # world"'
         idx = line.index("#")
-        assert self.analyzer._in_string_context(line, idx, self.py_spec)
+        assert self.analyzer._in_string_context(line, idx, self.py_spec)  # nosec B101
 
     def test_hash_in_string_not_comment(self):
         """# inside string must not be a comment."""
         idx = self.analyzer._find_comment('x = "has # inside"', self.py_spec)
-        assert idx is None
+        assert idx is None  # nosec B101
 
     def test_find_hash_comment(self):
         """Must find # comment in Python."""
         idx = self.analyzer._find_comment("x = 5  # comment", self.py_spec)
-        assert idx is not None
-        assert idx == 7
+        assert idx is not None  # nosec B101
+        assert idx == 7  # nosec B101
 
 
 class TestTypeLabelProperty:
@@ -776,4 +776,4 @@ class TestTypeLabelProperty:
         elem = SourceElement(
             element_type=elem_type, line_start=1, line_end=1, extract="test",
         )
-        assert elem.type_label == expected_label
+        assert elem.type_label == expected_label  # nosec B101

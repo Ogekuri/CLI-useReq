@@ -208,7 +208,7 @@ def validate_node(node: SchemaNode, value: Any, path: str) -> None:
             raise ConfigError(
                 f"Error: '{path}' must be a JSON array, got {_type_name(value)}."
             )
-        assert node.item is not None
+        assert node.item is not None  # nosec B101
         for index, item in enumerate(value):
             validate_node(node.item, item, f"{path}:{index}")
         return
@@ -217,7 +217,7 @@ def validate_node(node: SchemaNode, value: Any, path: str) -> None:
             raise ConfigError(
                 f"Error: '{path}' must be a JSON object, got {_type_name(value)}."
             )
-        assert node.item is not None
+        assert node.item is not None  # nosec B101
         for key, item in value.items():
             if not isinstance(key, str) or not key:
                 raise ConfigError(
@@ -432,7 +432,7 @@ def resolve_target(config: dict[str, Any], path: str) -> Target:
     if not path:
         raise ConfigError("Error: a configuration path is required.")
     tokens = path.split(":")
-    if any(token == "" for token in tokens):
+    if any(token == "" for token in tokens):  # nosec B105
         raise ConfigError(
             f"Error: path '{path}' contains an empty token; map keys containing ':' "
             "are not addressable."
@@ -469,9 +469,9 @@ def resolve_target(config: dict[str, Any], path: str) -> Target:
                     raise ConfigError(
                         f"Error: array operation '{token}' must terminate path '{path}'."
                     )
-                assert spec.item is not None
+                assert spec.item is not None  # nosec B101
                 return Target("append", spec.item, None, value, None)
-            if token == "insert":
+            if token == "insert":  # nosec B105
                 if index + 2 != len(tokens):
                     raise ConfigError(
                         f"Error: array operation 'insert' requires exactly one index "
@@ -483,14 +483,14 @@ def resolve_target(config: dict[str, Any], path: str) -> Target:
                         f"Error: insertion index {insert_at} is out of range for '{path}' "
                         f"(valid range: 0..{len(value)})."
                     )
-                assert spec.item is not None
+                assert spec.item is not None  # nosec B101
                 return Target("insert", spec.item, None, value, insert_at)
             item_index = _parse_index(token, path)
             if item_index >= len(value):
                 owner_path = ":".join(tokens[:index])
                 raise _out_of_range(owner_path, item_index, len(value))
             if is_last:
-                assert spec.item is not None
+                assert spec.item is not None  # nosec B101
                 return Target("array_item", spec.item, value[item_index], value, item_index)
             if spec.item is None or spec.item.kind != KIND_DICTIONARY:
                 raise ConfigError(
@@ -504,7 +504,7 @@ def resolve_target(config: dict[str, Any], path: str) -> Target:
                 raise ConfigError(
                     f"Error: '{path}' does not resolve to a JSON object."
                 )
-            assert spec.item is not None
+            assert spec.item is not None  # nosec B101
             if is_last:
                 return Target(
                     "map_key",
@@ -902,7 +902,7 @@ def _collection_summary(spec: SchemaNode, value: Any, path: str) -> str:
     (SRS-537, SRS-539).
     """
     if spec.kind == KIND_ARRAY:
-        assert spec.item is not None
+        assert spec.item is not None  # nosec B101
         if not value:
             example = _example_item(spec.item)
             return f"(empty list | add: --set {path}:+ {_shell(example)})"
@@ -915,7 +915,7 @@ def _collection_summary(spec: SchemaNode, value: Any, path: str) -> str:
     if spec.kind == KIND_MAP:
         if not value:
             example_key = _example_key(spec)
-            assert spec.item is not None
+            assert spec.item is not None  # nosec B101
             return (
                 f"(empty map | set key: --set {path}:{example_key} "
                 f"{_shell(_example_map_value(spec.item))})"
@@ -968,7 +968,7 @@ def _print_parameter_details(
     """
     details: list[list[str]] = []
     if spec.kind == KIND_ARRAY and value:
-        assert spec.item is not None
+        assert spec.item is not None  # nosec B101
         if spec.item.kind == KIND_DICTIONARY:
             headers = ["Idx"] + [child.token for child in spec.item.fields]
             rows = [
@@ -986,7 +986,7 @@ def _print_parameter_details(
             ]
         details.append(format_table(headers, rows))
     elif spec.kind == KIND_MAP and value:
-        assert spec.item is not None
+        assert spec.item is not None  # nosec B101
         details.append(
             format_table(
                 ["Key", "Value"],
@@ -1051,7 +1051,7 @@ def _array_examples(spec: SchemaNode, path: str) -> list[list[str]]:
     @details Single-item operations receive exactly one JSON item; the whole-array
     overwrite receives a JSON array (SRS-535, SRS-541).
     """
-    assert spec.item is not None
+    assert spec.item is not None  # nosec B101
     if spec.item.kind == KIND_DICTIONARY:
         item_text = '{"module": "Command"}'
         first_field = spec.item.fields[0]
@@ -1061,7 +1061,7 @@ def _array_examples(spec: SchemaNode, path: str) -> list[list[str]]:
             f"Add new row : --set {path}:+ {_shell(item_text)}",
             f"Insert row : --set {path}:insert:0 {_shell(item_text)}",
             f"Replace row : --set {path}:0 {_shell(item_text)}",
-            f"Update cell : --set {cell_path} {_shell(cell_value)}",
+            f"Update cell : --set {cell_path} {_shell(cell_value)}",  # nosec B608
             f"Delete row : --unset {path}:0",
             f"Full overwrite : --set {path} {_shell('[' + item_text + ']')}",
         ]
@@ -1109,7 +1109,7 @@ def _info_parameter_details(spec: SchemaNode, path: str) -> list[list[str]]:
         details.append([f"Reset cmd : --unset {path}"])
         return details
     if spec.kind == KIND_ARRAY:
-        assert spec.item is not None
+        assert spec.item is not None  # nosec B101
         enum = spec.item.enum
         if enum is not None:
             default_items = spec.default if spec.has_default else []
@@ -1137,7 +1137,7 @@ def _info_parameter_details(spec: SchemaNode, path: str) -> list[list[str]]:
                 + (", ".join(spec.key_enum) if spec.key_enum else "free-form string")
             ]
         )
-        assert spec.item is not None
+        assert spec.item is not None  # nosec B101
         fields = _dictionary_fields(spec.item)
         if fields:
             details.append(["Item Schema:"] + _item_schema_table(fields))

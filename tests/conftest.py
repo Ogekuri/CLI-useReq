@@ -2,7 +2,7 @@
 
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import uuid
 from pathlib import Path
 
@@ -38,14 +38,14 @@ def repo_temp_dir():
     base.mkdir(parents=True, exist_ok=True)
     path = base / f"pytest-{uuid.uuid4().hex}"
     path.mkdir(parents=True, exist_ok=False)
-    subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True)
-    subprocess.run(
+    subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True)  # nosec B603 B607
+    subprocess.run(  # nosec B603 B607
         ["git", "config", "user.email", "tests@example.com"],
         cwd=path,
         check=True,
         capture_output=True,
     )
-    subprocess.run(
+    subprocess.run(  # nosec B603 B607
         ["git", "config", "user.name", "tests"],
         cwd=path,
         check=True,

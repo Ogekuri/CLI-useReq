@@ -25,20 +25,20 @@ from usereq.source_analyzer import ElementType, SourceElement
 
 def test_parse_tag_filter():
     """! @brief Test tag filter parsing."""
-    assert parse_tag_filter("CLASS") == {"CLASS"}
-    assert parse_tag_filter("CLASS|FUNCTION") == {"CLASS", "FUNCTION"}
-    assert parse_tag_filter("class|function") == {"CLASS", "FUNCTION"}
-    assert parse_tag_filter("  CLASS  |  FUNCTION  ") == {"CLASS", "FUNCTION"}
-    assert parse_tag_filter("") == set()
+    assert parse_tag_filter("CLASS") == {"CLASS"}  # nosec B101
+    assert parse_tag_filter("CLASS|FUNCTION") == {"CLASS", "FUNCTION"}  # nosec B101
+    assert parse_tag_filter("class|function") == {"CLASS", "FUNCTION"}  # nosec B101
+    assert parse_tag_filter("  CLASS  |  FUNCTION  ") == {"CLASS", "FUNCTION"}  # nosec B101
+    assert parse_tag_filter("") == set()  # nosec B101
 
 
 def test_language_supports_tags():
     """! @brief Test language tag support checking."""
-    assert language_supports_tags("python", {"CLASS", "FUNCTION"})
-    assert language_supports_tags("python", {"CLASS"})
-    assert not language_supports_tags("python", {"STRUCT"})
-    assert language_supports_tags("c", {"STRUCT", "FUNCTION"})
-    assert not language_supports_tags("python", {"NONEXISTENT"})
+    assert language_supports_tags("python", {"CLASS", "FUNCTION"})  # nosec B101
+    assert language_supports_tags("python", {"CLASS"})  # nosec B101
+    assert not language_supports_tags("python", {"STRUCT"})  # nosec B101
+    assert language_supports_tags("c", {"STRUCT", "FUNCTION"})  # nosec B101
+    assert not language_supports_tags("python", {"NONEXISTENT"})  # nosec B101
 
 
 def test_construct_matches():
@@ -51,10 +51,10 @@ def test_construct_matches():
         name="test_foo",
     )
 
-    assert construct_matches(elem, {"FUNCTION"}, "test_.*")
-    assert construct_matches(elem, {"FUNCTION", "CLASS"}, "test_.*")
-    assert not construct_matches(elem, {"CLASS"}, "test_.*")
-    assert not construct_matches(elem, {"FUNCTION"}, "^bar$")
+    assert construct_matches(elem, {"FUNCTION"}, "test_.*")  # nosec B101
+    assert construct_matches(elem, {"FUNCTION", "CLASS"}, "test_.*")  # nosec B101
+    assert not construct_matches(elem, {"CLASS"}, "test_.*")  # nosec B101
+    assert not construct_matches(elem, {"FUNCTION"}, "^bar$")  # nosec B101
 
     # Test without name
     elem_no_name = SourceElement(
@@ -63,7 +63,7 @@ def test_construct_matches():
         line_end=1,
         extract="# comment",
     )
-    assert not construct_matches(elem_no_name, {"COMMENT"}, ".*")
+    assert not construct_matches(elem_no_name, {"COMMENT"}, ".*")  # nosec B101
 
 
     def test_format_construct_with_line_numbers():
@@ -81,11 +81,11 @@ def test_construct_matches():
     source_lines = [""] * 9 + ["def foo():\n", "    return 42\n", "\n"]
 
     output = format_construct(elem, source_lines)
-    assert "### FUNCTION: `foo`" in output
-    assert "> Signature: `def foo()`" in output
-    assert "> Lines: 10-12" in output
-    assert "10: def foo():" in output
-    assert "11:     return 42" in output
+    assert "### FUNCTION: `foo`" in output  # nosec B101
+    assert "> Signature: `def foo()`" in output  # nosec B101
+    assert "> Lines: 10-12" in output  # nosec B101
+    assert "10: def foo():" in output  # nosec B101
+    assert "11:     return 42" in output  # nosec B101
 
 
 def test_format_construct_as_is_preserves_comments():
@@ -102,11 +102,11 @@ def test_format_construct_as_is_preserves_comments():
     source_lines = ["class Bar:\n", "    # comment line\n", "    pass\n"]
 
     output = format_construct(elem, source_lines)
-    assert "### CLASS: `Bar`" in output
-    assert "> Lines: 1-3" in output
-    assert "1: class Bar:" in output
-    assert "2:     # comment line" in output
-    assert "3:     pass" in output
+    assert "### CLASS: `Bar`" in output  # nosec B101
+    assert "> Lines: 1-3" in output  # nosec B101
+    assert "1: class Bar:" in output  # nosec B101
+    assert "2:     # comment line" in output  # nosec B101
+    assert "3:     pass" in output  # nosec B101
 
 
 def test_find_constructs_as_is_extraction_with_line_numbers(repo_temp_dir):
@@ -123,11 +123,11 @@ def test_find_constructs_as_is_extraction_with_line_numbers(repo_temp_dir):
 
     output = find_constructs_in_files([str(test_file)], "FUNCTION", "compute")
 
-    assert "> Lines: 1-" in output
-    assert "1: def compute(value):" in output
-    assert "2:     # internal comment" in output
-    assert "3:     return value * 2" in output
-    assert "def other" not in output
+    assert "> Lines: 1-" in output  # nosec B101
+    assert "1: def compute(value):" in output  # nosec B101
+    assert "2:     # internal comment" in output  # nosec B101
+    assert "3:     return value * 2" in output  # nosec B101
+    assert "def other" not in output  # nosec B101
 
 
 def test_find_constructs_basic(repo_temp_dir):
@@ -154,10 +154,10 @@ class TestClass:
         [str(test_file)], "FUNCTION", "test_.*"
     )
 
-    assert "test_foo" in output
-    assert "test_bar" in output
-    assert "other_func" not in output
-    assert "TestClass" not in output
+    assert "test_foo" in output  # nosec B101
+    assert "test_bar" in output  # nosec B101
+    assert "other_func" not in output  # nosec B101
+    assert "TestClass" not in output  # nosec B101
 
 
 def test_find_constructs_multiple_tags(repo_temp_dir):
@@ -179,9 +179,9 @@ MY_CONSTANT = 42
         [str(test_file)], "CLASS|FUNCTION", "(?i)my.*"
     )
 
-    assert "MyClass" in output
-    assert "my_function" in output
-    assert "MY_CONSTANT" not in output
+    assert "MyClass" in output  # nosec B101
+    assert "my_function" in output  # nosec B101
+    assert "MY_CONSTANT" not in output  # nosec B101
 
 
 def test_find_constructs_skip_unsupported_language(repo_temp_dir):
@@ -220,7 +220,7 @@ def test_find_constructs_always_line_numbers(repo_temp_dir):
         [str(test_file)], "FUNCTION", "foo"
     )
 
-    assert "1: def foo():" in output
+    assert "1: def foo():" in output  # nosec B101
 
 
 def test_find_constructs_no_progress_without_verbose(repo_temp_dir, capsys):
@@ -229,7 +229,7 @@ def test_find_constructs_no_progress_without_verbose(repo_temp_dir, capsys):
     test_file.write_text("def foo():\n    pass")
     find_constructs_in_files([str(test_file)], "FUNCTION", "foo")
     captured = capsys.readouterr()
-    assert captured.err == ""
+    assert captured.err == ""  # nosec B101
 
 
 def test_find_constructs_progress_with_verbose(repo_temp_dir, capsys):
@@ -238,8 +238,8 @@ def test_find_constructs_progress_with_verbose(repo_temp_dir, capsys):
     test_file.write_text("def foo():\n    pass")
     find_constructs_in_files([str(test_file)], "FUNCTION", "foo", verbose=True)
     captured = capsys.readouterr()
-    assert "OK" in captured.err
-    assert "Found:" in captured.err
+    assert "OK" in captured.err  # nosec B101
+    assert "Found:" in captured.err  # nosec B101
 
 
 def test_language_tags_completeness():
@@ -268,8 +268,8 @@ def test_language_tags_completeness():
     ]
 
     for lang in required_languages:
-        assert lang in LANGUAGE_TAGS, f"Missing tag definition for {lang}"
-        assert len(LANGUAGE_TAGS[lang]) > 0, f"Empty tag set for {lang}"
+        assert lang in LANGUAGE_TAGS, f"Missing tag definition for {lang}"  # nosec B101
+        assert len(LANGUAGE_TAGS[lang]) > 0, f"Empty tag set for {lang}"  # nosec B101
 
 
 def test_format_available_tags():
@@ -277,7 +277,7 @@ def test_format_available_tags():
     output = format_available_tags()
 
     # Check output is non-empty
-    assert output, "format_available_tags should return non-empty string"
+    assert output, "format_available_tags should return non-empty string"  # nosec B101
 
     # Check it contains all required languages
     required_languages = [
@@ -286,21 +286,21 @@ def test_format_available_tags():
         "Ruby", "Rust", "Scala", "Shell", "Swift", "Typescript", "Zig"
     ]
     for lang in required_languages:
-        assert lang in output, f"format_available_tags should include {lang}"
+        assert lang in output, f"format_available_tags should include {lang}"  # nosec B101
 
     # Check format: each line should start with "- " and contain ": "
     lines = output.split("\n")
-    assert len(lines) == len(LANGUAGE_TAGS), "Should have one line per language"
+    assert len(lines) == len(LANGUAGE_TAGS), "Should have one line per language"  # nosec B101
     for line in lines:
-        assert line.startswith("- "), f"Line should start with '- ': {line}"
-        assert ": " in line, f"Line should contain ': ': {line}"
+        assert line.startswith("- "), f"Line should start with '- ': {line}"  # nosec B101
+        assert ": " in line, f"Line should contain ': ': {line}"  # nosec B101
 
     # Check tags are comma-separated
     for line in lines:
         if ":" in line:
             tags_part = line.split(": ", 1)[1]
             if "," in tags_part:
-                assert ", " in tags_part, f"Tags should be comma-space separated: {line}"
+                assert ", " in tags_part, f"Tags should be comma-space separated: {line}"  # nosec B101
 
 
 def test_find_constructs_error_shows_available_tags(repo_temp_dir):
@@ -311,20 +311,20 @@ def test_find_constructs_error_shows_available_tags(repo_temp_dir):
     # Test with invalid tag filter (empty)
     try:
         find_constructs_in_files([str(test_file)], "", ".*")
-        assert False, "Should have raised ValueError"
+        assert False, "Should have raised ValueError"  # nosec B101
     except ValueError as e:
         error_msg = str(e)
-        assert "Available tags by language:" in error_msg
-        assert "Python:" in error_msg or "- Python:" in error_msg
-        assert "CLASS" in error_msg or "FUNCTION" in error_msg
+        assert "Available tags by language:" in error_msg  # nosec B101
+        assert "Python:" in error_msg or "- Python:" in error_msg  # nosec B101
+        assert "CLASS" in error_msg or "FUNCTION" in error_msg  # nosec B101
 
     # Test with no matches
     try:
         find_constructs_in_files([str(test_file)], "FUNCTION", "^nonexistent_pattern$")
-        assert False, "Should have raised ValueError"
+        assert False, "Should have raised ValueError"  # nosec B101
     except ValueError as e:
         error_msg = str(e)
-        assert "Available tags by language:" in error_msg
+        assert "Available tags by language:" in error_msg  # nosec B101
 
 
 def test_find_constructs_parse_args_uses_only_local_doxygen_fields():
@@ -335,8 +335,8 @@ def test_find_constructs_parse_args_uses_only_local_doxygen_fields():
         "FUNCTION",
         "^parse_args$",
     )
-    assert "- @brief Parses command-line arguments into a namespace." in output
-    assert "- @brief Builds the CLI argument parser." not in output
+    assert "- @brief Parses command-line arguments into a namespace." in output  # nosec B101
+    assert "- @brief Builds the CLI argument parser." not in output  # nosec B101
 
 
 def test_format_construct_as_is_keeps_doxygen_fields():
@@ -362,11 +362,11 @@ def test_format_construct_as_is_keeps_doxygen_fields():
 
     output = format_construct(elem, source_lines)
 
-    assert "- @brief Increment value by one." in output
-    assert "3:     // single-line comment" in output
-    assert "4:     int result = value + 1; /* inline block */" in output
-    assert "5:     /* multi-line" in output
-    assert "7:     return result;" in output
+    assert "- @brief Increment value by one." in output  # nosec B101
+    assert "3:     // single-line comment" in output  # nosec B101
+    assert "4:     int result = value + 1; /* inline block */" in output  # nosec B101
+    assert "5:     /* multi-line" in output  # nosec B101
+    assert "7:     return result;" in output  # nosec B101
 
 
 def test_format_construct_preserves_absolute_line_numbers_after_comment_strip():
@@ -387,10 +387,10 @@ def test_format_construct_preserves_absolute_line_numbers_after_comment_strip():
 
     output = format_construct(elem, source_lines)
 
-    assert "10: def foo():" in output
-    assert "11:     # drop comment" in output
-    assert "12:     value = 1  # inline" in output
-    assert "13:     return value" in output
+    assert "10: def foo():" in output  # nosec B101
+    assert "11:     # drop comment" in output  # nosec B101
+    assert "12:     value = 1  # inline" in output  # nosec B101
+    assert "13:     return value" in output  # nosec B101
 
 
 if __name__ == "__main__":

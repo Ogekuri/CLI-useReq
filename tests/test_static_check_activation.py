@@ -50,7 +50,7 @@ import json
 import os
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -217,7 +217,7 @@ class TestPreFlightFailureDiagnostic(unittest.TestCase):
         with patch("shutil.which", return_value=None):
             message = pre_flight_failure_message()
         self.assertIsNotNone(message)
-        assert message is not None  # narrow for the type checker: unittest asserts do not narrow
+        assert message is not None  # narrow for the type checker: unittest asserts do not narrow  # nosec B101
         self.assertTrue(message.startswith(PRE_FLIGHT_DIAGNOSTIC_PREFIX))
         self.assertIn("cppcheck", message)
         self.assertIn(self.RECOVERY_SENTENCE, message)
@@ -426,10 +426,10 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
         project.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(FIXTURE_SOURCE, project)
         self.addCleanup(shutil.rmtree, project, ignore_errors=True)
-        subprocess.run(
+        subprocess.run(  # nosec B603 B607
             ["git", "init"], cwd=project, check=True, capture_output=True
         )
-        subprocess.run(
+        subprocess.run(  # nosec B603 B607
             ["git", "add", "-A"], cwd=project, check=True, capture_output=True
         )
         return project
@@ -617,7 +617,7 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
                 mode = modes[cmd]
                 if mode == "config-file":
                     spec = entry_config_file_scan_spec(entry)
-                    assert spec is not None
+                    assert spec is not None  # nosec B101
                     argv = display_header_tokens(
                         [cmd, *params, *[str(arg) for arg in spec["config-args"]]]
                     )

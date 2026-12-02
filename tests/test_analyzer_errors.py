@@ -27,9 +27,9 @@ class TestUnsupportedLanguage:
             analyzer.analyze("dummy.txt", "unknown")
         except ValueError as e:
             msg = str(e)
-            assert "python" in msg
-            assert "rust" in msg
-            assert "javascript" in msg
+            assert "python" in msg  # nosec B101
+            assert "rust" in msg  # nosec B101
+            assert "javascript" in msg  # nosec B101
 
 
 class TestFileNotFound:
@@ -43,7 +43,7 @@ class TestFileNotFound:
     def test_raises_for_directory(self, analyzer):
         """Una directory non e' un file valido."""
         with pytest.raises((FileNotFoundError, IsADirectoryError)):
-            analyzer.analyze("/tmp", "python")
+            analyzer.analyze("/tmp", "python")  # nosec B108
 
 
 class TestEmptyFile:
@@ -57,7 +57,7 @@ class TestEmptyFile:
             path = f.name
         try:
             elements = analyzer.analyze(path, "python")
-            assert elements == []
+            assert elements == []  # nosec B101
         finally:
             os.unlink(path)
 
@@ -69,7 +69,7 @@ class TestEmptyFile:
             path = f.name
         try:
             elements = analyzer.analyze(path, "python")
-            assert elements == []
+            assert elements == []  # nosec B101
         finally:
             os.unlink(path)
 
@@ -81,31 +81,31 @@ class TestLanguageNormalization:
         """Il linguaggio in maiuscolo deve funzionare."""
         path = os.path.join(fixtures_dir, "fixture_python.py")
         elements = analyzer.analyze(path, "PYTHON")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
     def test_mixed_case(self, analyzer, fixtures_dir):
         """Il linguaggio con case misto deve funzionare."""
         path = os.path.join(fixtures_dir, "fixture_python.py")
         elements = analyzer.analyze(path, "Python")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
     def test_with_leading_dot(self, analyzer, fixtures_dir):
         """Il linguaggio con punto iniziale deve funzionare (es: .py)."""
         path = os.path.join(fixtures_dir, "fixture_python.py")
         elements = analyzer.analyze(path, ".py")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
     def test_with_spaces(self, analyzer, fixtures_dir):
         """Il linguaggio con spazi intorno deve funzionare."""
         path = os.path.join(fixtures_dir, "fixture_python.py")
         elements = analyzer.analyze(path, "  python  ")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
     def test_dot_and_upper(self, analyzer, fixtures_dir):
         """Combinazione punto + maiuscolo deve funzionare."""
         path = os.path.join(fixtures_dir, "fixture_rust.rs")
         elements = analyzer.analyze(path, ".RS")
-        assert len(elements) > 0
+        assert len(elements) > 0  # nosec B101
 
 
 class TestSupportedLanguages:
@@ -114,7 +114,7 @@ class TestSupportedLanguages:
     def test_returns_list(self, analyzer):
         """get_supported_languages() deve restituire una lista."""
         langs = analyzer.get_supported_languages()
-        assert isinstance(langs, list)
+        assert isinstance(langs, list)  # nosec B101
 
     def test_contains_all_core_languages(self, analyzer):
         """Deve contenere tutti i 20 linguaggi principali."""
@@ -125,7 +125,7 @@ class TestSupportedLanguages:
             "lua", "shell", "perl", "haskell", "zig", "elixir", "csharp",
         ]
         for lang in core:
-            assert lang in langs, f"Linguaggio '{lang}' mancante"
+            assert lang in langs, f"Linguaggio '{lang}' mancante"  # nosec B101
 
     def test_no_aliases_in_list(self, analyzer):
         """La lista non deve contenere alias come 'js', 'ts', ecc."""
@@ -135,12 +135,12 @@ class TestSupportedLanguages:
         aliases = ["js", "ts", "rs", "py", "rb", "hs", "cc", "cxx",
                    "h", "hpp", "kt", "ex", "exs", "pl", "cs"]
         for alias in aliases:
-            assert alias not in langs, f"Alias '{alias}' nella lista"
+            assert alias not in langs, f"Alias '{alias}' nella lista"  # nosec B101
 
     def test_sorted(self, analyzer):
         """La lista deve essere ordinata."""
         langs = analyzer.get_supported_languages()
-        assert langs == sorted(langs)
+        assert langs == sorted(langs)  # nosec B101
 
 
 class TestSingleLineFile:
@@ -154,8 +154,8 @@ class TestSingleLineFile:
             path = f.name
         try:
             elements = analyzer.analyze(path, "python")
-            assert len(elements) == 1
-            assert elements[0].element_type == ElementType.COMMENT_SINGLE
+            assert len(elements) == 1  # nosec B101
+            assert elements[0].element_type == ElementType.COMMENT_SINGLE  # nosec B101
         finally:
             os.unlink(path)
 
@@ -168,7 +168,7 @@ class TestSingleLineFile:
         try:
             elements = analyzer.analyze(path, "c")
             funcs = [e for e in elements if e.element_type == ElementType.FUNCTION]
-            assert len(funcs) == 1
-            assert "hello" in funcs[0].name
+            assert len(funcs) == 1  # nosec B101
+            assert "hello" in funcs[0].name  # nosec B101
         finally:
             os.unlink(path)

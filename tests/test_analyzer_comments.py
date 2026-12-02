@@ -32,7 +32,7 @@ class TestSingleLineComments:
         elements = analyzer.analyze(path, language)
         singles = filter_elements(elements, ElementType.COMMENT_SINGLE)
         assert len(singles) > 0, \
-            f"{language}: nessun commento single-line trovato"
+            f"{language}: nessun commento single-line trovato"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_single_line_comment_is_single_line(self, language, analyzer, fixtures_dir):
@@ -41,7 +41,7 @@ class TestSingleLineComments:
         elements = analyzer.analyze(path, language)
         singles = filter_elements(elements, ElementType.COMMENT_SINGLE)
         for elem in singles:
-            assert elem.line_start == elem.line_end, (
+            assert elem.line_start == elem.line_end, (  # nosec B101
                 f"{language}: commento single-line su piu' righe: "
                 f"L{elem.line_start}-L{elem.line_end}"
             )
@@ -75,8 +75,8 @@ class TestSingleLineComments:
         singles = filter_elements(elements, ElementType.COMMENT_SINGLE)
         # Almeno il primo commento (non-inline) deve iniziare col prefisso giusto
         non_inline = [e for e in singles if e.name != "inline"]
-        assert len(non_inline) > 0
-        assert non_inline[0].extract.strip().startswith(prefix), (
+        assert len(non_inline) > 0  # nosec B101
+        assert non_inline[0].extract.strip().startswith(prefix), (  # nosec B101
             f"{language}: commento non inizia con '{prefix}': "
             f"'{non_inline[0].extract.strip()[:30]}'"
         )
@@ -92,7 +92,7 @@ class TestMultiLineComments:
         elements = analyzer.analyze(path, language)
         multis = filter_elements(elements, ElementType.COMMENT_MULTI)
         assert len(multis) > 0, \
-            f"{language}: nessun commento multi-line trovato"
+            f"{language}: nessun commento multi-line trovato"  # nosec B101
 
     @pytest.mark.parametrize("language", LANGUAGES_WITHOUT_MULTILINE)
     def test_no_multiline_comment(self, language, analyzer, fixtures_dir):
@@ -101,7 +101,7 @@ class TestMultiLineComments:
         elements = analyzer.analyze(path, language)
         multis = filter_elements(elements, ElementType.COMMENT_MULTI)
         assert len(multis) == 0, \
-            f"{language}: trovati {len(multis)} commenti multi-line inattesi"
+            f"{language}: trovati {len(multis)} commenti multi-line inattesi"  # nosec B101
 
     @pytest.mark.parametrize("language", [
         lang for lang in LANGUAGES_WITH_MULTILINE
@@ -113,7 +113,7 @@ class TestMultiLineComments:
         elements = analyzer.analyze(path, language)
         multis = filter_elements(elements, ElementType.COMMENT_MULTI)
         spanning = [e for e in multis if e.line_end > e.line_start]
-        assert len(spanning) > 0, (
+        assert len(spanning) > 0, (  # nosec B101
             f"{language}: nessun commento multi-line su piu' righe. "
             f"Multi trovati: {[(e.line_start, e.line_end) for e in multis]}"
         )
@@ -129,10 +129,10 @@ class TestCommentContent:
         elements = analyzer.analyze(path, language)
         comments = [e for e in elements if e.element_type in (
             ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI)]
-        assert len(comments) > 0
+        assert len(comments) > 0  # nosec B101
         # Il commento deve contenere piu' di soli delimitatori
         text = comments[0].extract.strip()
-        assert len(text) > 2, f"{language}: commento troppo corto: '{text}'"
+        assert len(text) > 2, f"{language}: commento troppo corto: '{text}'"  # nosec B101
 
     @pytest.mark.parametrize("language,keyword", [
         ("python", "comment"),
@@ -149,6 +149,6 @@ class TestCommentContent:
         comments = [e for e in elements if e.element_type in (
             ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI)]
         all_text = " ".join(e.extract.lower() for e in comments)
-        assert keyword.lower() in all_text, (
+        assert keyword.lower() in all_text, (  # nosec B101
             f"{language}: '{keyword}' non trovato nei commenti"
         )

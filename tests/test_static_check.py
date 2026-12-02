@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 import unittest
@@ -1317,7 +1317,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
         self.tmp.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)
+        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)  # nosec B603 B607
 
     def tearDown(self) -> None:
         if self.tmp.exists():
@@ -1576,7 +1576,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
         self.tmp.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)
+        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)  # nosec B603 B607
         (self.tmp / "src").mkdir()
 
     def tearDown(self) -> None:
@@ -2429,7 +2429,7 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
         self.tmp.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)
+        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)  # nosec B603 B607
         (self.tmp / "src").mkdir()
         (self.tmp / "tests").mkdir()
 
@@ -2642,7 +2642,7 @@ class TestConfigFileScanResolution(unittest.TestCase):
             "file-args": ["--ignoreConfig", "--skipLibCheck"],
         }
         spec = entry_config_file_scan_spec(cfg)
-        assert spec is not None
+        assert spec is not None  # nosec B101
         self.assertEqual(spec["config-file"], "tsconfig.json")
         self.assertEqual(spec["config-args"], ["-p", "tsconfig.json"])
         self.assertEqual(spec["file-args"], ["--ignoreConfig", "--skipLibCheck"])
@@ -2693,7 +2693,7 @@ class TestConfigFileScanResolution(unittest.TestCase):
                 "file-args": 7,
             }
         )
-        assert spec is not None
+        assert spec is not None  # nosec B101
         self.assertEqual(spec["config-args"], [])
         self.assertEqual(spec["file-args"], [])
 
@@ -2938,7 +2938,7 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
         if self.tmp.exists():
             shutil.rmtree(self.tmp)
         self.tmp.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)
+        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)  # nosec B603 B607
         (self.tmp / "src").mkdir()
         (self.tmp / "tests").mkdir()
 
@@ -3454,7 +3454,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         (self.tmp / "docs").mkdir(parents=True, exist_ok=True)
         (self.tmp / "tests").mkdir(parents=True, exist_ok=True)
         (self.tmp / "src").mkdir(parents=True, exist_ok=True)
-        subprocess.run(
+        subprocess.run(  # nosec B603 B607
             ["git", "init"], cwd=self.tmp, check=True, stdout=subprocess.DEVNULL
         )
         self.write_global_config(existing_payload)

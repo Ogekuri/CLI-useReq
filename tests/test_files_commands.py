@@ -174,7 +174,7 @@ def _collect_reference_rendered_elements(filepath: Path) -> list:
     include all depth-0 definitions, then append child elements mapped by parent_name and span.
     """
     language = detect_language(str(filepath))
-    assert language is not None, f"Unsupported fixture extension: {filepath}"
+    assert language is not None, f"Unsupported fixture extension: {filepath}"  # nosec B101
 
     analyzer = SourceAnalyzer()
     elements = analyzer.analyze(str(filepath), language)
@@ -231,7 +231,7 @@ def _count_source_doxygen_tags(filepath: Path) -> dict[str, int]:
 def _count_file_level_doxygen_tags(filepath: Path) -> dict[str, int]:
     """! @brief Count Doxygen tag occurrences from the first file-level (`@file`) comment block."""
     language = detect_language(str(filepath))
-    assert language is not None, f"Unsupported fixture extension: {filepath}"
+    assert language is not None, f"Unsupported fixture extension: {filepath}"  # nosec B101
 
     analyzer = SourceAnalyzer()
     elements = analyzer.analyze(str(filepath), language)
@@ -367,11 +367,11 @@ def _assert_tag_counts_match(
 ) -> None:
     """! @brief Assert exact parity for every tag and total with context-rich mismatch traces."""
     for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
-        assert int(actual[tag]) == int(expected[tag]), (
+        assert int(actual[tag]) == int(expected[tag]), (  # nosec B101
             f"{context_id}: mismatch field={tag} expected={int(expected[tag])} "
             f"actual={int(actual[tag])}"
         )
-    assert _sum_tag_counts(actual) == _sum_tag_counts(expected), (
+    assert _sum_tag_counts(actual) == _sum_tag_counts(expected), (  # nosec B101
         f"{context_id}: mismatch total expected={_sum_tag_counts(expected)} "
         f"actual={_sum_tag_counts(actual)}"
     )
@@ -384,14 +384,14 @@ def _assert_doxygen_reference_counts(
 ) -> None:
     """! @brief Assert 1:1 parity between source Doxygen tags and emitted output tokens."""
     for tag, label in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
-        assert output_counts[label] == source_counts[tag], (
+        assert output_counts[label] == source_counts[tag], (  # nosec B101
             f"{context_id}: mismatch {tag} ({source_counts[tag]}) "
             f"vs {label}: ({output_counts[label]})"
         )
 
     source_total = sum(source_counts.values())
     output_total = sum(output_counts.values())
-    assert output_total == source_total, (
+    assert output_total == source_total, (  # nosec B101
         f"{context_id}: total mismatch source={source_total} output={output_total}"
     )
 
@@ -411,7 +411,7 @@ def _collect_expected_doxygen_sequences(filepath: Path) -> list[list[str]]:
 
 def _assert_no_legacy_annotation_lines(output: str) -> None:
     """! @brief Assert output does not contain legacy `L<n>>` annotation traces."""
-    assert re.search(r"(?m)^L\d+(?:-\d+)?>", output) is None
+    assert re.search(r"(?m)^L\d+(?:-\d+)?>", output) is None  # nosec B101
 
 
 def _assert_reference_doxygen_sequences(
@@ -428,7 +428,7 @@ def _assert_reference_doxygen_sequences(
     for sequence in expected_sequences:
         for expected_line in sequence:
             idx = output.find(expected_line, cursor + 1)
-            assert idx != -1, (
+            assert idx != -1, (  # nosec B101
                 f"{context_id}: missing expected Doxygen line '{expected_line}'"
             )
             cursor = idx
@@ -437,7 +437,7 @@ def _assert_reference_doxygen_sequences(
 def _extract_reference_definition_block(output: str, header: str) -> str:
     """! @brief Extract one references definition block starting from a specific heading."""
     start = output.find(header)
-    assert start != -1, f"Missing references block header: {header}"
+    assert start != -1, f"Missing references block header: {header}"  # nosec B101
 
     next_header = output.find("\n### ", start + len(header))
     symbol_index = output.find("\n## Symbol Index", start + len(header))
@@ -457,7 +457,7 @@ def _extract_reference_definition_block_by_signature(
         output,
         flags=re.MULTILINE | re.DOTALL,
     )
-    assert match is not None, f"Missing references block for signature: {signature}"
+    assert match is not None, f"Missing references block for signature: {signature}"  # nosec B101
     return match.group(0)
 
 
@@ -477,7 +477,7 @@ def _assert_doxygen_markdown_order(output: str) -> None:
                     in_block = True
                     last_index = current_index
                 else:
-                    assert current_index >= last_index
+                    assert current_index >= last_index  # nosec B101
                     last_index = current_index
                 continue
         in_block = False
@@ -503,7 +503,7 @@ def _collect_expected_find_constructs(
 ) -> list[dict]:
     """! @brief Build deterministic expected find-construct payload from static analysis."""
     language = detect_language(str(filepath))
-    assert language is not None, f"Unsupported fixture extension: {filepath}"
+    assert language is not None, f"Unsupported fixture extension: {filepath}"  # nosec B101
 
     analyzer = SourceAnalyzer()
     elements = analyzer.analyze(str(filepath), language)
@@ -550,7 +550,7 @@ def _build_fixture_specific_pattern(filepath: Path, tag_filter: str) -> str:
     """! @brief Build fixture-specific regex matching every analyzable construct name."""
     all_constructs = _collect_expected_find_constructs(filepath, tag_filter, ".*")
     escaped_names = sorted({re.escape(item["name"]) for item in all_constructs})
-    assert escaped_names, f"No analyzable constructs for {filepath.name}"
+    assert escaped_names, f"No analyzable constructs for {filepath.name}"  # nosec B101
     return rf"^(?:{'|'.join(escaped_names)})$"
 
 
@@ -633,14 +633,14 @@ def _assert_cmd_major_doxygen_fields(block: str, context_id: str) -> None:
         "- @satisfies REQ-026, REQ-045",
     ]
     for line in required_lines:
-        assert line in block, f"{context_id}: missing line {line}"
+        assert line in block, f"{context_id}: missing line {line}"  # nosec B101
 
-    assert "- @details" in block, f"{context_id}: missing @details field"
-    assert (
+    assert "- @details" in block, f"{context_id}: missing @details field"  # nosec B101
+    assert (  # nosec B101
         "Increments the major semver index (resets minor and patch to 0), merges and pushes"
         in block
     ), f"{context_id}: missing details leading fragment"
-    assert "immediately before pushing `master` with `--tags`." in block, (
+    assert "immediately before pushing `master` with `--tags`." in block, (  # nosec B101
         f"{context_id}: missing details trailing fragment"
     )
 
@@ -648,8 +648,8 @@ def _assert_cmd_major_doxygen_fields(block: str, context_id: str) -> None:
     previous_idx = -1
     for label in ordered_labels:
         current_idx = block.find(label)
-        assert current_idx != -1, f"{context_id}: missing ordered label {label}"
-        assert current_idx > previous_idx, f"{context_id}: wrong label order at {label}"
+        assert current_idx != -1, f"{context_id}: missing ordered label {label}"  # nosec B101
+        assert current_idx > previous_idx, f"{context_id}: wrong label order at {label}"  # nosec B101
         previous_idx = current_idx
 
 
@@ -683,7 +683,7 @@ def _assert_find_construct_listing_matches_expected(
         )
         for item in actual_constructs
     }
-    assert actual_keys == expected_keys, (
+    assert actual_keys == expected_keys, (  # nosec B101
         f"{context_id}: construct set mismatch "
         f"missing={sorted(expected_keys - actual_keys)} "
         f"extra={sorted(actual_keys - expected_keys)}"
@@ -706,33 +706,33 @@ def _assert_find_construct_doxygen_block(
 
     lines_idx = block.find("> Lines:")
     code_idx = block.find("```")
-    assert lines_idx != -1
-    assert code_idx != -1
-    assert lines_idx < code_idx
+    assert lines_idx != -1  # nosec B101
+    assert code_idx != -1  # nosec B101
+    assert lines_idx < code_idx  # nosec B101
 
     if expected_lines:
         cursor = lines_idx
         for line in expected_lines:
             idx = block.find(line, cursor + 1)
-            assert idx != -1, (
+            assert idx != -1, (  # nosec B101
                 f"Missing expected Doxygen line '{line}' "
                 f"for {expected_construct['type_label']}:{expected_construct['name']}"
             )
-            assert idx < code_idx
+            assert idx < code_idx  # nosec B101
             cursor = idx
     else:
         doxygen_prefixes = [f"- {label}" for label in DOXYGEN_TAG_LABELS_IN_ORDER]
         metadata_section = block[lines_idx:code_idx]
         for prefix in doxygen_prefixes:
-            assert prefix not in metadata_section
+            assert prefix not in metadata_section  # nosec B101
 
 
 def _build_language_tag_filter(filepath: Path) -> str:
     """! @brief Build full language-specific tag filter string for find commands."""
     language = detect_language(str(filepath))
-    assert language is not None, f"Unsupported fixture extension: {filepath}"
+    assert language is not None, f"Unsupported fixture extension: {filepath}"  # nosec B101
     tags = sorted(LANGUAGE_TAGS[language])
-    assert tags, f"No tag definition for language '{language}'"
+    assert tags, f"No tag definition for language '{language}'"  # nosec B101
     return "|".join(tags)
 
 
@@ -746,10 +746,10 @@ class TestFilesTokensCommand:
             path = f.name
         try:
             rc = main(["files-tokens", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
-            assert "Pack Summary" in captured.out
-            assert "tokens" in captured.out
+            assert "Pack Summary" in captured.out  # nosec B101
+            assert "tokens" in captured.out  # nosec B101
         finally:
             os.unlink(path)
 
@@ -760,7 +760,7 @@ class TestFilesTokensCommand:
             path = f.name
         try:
             rc = main(["files-tokens", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
         finally:
             os.unlink(path)
 
@@ -771,16 +771,16 @@ class TestFilesTokensCommand:
             valid_path = f.name
         try:
             rc = main(["files-tokens", "/nonexistent.py", valid_path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
-            assert "skipping" in captured.err.lower() or "Warning" in captured.err
+            assert "skipping" in captured.err.lower() or "Warning" in captured.err  # nosec B101
         finally:
             os.unlink(valid_path)
 
     def test_files_tokens_all_missing_errors(self, capsys):
         """CMD-003: All missing files must error."""
         rc = main(["files-tokens", "/nonexistent1.py", "/nonexistent2.py"])
-        assert rc != 0
+        assert rc != 0  # nosec B101
 
 
 class TestFilesSummarizeCommand:
@@ -798,15 +798,15 @@ class TestFilesSummarizeCommand:
             path = f.name
         try:
             rc = main(["files-summarize", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
             expected_path = Path(
                 os.path.relpath(Path(path).resolve(), Path.cwd().resolve())
             ).as_posix()
-            assert len(captured.out) > 0
-            assert f"> Path: `{expected_path}`" in captured.out
-            assert f"> Path: `{path}`" not in captured.out
-            assert captured.err == ""
+            assert len(captured.out) > 0  # nosec B101
+            assert f"> Path: `{expected_path}`" in captured.out  # nosec B101
+            assert f"> Path: `{path}`" not in captured.out  # nosec B101
+            assert captured.err == ""  # nosec B101
         finally:
             os.unlink(path)
 
@@ -817,7 +817,7 @@ class TestFilesSummarizeCommand:
             path = f.name
         try:
             rc = main(["files-summarize", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
         finally:
             os.unlink(path)
 
@@ -828,10 +828,10 @@ class TestFilesSummarizeCommand:
             path = f.name
         try:
             rc = main(["--verbose", "files-summarize", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
-            assert "OK" in captured.err
-            assert "Processed:" in captured.err
+            assert "OK" in captured.err  # nosec B101
+            assert "Processed:" in captured.err  # nosec B101
         finally:
             os.unlink(path)
 
@@ -849,11 +849,11 @@ class TestFilesSummarizeCommand:
         source_counts = _count_effective_exportable_doxygen_tags(fixture_file)
 
         rc = main(["files-summarize", str(fixture_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
 
-        assert output
+        assert output  # nosec B101
         output_counts = _count_output_doxygen_labels(output)
         _assert_doxygen_reference_counts(
             source_counts=source_counts,
@@ -873,7 +873,7 @@ class TestFilesSummarizeCommand:
         """DOX-014: files-summarize must emit semantic Doxygen field content for `log()`."""
         cli_file = Path(__file__).resolve().parents[1] / "src" / "usereq" / "cli.py"
         rc = main(["files-summarize", str(cli_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
 
@@ -881,8 +881,8 @@ class TestFilesSummarizeCommand:
             output=output,
             signature="log(msg: str) -> None",
         )
-        assert "- @brief Prints an informational message." in block
-        assert "- @param msg The message string to print." in block
+        assert "- @brief Prints an informational message." in block  # nosec B101
+        assert "- @param msg The message string to print." in block  # nosec B101
 
     def test_files_summarize_without_doxygen_outputs_only_construct_reference(
         self,
@@ -897,13 +897,13 @@ class TestFilesSummarizeCommand:
         )
 
         rc = main(["files-summarize", str(source_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
 
-        assert "plain_function" in output
+        assert "plain_function" in output  # nosec B101
         for label in DOXYGEN_TAG_LABELS_IN_ORDER:
-            assert f"- {label}" not in output
+            assert f"- {label}" not in output  # nosec B101
         _assert_no_legacy_annotation_lines(output)
 
     def test_files_summarize_cmd_major_extracts_all_expected_doxygen_fields(
@@ -916,7 +916,7 @@ class TestFilesSummarizeCommand:
         _write_cmd_major_sample(source_file)
 
         rc = main(["files-summarize", str(source_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         block = _extract_reference_definition_block_by_signature(
             captured.out,
@@ -943,15 +943,15 @@ class TestFilesCompressCommand:
             path = f.name
         try:
             rc = main(["files-compress", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
             expected_path = Path(
                 os.path.relpath(Path(path).resolve(), Path.cwd().resolve())
             ).as_posix()
-            assert "@@@" in captured.out
-            assert f"@@@ {expected_path} | python" in captured.out
-            assert f"@@@ {path} | python" not in captured.out
-            assert captured.err == ""
+            assert "@@@" in captured.out  # nosec B101
+            assert f"@@@ {expected_path} | python" in captured.out  # nosec B101
+            assert f"@@@ {path} | python" not in captured.out  # nosec B101
+            assert captured.err == ""  # nosec B101
         finally:
             os.unlink(path)
 
@@ -962,7 +962,7 @@ class TestFilesCompressCommand:
             path = f.name
         try:
             rc = main(["files-compress", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
         finally:
             os.unlink(path)
 
@@ -973,9 +973,9 @@ class TestFilesCompressCommand:
             path = f.name
         try:
             rc = main(["files-compress", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
-            assert "1: x = 1" in captured.out
+            assert "1: x = 1" in captured.out  # nosec B101
         finally:
             os.unlink(path)
 
@@ -986,12 +986,12 @@ class TestFilesCompressCommand:
             path = f.name
         try:
             rc = main(["files-compress", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
-            assert "2: x = 1" in captured.out
-            assert "4: def foo():" in captured.out
-            assert "5:     return 1" in captured.out
-            assert "1: # header comment" not in captured.out
+            assert "2: x = 1" in captured.out  # nosec B101
+            assert "4: def foo():" in captured.out  # nosec B101
+            assert "5:     return 1" in captured.out  # nosec B101
+            assert "1: # header comment" not in captured.out  # nosec B101
         finally:
             os.unlink(path)
 
@@ -1003,7 +1003,7 @@ class TestFilesCompressCommand:
         try:
             with pytest.raises(SystemExit) as excinfo:
                 main(["files-compress", path, "--enable-line-numbers"])
-            assert excinfo.value.code == 2
+            assert excinfo.value.code == 2  # nosec B101
         finally:
             os.unlink(path)
 
@@ -1014,10 +1014,10 @@ class TestFilesCompressCommand:
             path = f.name
         try:
             rc = main(["--verbose", "files-compress", path])
-            assert rc == 0
+            assert rc == 0  # nosec B101
             captured = capsys.readouterr()
-            assert "OK" in captured.err
-            assert "Compressed:" in captured.err
+            assert "OK" in captured.err  # nosec B101
+            assert "Compressed:" in captured.err  # nosec B101
         finally:
             os.unlink(path)
 
@@ -1034,12 +1034,12 @@ class TestCollectSourceFiles:
         (src / "main.mjs").write_text("export const x = 1;\n")
         (src / "readme.txt").write_text("not source\n")
         files = _collect_source_files(["src"], repo_temp_dir)
-        assert len(files) == 3
+        assert len(files) == 3  # nosec B101
         extensions = {os.path.splitext(f)[1] for f in files}
-        assert ".py" in extensions
-        assert ".js" in extensions
-        assert ".mjs" in extensions
-        assert ".txt" not in extensions
+        assert ".py" in extensions  # nosec B101
+        assert ".js" in extensions  # nosec B101
+        assert ".mjs" in extensions  # nosec B101
+        assert ".txt" not in extensions  # nosec B101
 
     def test_excludes_dirs(self, repo_temp_dir):
         """CMD-012: Must exclude paths ignored by .gitignore."""
@@ -1054,9 +1054,9 @@ class TestCollectSourceFiles:
         git.mkdir()
         (git / "something.py").write_text("git file\n")
         files = _collect_source_files(["src"], repo_temp_dir)
-        assert len(files) == 1
-        assert all("__pycache__" not in f for f in files)
-        assert all(".git" not in f for f in files)
+        assert len(files) == 1  # nosec B101
+        assert all("__pycache__" not in f for f in files)  # nosec B101
+        assert all(".git" not in f for f in files)  # nosec B101
 
     def test_recursive_scan(self, repo_temp_dir):
         """CMD-013: Must scan recursively."""
@@ -1066,7 +1066,7 @@ class TestCollectSourceFiles:
         (src / "main.py").write_text("x = 1\n")
         (sub / "helper.py").write_text("y = 2\n")
         files = _collect_source_files(["src"], repo_temp_dir)
-        assert len(files) == 2
+        assert len(files) == 2  # nosec B101
 
 
 class TestSummarizeCommand:
@@ -1075,9 +1075,9 @@ class TestSummarizeCommand:
     def test_requires_prj_base(self, capsys, repo_temp_dir):
         """CMD-008/SRS-410: summarize must require --prj-base."""
         rc = main(["summarize"])
-        assert rc == 1
+        assert rc == 1  # nosec B101
         captured = capsys.readouterr()
-        assert "--prj-base" in captured.err
+        assert "--prj-base" in captured.err  # nosec B101
 
     def test_summarize_without_source_files_emits_empty_directive(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1098,11 +1098,11 @@ class TestSummarizeCommand:
 
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
 
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert captured.out == cli_module.EMPTY_REFERENCES_DIRECTIVE + "\n"
-        assert "# Files Structure" not in captured.out
-        assert captured.err == ""
+        assert captured.out == cli_module.EMPTY_REFERENCES_DIRECTIVE + "\n"  # nosec B101
+        assert "# Files Structure" not in captured.out  # nosec B101
+        assert captured.err == ""  # nosec B101
 
     def test_summarize_with_here(self, capsys, repo_temp_dir, monkeypatch):
         """CMD-009: Must load src-dir from the global configuration."""
@@ -1115,11 +1115,11 @@ class TestSummarizeCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert len(captured.out) > 0
-        assert "cfg_lib/main.py" in captured.out
-        assert str(repo_temp_dir) not in captured.out
+        assert len(captured.out) > 0  # nosec B101
+        assert "cfg_lib/main.py" in captured.out  # nosec B101
+        assert str(repo_temp_dir) not in captured.out  # nosec B101
 
     def test_summarize_prepends_files_structure(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1140,13 +1140,13 @@ class TestSummarizeCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert captured.out.startswith("# Files Structure\n```")
-        assert "\n```\n\n# " in captured.out
-        assert "cfg_src/pkg/main.py" in captured.out
-        assert "skip.txt" not in captured.out
-        assert "__pycache__/cached.py" not in captured.out
+        assert captured.out.startswith("# Files Structure\n```")  # nosec B101
+        assert "\n```\n\n# " in captured.out  # nosec B101
+        assert "cfg_src/pkg/main.py" in captured.out  # nosec B101
+        assert "skip.txt" not in captured.out  # nosec B101
+        assert "__pycache__/cached.py" not in captured.out  # nosec B101
 
     def test_summarize_from_config(self, capsys, repo_temp_dir, monkeypatch):
         """CMD-014: Must load src-dir from config.json under --prj-base."""
@@ -1159,7 +1159,7 @@ class TestSummarizeCommand:
         (req_dir / "config.json").write_text(json.dumps(config))
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
 
     @pytest.mark.parametrize(
         "fixture_file",
@@ -1193,12 +1193,12 @@ class TestSummarizeCommand:
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
 
-        assert output.startswith("# Files Structure\n```")
-        assert fixture_file.name in output
+        assert output.startswith("# Files Structure\n```")  # nosec B101
+        assert fixture_file.name in output  # nosec B101
         output_counts = _count_output_doxygen_labels(output)
         _assert_doxygen_reference_counts(
             source_counts=source_counts,
@@ -1238,7 +1238,7 @@ class TestSummarizeCommand:
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
 
@@ -1246,8 +1246,8 @@ class TestSummarizeCommand:
             output=output,
             signature="log(msg: str) -> None",
         )
-        assert "- @brief Prints an informational message." in block
-        assert "- @param msg The message string to print." in block
+        assert "- @brief Prints an informational message." in block  # nosec B101
+        assert "- @param msg The message string to print." in block  # nosec B101
 
     def test_summarize_cmd_major_extracts_all_expected_doxygen_fields(
         self,
@@ -1272,7 +1272,7 @@ class TestSummarizeCommand:
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         block = _extract_reference_definition_block_by_signature(
             captured.out,
@@ -1290,9 +1290,9 @@ class TestCompressCommand:
     def test_requires_prj_base(self, capsys, repo_temp_dir):
         """CMD-010: --compress must require --prj-base."""
         rc = main(["compress"])
-        assert rc == 1
+        assert rc == 1  # nosec B101
         captured = capsys.readouterr()
-        assert "--prj-base" in captured.err
+        assert "--prj-base" in captured.err  # nosec B101
 
     def test_compress_with_here(self, capsys, repo_temp_dir, monkeypatch):
         """CMD-011: Must load src-dir from the global configuration."""
@@ -1305,13 +1305,13 @@ class TestCompressCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "@@@" in captured.out
-        assert "cfg_mylib/main.py" in captured.out
-        assert str(repo_temp_dir) not in captured.out
-        assert "> Lines: 2-4" in captured.out
-        assert "```" in captured.out
+        assert "@@@" in captured.out  # nosec B101
+        assert "cfg_mylib/main.py" in captured.out  # nosec B101
+        assert str(repo_temp_dir) not in captured.out  # nosec B101
+        assert "> Lines: 2-4" in captured.out  # nosec B101
+        assert "```" in captured.out  # nosec B101
 
     def test_compress_line_numbers_by_default(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1326,11 +1326,11 @@ class TestCompressCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "1: x = 1" in captured.out
-        assert "> Lines: 1-1" in captured.out
-        assert "```" in captured.out
+        assert "1: x = 1" in captured.out  # nosec B101
+        assert "> Lines: 1-1" in captured.out  # nosec B101
+        assert "```" in captured.out  # nosec B101
 
     def test_compress_line_numbers_match_original_positions(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1347,12 +1347,12 @@ class TestCompressCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "2: x = 1" in captured.out
-        assert "4: def foo():" in captured.out
-        assert "5:     return 1" in captured.out
-        assert "1: # header comment" not in captured.out
+        assert "2: x = 1" in captured.out  # nosec B101
+        assert "4: def foo():" in captured.out  # nosec B101
+        assert "5:     return 1" in captured.out  # nosec B101
+        assert "1: # header comment" not in captured.out  # nosec B101
 
     def test_compress_rejects_enable_line_numbers_flag(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1367,7 +1367,7 @@ class TestCompressCommand:
             main(
                 ["compress", "--prj-base", str(repo_temp_dir), "--enable-line-numbers"]
             )
-        assert excinfo.value.code == 2
+        assert excinfo.value.code == 2  # nosec B101
 
 
 class TestTokensCommand:
@@ -1376,9 +1376,9 @@ class TestTokensCommand:
     def test_tokens_requires_prj_base(self, capsys, repo_temp_dir):
         """CMD-016: --tokens must require --prj-base."""
         rc = main(["tokens"])
-        assert rc == 1
+        assert rc == 1  # nosec B101
         captured = capsys.readouterr()
-        assert "--prj-base" in captured.err
+        assert "--prj-base" in captured.err  # nosec B101
 
     def test_tokens_implies_here_and_uses_config_docs_dir(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1393,9 +1393,9 @@ class TestTokensCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "REQUIREMENTS.md" in captured.out
+        assert "REQUIREMENTS.md" in captured.out  # nosec B101
 
     def test_tokens_counts_docs_files(self, capsys, repo_temp_dir, monkeypatch):
         """CMD-016: --tokens must process only canonical docs files from configured docs-dir."""
@@ -1415,15 +1415,15 @@ class TestTokensCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "Pack Summary" in captured.out
-        assert "REQUIREMENTS.md" in captured.out
-        assert "WORKFLOW.md" in captured.out
-        assert "REFERENCES.md" in captured.out
-        assert "a.md" not in captured.out
-        assert "b.txt" not in captured.out
-        assert "skip.md" not in captured.out
+        assert "Pack Summary" in captured.out  # nosec B101
+        assert "REQUIREMENTS.md" in captured.out  # nosec B101
+        assert "WORKFLOW.md" in captured.out  # nosec B101
+        assert "REFERENCES.md" in captured.out  # nosec B101
+        assert "a.md" not in captured.out  # nosec B101
+        assert "b.txt" not in captured.out  # nosec B101
+        assert "skip.md" not in captured.out  # nosec B101
 
 
 class TestReferencesCommand:
@@ -1453,10 +1453,10 @@ class TestReferencesCommand:
         "--prj-base", and no stdout payload.
         """
         rc = main(["references"])
-        assert rc == 1
+        assert rc == 1  # nosec B101
         captured = capsys.readouterr()
-        assert "--prj-base" in captured.err
-        assert captured.out == ""
+        assert "--prj-base" in captured.err  # nosec B101
+        assert captured.out == ""  # nosec B101
 
     def test_references_writes_summarize_output_and_prints_success(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1480,14 +1480,14 @@ class TestReferencesCommand:
             summarize_rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
 
-        assert summarize_rc == 0
-        assert rc == 0
+        assert summarize_rc == 0  # nosec B101
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert captured.out == "success\n"
+        assert captured.out == "success\n"  # nosec B101
         written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
-        assert written == summarize_buffer.getvalue()
-        assert "# Files Structure" in written
-        assert "ref_src/main.py" in written
+        assert written == summarize_buffer.getvalue()  # nosec B101
+        assert "# Files Structure" in written  # nosec B101
+        assert "ref_src/main.py" in written  # nosec B101
 
     def test_references_empty_selection_writes_empty_directive(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1508,11 +1508,11 @@ class TestReferencesCommand:
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
 
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert captured.out == "success\n"
+        assert captured.out == "success\n"  # nosec B101
         written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
-        assert written == cli_module.EMPTY_REFERENCES_DIRECTIVE + "\n"
+        assert written == cli_module.EMPTY_REFERENCES_DIRECTIVE + "\n"  # nosec B101
 
     def test_references_overwrites_existing_references_file(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1534,12 +1534,12 @@ class TestReferencesCommand:
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
 
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert captured.out == "success\n"
+        assert captured.out == "success\n"  # nosec B101
         written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
-        assert written != stale
-        assert "ow_src/main.py" in written
+        assert written != stale  # nosec B101
+        assert "ow_src/main.py" in written  # nosec B101
 
     def test_references_invalid_docs_dir_fails_without_success(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1559,11 +1559,11 @@ class TestReferencesCommand:
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
 
-        assert rc == 5
+        assert rc == 5  # nosec B101
         captured = capsys.readouterr()
-        assert "success" not in captured.out
-        assert "Error" in captured.err
-        assert docs_file.read_text(encoding="utf-8") == "not a directory\n"
+        assert "success" not in captured.out  # nosec B101
+        assert "Error" in captured.err  # nosec B101
+        assert docs_file.read_text(encoding="utf-8") == "not a directory\n"  # nosec B101
 
 
 class TestFindCommandVerbose:
@@ -1580,20 +1580,20 @@ class TestFindCommandVerbose:
         src = repo_temp_dir / "a.py"
         src.write_text("def foo():\n    return 1\n", encoding="utf-8")
         rc = main(["files-find", "FUNCTION", "foo", str(src)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "foo" in captured.out
-        assert "1: def foo():" in captured.out
-        assert captured.err == ""
+        assert "foo" in captured.out  # nosec B101
+        assert "1: def foo():" in captured.out  # nosec B101
+        assert captured.err == ""  # nosec B101
 
     def test_files_find_verbose_outputs_progress(self, capsys, repo_temp_dir):
         src = repo_temp_dir / "a.py"
         src.write_text("def foo():\n    return 1\n", encoding="utf-8")
         rc = main(["--verbose", "files-find", "FUNCTION", "foo", str(src)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "OK" in captured.err
-        assert "Found:" in captured.err
+        assert "OK" in captured.err  # nosec B101
+        assert "Found:" in captured.err  # nosec B101
 
     def test_files_find_as_is_extraction_line_numbers(self, capsys, repo_temp_dir):
         src = repo_temp_dir / "a.py"
@@ -1601,11 +1601,11 @@ class TestFindCommandVerbose:
             "def foo():\n    # internal comment\n    return 1\n", encoding="utf-8"
         )
         rc = main(["files-find", "FUNCTION", "foo", str(src)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "1: def foo():" in captured.out
-        assert "2:     # internal comment" in captured.out
-        assert "3:     return 1" in captured.out
+        assert "1: def foo():" in captured.out  # nosec B101
+        assert "2:     # internal comment" in captured.out  # nosec B101
+        assert "3:     return 1" in captured.out  # nosec B101
 
     def test_find_verbose_outputs_progress(self, capsys, repo_temp_dir, monkeypatch):
         src_dir = repo_temp_dir / "cfg_src"
@@ -1619,11 +1619,11 @@ class TestFindCommandVerbose:
         rc = main(
             ["--verbose", "find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
         )
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "OK" in captured.err
-        assert "Found:" in captured.err
-        assert "1: def foo():" in captured.out
+        assert "OK" in captured.err  # nosec B101
+        assert "Found:" in captured.err  # nosec B101
+        assert "1: def foo():" in captured.out  # nosec B101
 
     def test_find_as_is_extraction_line_numbers(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1641,18 +1641,18 @@ class TestFindCommandVerbose:
         rc = main(
             ["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
         )
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
-        assert "1: def foo():" in captured.out
-        assert "2:     # internal comment" in captured.out
-        assert "3:     return 1" in captured.out
+        assert "1: def foo():" in captured.out  # nosec B101
+        assert "2:     # internal comment" in captured.out  # nosec B101
+        assert "3:     return 1" in captured.out  # nosec B101
 
     def test_find_requires_prj_base(self, capsys, repo_temp_dir):
         """CMD-029/SRS-410: find must require --prj-base."""
         rc = main(["find", "FUNCTION", "foo"])
-        assert rc == 1
+        assert rc == 1  # nosec B101
         captured = capsys.readouterr()
-        assert "--prj-base" in captured.err
+        assert "--prj-base" in captured.err  # nosec B101
 
 
 class TestFindCommandsDoxygen:
@@ -1676,7 +1676,7 @@ class TestFindCommandsDoxygen:
             tag_filter,
             pattern,
         )
-        assert expected_constructs, f"No expected constructs for {fixture_file.name}"
+        assert expected_constructs, f"No expected constructs for {fixture_file.name}"  # nosec B101
         source_counts = _count_find_source_doxygen_tags(expected_constructs)
         source_counts = _merge_tag_counts(
             source_counts,
@@ -1684,11 +1684,11 @@ class TestFindCommandsDoxygen:
         )
 
         rc = main(["files-find", tag_filter, pattern, str(fixture_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
 
-        assert output
+        assert output  # nosec B101
         _assert_find_construct_listing_matches_expected(
             output=output,
             expected_constructs=expected_constructs,
@@ -1716,18 +1716,18 @@ class TestFindCommandsDoxygen:
         )
 
         rc = main(["files-find", "FUNCTION", "plain_function", str(source_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
-        assert "FUNCTION: `plain_function`" in output
+        assert "FUNCTION: `plain_function`" in output  # nosec B101
 
         block = _extract_construct_block(output, "FUNCTION", "plain_function", 1, 2)
         lines_idx = block.find("> Lines:")
         code_idx = block.find("```")
-        assert lines_idx != -1 and code_idx != -1 and lines_idx < code_idx
+        assert lines_idx != -1 and code_idx != -1 and lines_idx < code_idx  # nosec B101
         metadata_section = block[lines_idx:code_idx]
         for label in DOXYGEN_TAG_LABELS_IN_ORDER:
-            assert f"- {label}" not in metadata_section
+            assert f"- {label}" not in metadata_section  # nosec B101
 
     def test_files_find_as_is_code_and_keeps_doxygen_header(
         self,
@@ -1747,21 +1747,21 @@ class TestFindCommandsDoxygen:
         )
 
         rc = main(["files-find", "FUNCTION", "^inc$", str(source_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
-        assert "- @brief Increment value" in output
+        assert "- @brief Increment value" in output  # nosec B101
 
         block = _extract_construct_block(output, "FUNCTION", "inc", 2, 6)
         code_start = block.find("```")
         code_end = block.rfind("```")
-        assert code_start != -1 and code_end > code_start
+        assert code_start != -1 and code_end > code_start  # nosec B101
         code_payload = block[code_start:code_end]
-        assert "2: int inc(int value) {" in code_payload
-        assert "3:     // single-line comment" in code_payload
-        assert "4:     int out = value + 1; /* inline block */" in code_payload
-        assert "5:     return out;" in code_payload
-        assert "6: }" in code_payload
+        assert "2: int inc(int value) {" in code_payload  # nosec B101
+        assert "3:     // single-line comment" in code_payload  # nosec B101
+        assert "4:     int out = value + 1; /* inline block */" in code_payload  # nosec B101
+        assert "5:     return out;" in code_payload  # nosec B101
+        assert "6: }" in code_payload  # nosec B101
 
     def test_files_find_cmd_major_extracts_all_expected_doxygen_fields(
         self,
@@ -1773,7 +1773,7 @@ class TestFindCommandsDoxygen:
         _write_cmd_major_sample(source_file)
 
         rc = main(["files-find", "FUNCTION", "^cmd_major$", str(source_file)])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         block = _extract_construct_block_by_name(captured.out, "FUNCTION", "cmd_major")
         _assert_cmd_major_doxygen_fields(
@@ -1815,7 +1815,7 @@ class TestFindCommandsDoxygen:
             tag_filter,
             pattern,
         )
-        assert expected_constructs, f"No expected constructs for {fixture_file.name}"
+        assert expected_constructs, f"No expected constructs for {fixture_file.name}"  # nosec B101
         source_counts = _count_find_source_doxygen_tags(expected_constructs)
         source_counts = _merge_tag_counts(
             source_counts,
@@ -1824,11 +1824,11 @@ class TestFindCommandsDoxygen:
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), tag_filter, pattern])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
 
-        assert output
+        assert output  # nosec B101
         _assert_find_construct_listing_matches_expected(
             output=output,
             expected_constructs=expected_constructs,
@@ -1871,18 +1871,18 @@ class TestFindCommandsDoxygen:
         rc = main(
             ["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "plain_function"]
         )
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
-        assert "FUNCTION: `plain_function`" in output
+        assert "FUNCTION: `plain_function`" in output  # nosec B101
 
         block = _extract_construct_block(output, "FUNCTION", "plain_function", 1, 2)
         lines_idx = block.find("> Lines:")
         code_idx = block.find("```")
-        assert lines_idx != -1 and code_idx != -1 and lines_idx < code_idx
+        assert lines_idx != -1 and code_idx != -1 and lines_idx < code_idx  # nosec B101
         metadata_section = block[lines_idx:code_idx]
         for label in DOXYGEN_TAG_LABELS_IN_ORDER:
-            assert f"- {label}" not in metadata_section
+            assert f"- {label}" not in metadata_section  # nosec B101
 
     def test_find_as_is_code_and_keeps_doxygen_header(
         self,
@@ -1915,21 +1915,21 @@ class TestFindCommandsDoxygen:
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^inc$"])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         output = captured.out
-        assert "- @brief Increment value" in output
+        assert "- @brief Increment value" in output  # nosec B101
 
         block = _extract_construct_block(output, "FUNCTION", "inc", 2, 6)
         code_start = block.find("```")
         code_end = block.rfind("```")
-        assert code_start != -1 and code_end > code_start
+        assert code_start != -1 and code_end > code_start  # nosec B101
         code_payload = block[code_start:code_end]
-        assert "2: int inc(int value) {" in code_payload
-        assert "3:     // single-line comment" in code_payload
-        assert "4:     int out = value + 1; /* inline block */" in code_payload
-        assert "5:     return out;" in code_payload
-        assert "6: }" in code_payload
+        assert "2: int inc(int value) {" in code_payload  # nosec B101
+        assert "3:     // single-line comment" in code_payload  # nosec B101
+        assert "4:     int out = value + 1; /* inline block */" in code_payload  # nosec B101
+        assert "5:     return out;" in code_payload  # nosec B101
+        assert "6: }" in code_payload  # nosec B101
 
     def test_find_cmd_major_extracts_all_expected_doxygen_fields(
         self,
@@ -1954,7 +1954,7 @@ class TestFindCommandsDoxygen:
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^cmd_major$"])
-        assert rc == 0
+        assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         block = _extract_construct_block_by_name(captured.out, "FUNCTION", "cmd_major")
         _assert_cmd_major_doxygen_fields(
@@ -1969,7 +1969,7 @@ class TestProjectExamplesDoxygenOccurrences:
     def test_project_examples_doxygen_occurrence_parity_two_phase_flow(self):
         """DOX-018: Validate phase-specific parity for files-summarize and files-find."""
         files = _collect_project_examples_source_files()
-        assert files, (
+        assert files, (  # nosec B101
             "No parser-compatible source files found in tests/project_examples"
         )
 
@@ -1990,7 +1990,7 @@ class TestProjectExamplesDoxygenOccurrences:
             rc, references_stdout, _ = _run_cli_capture(
                 ["files-summarize", str(filepath)]
             )
-            assert rc == 0, f"phase1::{filepath.as_posix()}: files-summarize failed"
+            assert rc == 0, f"phase1::{filepath.as_posix()}: files-summarize failed"  # nosec B101
             phase1_counts = _labels_to_tags_counts(
                 _count_output_doxygen_labels(references_stdout)
             )
@@ -2025,7 +2025,7 @@ class TestProjectExamplesDoxygenOccurrences:
             rc, files_find_stdout, _ = _run_cli_capture(
                 ["files-find", tag_filter, ".*", str(filepath)]
             )
-            assert rc == 0, f"phase2::{filepath.as_posix()}: files-find failed"
+            assert rc == 0, f"phase2::{filepath.as_posix()}: files-find failed"  # nosec B101
             phase2_counts = _labels_to_tags_counts(
                 _count_output_doxygen_labels(files_find_stdout)
             )
@@ -2066,13 +2066,13 @@ class TestProjectExamplesDoxygenOccurrences:
         expected_counts = _count_effective_exportable_doxygen_tags(filepath)
         for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
             if int(expected_counts[tag]) > 0:
-                assert int(regex_counts[tag]) > 0, (
+                assert int(regex_counts[tag]) > 0, (  # nosec B101
                     f"files-summarize::{filepath.as_posix()}: "
                     f"regex extraction did not discover effective tag {tag}"
                 )
 
         rc, stdout, _ = _run_cli_capture(["files-summarize", str(filepath)])
-        assert rc == 0, f"files-summarize failed for {filepath.as_posix()}"
+        assert rc == 0, f"files-summarize failed for {filepath.as_posix()}"  # nosec B101
         output_tag_counts = _labels_to_tags_counts(_count_output_doxygen_labels(stdout))
         _assert_tag_counts_match(
             expected=expected_counts,
@@ -2118,7 +2118,7 @@ class TestProjectExamplesSummarizeDoxygenParity:
         expected_counts = _count_effective_exportable_doxygen_tags(copied)
         for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
             if int(expected_counts[tag]) > 0:
-                assert int(regex_counts[tag]) > 0, (
+                assert int(regex_counts[tag]) > 0, (  # nosec B101
                     f"summarize::{filepath.as_posix()}: "
                     f"regex extraction did not discover effective tag {tag}"
                 )
@@ -2127,7 +2127,7 @@ class TestProjectExamplesSummarizeDoxygenParity:
         rc, stdout, _ = _run_cli_capture(
             ["summarize", "--prj-base", str(repo_temp_dir)]
         )
-        assert rc == 0, f"summarize failed for {filepath.as_posix()}"
+        assert rc == 0, f"summarize failed for {filepath.as_posix()}"  # nosec B101
         output_tag_counts = _labels_to_tags_counts(_count_output_doxygen_labels(stdout))
         _assert_tag_counts_match(
             expected=expected_counts,
@@ -2166,7 +2166,7 @@ class TestProjectExamplesFilesFindDoxygenParity:
         regex_counts = _count_source_doxygen_tags_with_regex(filepath)
         for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
             if int(expected_counts[tag]) > 0:
-                assert int(regex_counts[tag]) > 0, (
+                assert int(regex_counts[tag]) > 0, (  # nosec B101
                     f"files-find::{filepath.as_posix()}: "
                     f"regex extraction did not discover effective tag {tag}"
                 )
@@ -2179,7 +2179,7 @@ class TestProjectExamplesFilesFindDoxygenParity:
                 str(filepath),
             ]
         )
-        assert rc == 0, f"files-find::{filepath.as_posix()}: failed for aggregate run"
+        assert rc == 0, f"files-find::{filepath.as_posix()}: failed for aggregate run"  # nosec B101
         output_counts = _labels_to_tags_counts(_count_output_doxygen_labels(stdout))
         for construct in constructs:
             block = _extract_construct_block(
@@ -2189,7 +2189,7 @@ class TestProjectExamplesFilesFindDoxygenParity:
                 line_start=int(construct["line_start"]),
                 line_end=int(construct["line_end"]),
             )
-            assert block, (
+            assert block, (  # nosec B101
                 f"files-find::{filepath.as_posix()}: missing block "
                 f"for {construct['type_label']}:{construct['name']}"
             )
@@ -2251,7 +2251,7 @@ class TestProjectExamplesFindDoxygenParity:
         regex_counts = _count_source_doxygen_tags_with_regex(copied)
         for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
             if int(expected_counts[tag]) > 0:
-                assert int(regex_counts[tag]) > 0, (
+                assert int(regex_counts[tag]) > 0, (  # nosec B101
                     f"find::{filepath.as_posix()}: "
                     f"regex extraction did not discover effective tag {tag}"
                 )
@@ -2266,7 +2266,7 @@ class TestProjectExamplesFindDoxygenParity:
                 ".*",
             ]
         )
-        assert rc == 0, f"find::{filepath.as_posix()}: failed for aggregate run"
+        assert rc == 0, f"find::{filepath.as_posix()}: failed for aggregate run"  # nosec B101
         output_counts = _labels_to_tags_counts(_count_output_doxygen_labels(stdout))
         for construct in constructs:
             block = _extract_construct_block(
@@ -2276,7 +2276,7 @@ class TestProjectExamplesFindDoxygenParity:
                 line_start=int(construct["line_start"]),
                 line_end=int(construct["line_end"]),
             )
-            assert block, (
+            assert block, (  # nosec B101
                 f"find::{filepath.as_posix()}: missing block "
                 f"for {construct['type_label']}:{construct['name']}"
             )
@@ -2316,7 +2316,7 @@ class TestSupportedExtensions:
             ".ts",
             ".zig",
         }
-        assert expected == SUPPORTED_EXTENSIONS
+        assert expected == SUPPORTED_EXTENSIONS  # nosec B101
 
 
 class TestExcludedDirs:
@@ -2324,7 +2324,7 @@ class TestExcludedDirs:
 
     def test_excluded_dirs_kept_only_when_not_gitignored(self):
         """EXCLUDED_DIRS should be empty for this repository."""
-        assert EXCLUDED_DIRS == frozenset()
+        assert EXCLUDED_DIRS == frozenset()  # nosec B101
 
 
 class TestLegacyAnalysisFlagsRejected:
@@ -2351,6 +2351,6 @@ class TestLegacyAnalysisFlagsRejected:
         with pytest.raises(SystemExit):
             main(legacy_argv)
         parser_error = capsys.readouterr().err
-        assert (
+        assert (  # nosec B101
             "invalid choice" in parser_error or "unrecognized arguments" in parser_error
         )

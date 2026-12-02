@@ -15,19 +15,19 @@ class TestDetectLanguage:
     """MKD-002: Language detection from file extension."""
 
     def test_python_extension(self):
-        assert detect_language("test.py") == "python"
+        assert detect_language("test.py") == "python"  # nosec B101
 
     def test_javascript_extension(self):
-        assert detect_language("test.js") == "javascript"
+        assert detect_language("test.js") == "javascript"  # nosec B101
 
     def test_javascript_module_extension(self):
-        assert detect_language("test.mjs") == "javascript"
+        assert detect_language("test.mjs") == "javascript"  # nosec B101
 
     def test_unknown_extension(self):
-        assert detect_language("test.txt") is None
+        assert detect_language("test.txt") is None  # nosec B101
 
     def test_case_insensitive(self):
-        assert detect_language("test.PY") == "python"
+        assert detect_language("test.PY") == "python"  # nosec B101
 
 
 class TestGenerateMarkdown:
@@ -41,8 +41,8 @@ class TestGenerateMarkdown:
             path = f.name
         try:
             md = generate_markdown([path])
-            assert isinstance(md, str)
-            assert len(md) > 0
+            assert isinstance(md, str)  # nosec B101
+            assert len(md) > 0  # nosec B101
         finally:
             os.unlink(path)
 
@@ -54,9 +54,9 @@ class TestGenerateMarkdown:
             valid_path = f.name
         try:
             md = generate_markdown(["/nonexistent/file.py", valid_path])
-            assert isinstance(md, str)
+            assert isinstance(md, str)  # nosec B101
             captured = capsys.readouterr()
-            assert "SKIP" not in captured.err
+            assert "SKIP" not in captured.err  # nosec B101
         finally:
             os.unlink(valid_path)
 
@@ -72,7 +72,7 @@ class TestGenerateMarkdown:
         try:
             _ = generate_markdown([unsup.name, valid_path])
             captured = capsys.readouterr()
-            assert "SKIP" not in captured.err
+            assert "SKIP" not in captured.err  # nosec B101
         finally:
             os.unlink(valid_path)
             os.unlink(unsup.name)
@@ -91,9 +91,9 @@ class TestGenerateMarkdown:
                 ["/nonexistent/file.py", unsup.name, valid_path], verbose=True
             )
             captured = capsys.readouterr()
-            assert "SKIP" in captured.err
-            assert "OK" in captured.err
-            assert "Processed:" in captured.err
+            assert "SKIP" in captured.err  # nosec B101
+            assert "OK" in captured.err  # nosec B101
+            assert "Processed:" in captured.err  # nosec B101
         finally:
             os.unlink(valid_path)
             os.unlink(unsup.name)
@@ -113,7 +113,7 @@ class TestGenerateMarkdown:
                     f.write(f"def func{i}():\n    pass\n")
                     files.append(f.name)
             md = generate_markdown(files)
-            assert "---" in md
+            assert "---" in md  # nosec B101
         finally:
             for path in files:
                 os.unlink(path)

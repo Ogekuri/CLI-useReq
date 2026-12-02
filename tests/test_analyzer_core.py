@@ -24,15 +24,15 @@ class TestAnalyzerAllLanguages:
     def test_fixture_exists(self, language, fixtures_dir):
         """Verifica che la fixture esista per ogni linguaggio."""
         path = fixture_path(fixtures_dir, language)
-        assert os.path.isfile(path), f"Fixture mancante: {path}"
+        assert os.path.isfile(path), f"Fixture mancante: {path}"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_analyze_returns_elements(self, language, analyzer, fixtures_dir):
         """Verifica che analyze() restituisca una lista non vuota."""
         path = fixture_path(fixtures_dir, language)
         elements = analyzer.analyze(path, language)
-        assert isinstance(elements, list)
-        assert len(elements) > 0, f"Nessun elemento trovato per {language}"
+        assert isinstance(elements, list)  # nosec B101
+        assert len(elements) > 0, f"Nessun elemento trovato per {language}"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_elements_are_source_elements(self, language, analyzer, fixtures_dir):
@@ -41,7 +41,7 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         for elem in elements:
             assert isinstance(elem, SourceElement), \
-                f"Elemento non valido per {language}: {elem}"
+                f"Elemento non valido per {language}: {elem}"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_element_line_numbers_positive(self, language, analyzer, fixtures_dir):
@@ -50,9 +50,9 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         for elem in elements:
             assert elem.line_start >= 1, \
-                f"{language}: line_start < 1: {elem}"
+                f"{language}: line_start < 1: {elem}"  # nosec B101
             assert elem.line_end >= elem.line_start, \
-                f"{language}: line_end < line_start: {elem}"
+                f"{language}: line_end < line_start: {elem}"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_element_extract_not_empty(self, language, analyzer, fixtures_dir):
@@ -60,7 +60,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(fixtures_dir, language)
         elements = analyzer.analyze(path, language)
         for elem in elements:
-            assert elem.extract, f"{language}: extract vuoto: {elem}"
+            assert elem.extract, f"{language}: extract vuoto: {elem}"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_element_type_is_valid(self, language, analyzer, fixtures_dir):
@@ -69,7 +69,7 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         for elem in elements:
             assert isinstance(elem.element_type, ElementType), \
-                f"{language}: tipo non valido: {elem.element_type}"
+                f"{language}: tipo non valido: {elem.element_type}"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_expected_counts(self, language, analyzer, fixtures_dir):
@@ -78,7 +78,7 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         actual = count_by_type(elements)
         expected = EXPECTED_COUNTS[language]
-        assert actual == expected, (
+        assert actual == expected, (  # nosec B101
             f"{language}: conteggi diversi.\n"
             f"  Atteso:  {_format_counts(expected)}\n"
             f"  Trovato: {_format_counts(actual)}"
@@ -90,7 +90,7 @@ class TestAnalyzerAllLanguages:
         path = fixture_path(fixtures_dir, language)
         elements = analyzer.analyze(path, language)
         expected_total = sum(EXPECTED_COUNTS[language].values())
-        assert len(elements) == expected_total, (
+        assert len(elements) == expected_total, (  # nosec B101
             f"{language}: totale elementi {len(elements)} != atteso {expected_total}"
         )
 
@@ -102,7 +102,7 @@ class TestAnalyzerAllLanguages:
         comments = [e for e in elements if e.element_type in (
             ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI)]
         assert len(comments) > 0, \
-            f"{language}: nessun commento trovato"
+            f"{language}: nessun commento trovato"  # nosec B101
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_type_label_not_unknown(self, language, analyzer, fixtures_dir):
@@ -111,7 +111,7 @@ class TestAnalyzerAllLanguages:
         elements = analyzer.analyze(path, language)
         for elem in elements:
             assert elem.type_label != "UNKNOWN", \
-                f"{language}: type_label UNKNOWN per {elem.element_type}"
+                f"{language}: type_label UNKNOWN per {elem.element_type}"  # nosec B101
 
 
 class TestExpectedNamedElements:
@@ -136,13 +136,13 @@ class TestExpectedNamedElements:
         typed = filter_elements(elements, element_type=elem_type)
         # Substring match: il nome atteso deve essere contenuto nel name
         matches = [e for e in typed if e.name and name in e.name]
-        assert len(matches) > 0, (
+        assert len(matches) > 0, (  # nosec B101
             f"{language}: elemento {elem_type.name} contenente '{name}' non trovato.\n"
             f"Elementi di tipo {elem_type.name}: "
             f"{[(e.name, e.line_start) for e in typed]}"
         )
         line_matches = [e for e in matches if e.line_start == line_start]
-        assert len(line_matches) > 0, (
+        assert len(line_matches) > 0, (  # nosec B101
             f"{language}: {elem_type.name} con '{name}' non trovato alla riga {line_start}.\n"
             f"Trovato alle righe: {[e.line_start for e in matches]}"
         )
@@ -157,14 +157,14 @@ class TestLanguageAliases:
         path = fixture_path(fixtures_dir, canonical)
         elements_canonical = analyzer.analyze(path, canonical)
         elements_alias = analyzer.analyze(path, alias)
-        assert len(elements_canonical) == len(elements_alias), (
+        assert len(elements_canonical) == len(elements_alias), (  # nosec B101
             f"Alias '{alias}' -> '{canonical}': conteggio diverso "
             f"({len(elements_alias)} vs {len(elements_canonical)})"
         )
         for e1, e2 in zip(elements_canonical, elements_alias):
-            assert e1.element_type == e2.element_type
-            assert e1.line_start == e2.line_start
-            assert e1.name == e2.name
+            assert e1.element_type == e2.element_type  # nosec B101
+            assert e1.line_start == e2.line_start  # nosec B101
+            assert e1.name == e2.name  # nosec B101
 
 
 class TestExtensionMapping:
@@ -174,10 +174,10 @@ class TestExtensionMapping:
     def test_extension_to_language(self, ext, language, analyzer, fixtures_dir):
         """Verifica che il mapping estensione->linguaggio sia coerente."""
         path = fixture_path(fixtures_dir, language)
-        assert os.path.isfile(path)
+        assert os.path.isfile(path)  # nosec B101
         # Verifica che l'estensione del file corrisponda
         _, file_ext = os.path.splitext(path)
-        assert file_ext == ext, f"Estensione {file_ext} != {ext} per {language}"
+        assert file_ext == ext, f"Estensione {file_ext} != {ext} per {language}"  # nosec B101
 
 
 class TestElementsSorted:
@@ -189,7 +189,7 @@ class TestElementsSorted:
         path = fixture_path(fixtures_dir, language)
         elements = analyzer.analyze(path, language)
         for i in range(1, len(elements)):
-            assert elements[i].line_start >= elements[i - 1].line_start, (
+            assert elements[i].line_start >= elements[i - 1].line_start, (  # nosec B101
                 f"{language}: elementi non ordinati alla posizione {i}: "
                 f"L{elements[i - 1].line_start} > L{elements[i].line_start}"
             )
