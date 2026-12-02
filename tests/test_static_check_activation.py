@@ -15,7 +15,9 @@
   checker invocation on pass and on fail (SRS-689). Coverage model per SRS-655 priority:
   config-file entries execute once per run (SRS-650, SRS-651), multi-path-capable
   `scan-by-dir` entries execute once per run carrying every scan root (SRS-702, SRS-703),
-  other `scan-by-dir` entries execute once per scan root (SRS-588, SRS-646), per-file
+  crate-level `scan-by-dir` entries execute once per run anchored at the first qualifying
+  root (SRS-633, SRS-648), other `scan-by-dir` entries execute once per scan root
+  (SRS-588, SRS-646), per-file
   entries execute once per
   selected file (SRS-587); `files-static-check` dispatches every configured entry of each
   input file's language exactly once per file, ignoring `scan-by-dir` (SRS-591, SRS-696).
@@ -65,6 +67,7 @@ from usereq.static_check import (
     entry_config_file_scan_spec,
     entry_multi_path_capable,
     entry_scan_by_dir,
+    entry_single_dispatch,
 )
 
 TEMP_BASE = Path(__file__).resolve().parents[1] / "temp" / "test_static_check_activation"
@@ -526,9 +529,10 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
     @details Runs `run_project_static_check_cmd` against the fixture project and asserts
       the SRS-673 header evidence per SRS-655 dispatch priority: config-file entries once
       per run (SRS-650, SRS-651), multi-path-capable `scan-by-dir` entries once per run
-      carrying every scan root (SRS-588, SRS-646, SRS-702, SRS-703), other `scan-by-dir`
-      entries once per scan root (SRS-588, SRS-646), per-file entries once per selected
-      file (SRS-587).
+      carrying every scan root (SRS-588, SRS-646, SRS-702, SRS-703), crate-level
+      `scan-by-dir` entries once per run anchored at the first qualifying root (SRS-633,
+      SRS-648), other `scan-by-dir` entries once per scan root (SRS-588, SRS-646), per-file
+      entries once per selected file (SRS-587).
     """
 
     def run_project_scan(self) -> tuple[int, str, Path]:
@@ -577,9 +581,10 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
           entries contribute one `[cmd, *params, *config-args]` invocation per entry
           (SRS-650); multi-path-capable directory entries contribute one
           `[cmd, *params, *roots...]` invocation carrying every scan root in configured
-          root order (SRS-703); other directory entries contribute one
-          `[cmd, *params, *root]` invocation per scan root, with crate-level cargo
-          omitting the root (SRS-633); per-file
+          root order (SRS-703); crate-level directory entries contribute one
+          `[cmd, *params]` invocation per run anchored at the first qualifying root
+          (SRS-633, SRS-648); other directory entries contribute one
+          `[cmd, *params, *root]` invocation per scan root (SRS-588); per-file
           entries contribute one `[cmd, *params, *file-args, <file>]` invocation per
           language sample file (SRS-654, SRS-587).
         """
@@ -604,12 +609,14 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
                         argv = (cmd, *params, *roots)
                         counter[argv] = counter.get(argv, 0) + 1
                         continue
+                    if entry_single_dispatch(entry):
+                        # SRS-633: crate-level target-less commands dispatch exactly
+                        # once per run anchored at the first qualifying root (SRS-648).
+                        argv = (cmd, *params)
+                        counter[argv] = counter.get(argv, 0) + 1
+                        continue
                     for root in roots:
-                        argv = (
-                            (cmd, *params)
-                            if cmd == "cargo"
-                            else (cmd, *params, root)
-                        )
+                        argv = (cmd, *params, root)
                         counter[argv] = counter.get(argv, 0) + 1
                 else:
                     for filepath in language_source_files(project, language):
@@ -650,15 +657,17 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
             with self.subTest(cmd=cmd):
                 self.assertEqual(executed.get(cmd, {}), expected[cmd])
 
-    def test_directory_scan_entries_dispatch_per_multi_path_capability(self) -> None:
+    def test_directory_scan_entries_dispatch_per_capability(self) -> None:
         """!
-        @brief SRS-694: multi-path-capable `scan-by-dir` entries execute once per run
-          carrying every scan root (SRS-702, SRS-703); other entries once per scan root
-          (SRS-588, SRS-646).
+        @brief SRS-694/SRS-704: multi-path-capable `scan-by-dir` entries execute once per
+          run carrying every scan root (SRS-702, SRS-703); crate-level entries once per run
+          anchored at the first qualifying root (SRS-633, SRS-648); other entries once per
+          scan root (SRS-588, SRS-646).
         expected_output: for each directory cmd, the executed argv multiset equals one
         invocation per entry: multi-path-capable cmds carry both the `src` and `tests`
-        roots as consecutive argv entries (SRS-703); non-multi-path cmds carry one root
-        per invocation; crate-level cargo argv omits the root path (SRS-633).
+        roots as consecutive argv entries (SRS-703); crate-level cmds run once with the
+        root omitted from argv (SRS-633); non-multi-path non-crate-level cmds carry one
+        root per invocation (SRS-588).
         """
         _rc, output, project = self.run_project_scan()
         executed = self.executed_cmd_counters(parse_command_report_headers(output))

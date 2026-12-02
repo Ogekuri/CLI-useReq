@@ -485,7 +485,7 @@ No explicit performance optimizations identified.
 - **SRS-591**: MUST ignore `"scan-by-dir"` in `files-static-check` and dispatch every configured entry per explicit input file.
 - **SRS-592**: MUST render directory-scan blocks with the SRS-244 header and result format, using the directory path in place of the filename.
 - **SRS-632**: MUST dispatch per-file Command `cargo` static-check entries as a crate-level invocation `<cmd> [params...]` executed with the subprocess working directory set to the input file's parent directory.
-- **SRS-633**: MUST dispatch scan-by-dir Command `cargo` entries as one `<cmd> [params...]` invocation per scanned root executed with the subprocess working directory set to the root.
+- **SRS-633**: MUST dispatch scan-by-dir crate-level Command entries as exactly one `<cmd> [params...]` invocation per run with the subprocess working directory set to the first qualifying scan root (SRS-588, SRS-648).
 - **SRS-634**: MUST build Command `cargo` static-check invocations without fixture-exclusion flags; fixture exclusion relies on cargo manifest dependency-graph discovery.
 - **SRS-648**: MUST skip crate-level Command `static-check` directory dispatch for a scanned root whose directory chain contains no `Cargo.toml` crate manifest.
 - **SRS-649**: MUST resolve each Command static-check entry's config-file scan capability through a code-level `cmd`-to-configuration-file table; `tsc` MUST map to `tsconfig.json`; every other `cmd` MUST NOT be config-file-scan capable.
@@ -532,7 +532,8 @@ No explicit performance optimizations identified.
 - **SRS-691**: MUST build the activation fixture project as a git repository holding one source file per canonical language under both a configured `src-dir` root and the configured `tests-dir` root.
 - **SRS-692**: MUST configure the activation fixture with Command entries covering all 20 canonical languages, including every SRS-424 default entry for C, C++, JavaScript, TypeScript, Python, and Rust.
 - **SRS-693**: MUST gate every external-command activation test on a pre-flight `audit` execution reporting `Installed` cell `yes` for every configured entry.
-- **SRS-694**: MUST verify via SRS-673 headers that `static-check` dispatches config-file entries once per run, multi-path-capable `scan-by-dir` entries once per run per SRS-703, other `scan-by-dir` entries once per scan root, and per-file entries once per selected file.
+- **SRS-694**: MUST verify via SRS-673 headers that `static-check` dispatches config-file entries once per run, multi-path-capable `scan-by-dir` entries once per run per SRS-703, and per-file entries once per selected file.
+- **SRS-704**: MUST verify via SRS-673 headers that crate-level `scan-by-dir` entries dispatch once per run per SRS-633 and other `scan-by-dir` entries once per scan root per SRS-588.
 - **SRS-695**: MUST verify complete multi-entry external-command coverage: every configured entry of every configured language appears in the executed SRS-673 headers of both `static-check` and `files-static-check` runs.
 - **SRS-696**: MUST verify via SRS-673 headers that `files-static-check` dispatches every configured entry of each input file's language exactly once per file, including `scan-by-dir` entries per SRS-591.
 - **SRS-697**: MUST verify SRS-674 exit-code consistency: the dispatched command exits 1 exactly when at least one emitted block reports `Result: ERROR`, and 0 otherwise.

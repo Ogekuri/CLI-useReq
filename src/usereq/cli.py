@@ -4536,12 +4536,14 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       `dispatch_static_check_for_directories(roots, lang_config, report_commands=True, project_base=...)`
       invocation carrying every configured root that exists as a directory and contains at
       least one selected source file as consecutive command arguments in configured root
-      order (SRS-703, e.g. `ruff check <src-roots...> <tests-dir>`); every other entry keeps
-      exactly one recursive
+      order (SRS-703, e.g. `ruff check <src-roots...> <tests-dir>`); a crate-level
+      target-less Command entry (SRS-633, e.g. `cargo clippy`) executes exactly one
+      `dispatch_static_check_for_directory(first_qualifying_root, lang_config, report_commands=True, project_base=...)`
+      invocation per run with the subprocess working directory anchored at the first
+      qualifying scan root, skipping roots whose directory chain contains no `Cargo.toml`
+      crate manifest (SRS-648); every other entry keeps exactly one recursive
       `dispatch_static_check_for_directory(root, lang_config, report_commands=True, project_base=...)`
-      invocation per qualifying root (SRS-588); crate-level Command entries (SRS-633) skip
-      roots whose directory chain contains no `Cargo.toml` crate manifest (SRS-648); for
-      other `Command` entries, execution order is `<cmd> [params...] <root>`.
+      invocation per qualifying root (SRS-588) with execution order `<cmd> [params...] <root>`.
       Directory invocations exclude existing fixture-corpus directories through module-native
       exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely
       on cargo manifest dependency-graph discovery (SRS-634).
@@ -4567,6 +4569,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         entry_directory_scan_allows_root,
         entry_multi_path_capable,
         entry_scan_by_dir,
+        entry_single_dispatch,
     )
 
     project_base, src_dirs = _resolve_project_src_dirs(args)
@@ -4740,11 +4743,12 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                     if rc != 0:
                         overall = 1
 
-    # SRS-588/SRS-702/SRS-703/SRS-646: recursive root invocations per dir-capable entry in
-    # first-encountered language and checker order. Multi-path-capable entries (SRS-702)
-    # execute exactly one invocation carrying every qualifying root as consecutive command
-    # arguments (SRS-703); every other entry keeps one recursive invocation per qualifying
-    # root (SRS-588).
+    # SRS-588/SRS-633/SRS-702/SRS-703/SRS-646: recursive root invocations per dir-capable
+    # entry in first-encountered language and checker order. Multi-path-capable entries
+    # (SRS-702) execute exactly one invocation carrying every qualifying root as consecutive
+    # command arguments (SRS-703); crate-level target-less entries (SRS-633) execute exactly
+    # one invocation per run anchored at the first qualifying root; every other entry keeps
+    # one recursive invocation per qualifying root (SRS-588).
     for lang_config in dir_entry_configs:
         qualifying_roots: list[Path] = []
         for root in scan_roots:
@@ -4769,6 +4773,20 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                 report_commands=True,
                 project_base=project_base,
                 exclude_dirs=exclude_dirs,
+            )
+            if rc != 0:
+                overall = 1
+            continue
+        if entry_single_dispatch(lang_config):
+            # SRS-633: crate-level target-less commands dispatch exactly once per run;
+            # the subprocess working directory anchors the crate at the first qualifying
+            # scan root (SRS-648) and no fixture-exclusion tokens apply (SRS-634).
+            rc = dispatch_static_check_for_directory(
+                str(qualifying_roots[0]),
+                lang_config,
+                report_commands=True,
+                project_base=project_base,
+                exclude_dirs=exclude_by_root.get(qualifying_roots[0], []),
             )
             if rc != 0:
                 overall = 1

@@ -10,7 +10,7 @@
   `dispatch_static_check_config_file`, `entry_scan_by_dir`,
   `entry_config_file_scan_spec`, `entry_config_file_scan_allows`,
   `entry_directory_scan_allows_root`, `entry_multi_path_capable`,
-  `STATIC_CHECK_LANG_CANONICAL`,
+  `entry_single_dispatch`, `STATIC_CHECK_LANG_CANONICAL`,
   and `STATIC_CHECK_EXT_TO_LANG` for `--enable-static-check`, `files-static-check`
   and `static-check` subcommand support, and `audit_static_check_installation` for the
   `audit` subcommand installation audit (SRS-621..SRS-628, SRS-643).
@@ -35,8 +35,10 @@
   configured root directories instead of one invocation per file (SRS-584..SRS-592): a
   multi-path-capable `cmd` (SRS-702: `cppcheck`, `eslint`, `pyright`, `ruff`) executes exactly
   one invocation carrying every qualifying root as consecutive command arguments in
-  configured root order (SRS-703, e.g. `ruff check src/ tests/`), while every other `cmd`
-  dispatches one recursive invocation per root (SRS-588).
+  configured root order (SRS-703, e.g. `ruff check src/ tests/`), while a crate-level
+  target-less `cmd` (SRS-633, e.g. `cargo clippy`) executes exactly one invocation per run
+  anchored at the first qualifying scan root, and every other `cmd` dispatches one recursive
+  invocation per root (SRS-588).
   Config-file scan execution dispatches one project-scoped checker invocation driven by a
   project-managed configuration file (e.g. `tsc -p tsconfig.json`) with the subprocess
   working directory anchored at the project base, replacing per-file and directory dispatch
@@ -44,7 +46,8 @@
   falls back to per-file dispatch with cmd-specific fallback parameters (SRS-653, SRS-654).
   Command `cargo` entries dispatch crate-level `<cmd> [params...]` invocations with the
   subprocess working directory anchored at the input file's parent directory (per-file)
-  or the scan root (scan-by-dir) instead of appending the input path (SRS-632..SRS-634).
+  or the first qualifying scan root (scan-by-dir, one invocation per run per SRS-633)
+  instead of appending the input path (SRS-632..SRS-634).
 @author useReq
 @version 0.0.72
 """
@@ -365,6 +368,31 @@ def entry_multi_path_capable(lang_config: Mapping[str, object]) -> bool:
     return cmd.strip().lower() in _MULTI_PATH_COMMANDS
 
 
+def entry_single_dispatch(lang_config: Mapping[str, object]) -> bool:
+    """!
+    @brief Resolve whether one scan-by-dir Command entry dispatches exactly once per run.
+    @param lang_config {Mapping[str, object]} Entry mapping with optional `"module"` and
+      `"cmd"` keys.
+    @return {bool} True exactly when the entry is a Command entry whose lowercased `cmd`
+      belongs to `_CRATE_LEVEL_COMMANDS`, i.e. its invocation form carries no file or path
+      target argument (SRS-633).
+    @details Target-less crate-level commands cannot honor a per-root or per-file target,
+      so the project scan dispatches them exactly once with the subprocess working
+      directory anchored at the first qualifying scan root (SRS-588, SRS-648).
+      Non-Command module tokens and `cmd` tokens absent from the crate-level table resolve
+      as False and keep the SRS-588 one-invocation-per-root dispatch. Complexity: O(1).
+      No side effects.
+    @see _CRATE_LEVEL_COMMANDS, entry_directory_scan_allows_root
+    @satisfies SRS-633
+    """
+    if str(lang_config.get("module", "")).lower() != "command":
+        return False
+    cmd = lang_config.get("cmd")
+    if not isinstance(cmd, str) or not cmd.strip():
+        return False
+    return cmd.strip().lower() in _CRATE_LEVEL_COMMANDS
+
+
 # ---------------------------------------------------------------------------
 # SPEC parsing (SRS-260, SRS-250)
 # ---------------------------------------------------------------------------
@@ -605,9 +633,11 @@ def dispatch_static_check_for_directory(
       exactly one `run_directories((dirpath,), ...)` invocation with the single root as
       target (SRS-588). Directory-scan eligibility is decided by the caller through
       `entry_scan_by_dir` (SRS-584, SRS-585, SRS-588); multi-path-capable entries are
-      dispatched through `dispatch_static_check_for_directories` instead (SRS-702, SRS-703).
-    @see dispatch_static_check_for_file, entry_scan_by_dir, dispatch_static_check_for_directories
-    @satisfies SRS-588, SRS-589, SRS-590, SRS-645, SRS-673
+      dispatched through `dispatch_static_check_for_directories` instead (SRS-702, SRS-703);
+      crate-level target-less entries are anchored by the caller at the first qualifying
+      root so the whole run executes exactly one invocation (SRS-633).
+    @see dispatch_static_check_for_file, entry_scan_by_dir, dispatch_static_check_for_directories, entry_single_dispatch
+    @satisfies SRS-588, SRS-589, SRS-590, SRS-633, SRS-645, SRS-673
     """
     params: list[str] = lang_config.get("params", [])
     checker = _build_command_checker(
