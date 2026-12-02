@@ -248,7 +248,12 @@ class SchemaNode:
 def _entry_fields() -> tuple[SchemaNode, ...]:
     """!
     @brief Build the fixed field set of one static-check dictionary entry (SRS-540).
-    @return {tuple[SchemaNode, ...]} Ordered `module`, `cmd`, `params`, and `scan-by-dir` field nodes.
+    @return {tuple[SchemaNode, ...]} Ordered `module`, `cmd`, `params`, `scan-by-dir`,
+      `config-file`, `config-args`, and `file-args` field nodes.
+    @details The three trailing optional fields declare the SRS-649 config-file scan
+      invocation: `config-file` enables the capability, `config-args` carries the
+      project-scoped invocation tokens, and `file-args` carries the per-file fallback
+      parameters (SRS-252, SRS-649, SRS-654).
     """
     return (
         SchemaNode(
@@ -292,6 +297,45 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             optional=True,
             example="true",
         ),
+        SchemaNode(
+            token="config-file",
+            kind=KIND_STRING,
+            description="Project-managed configuration file enabling config-file scan dispatch.",
+            constraints="non-empty; enables the SRS-649 config-file scan capability",
+            non_empty=True,
+            optional=True,
+            example="tsconfig.json",
+        ),
+        SchemaNode(
+            token="config-args",
+            kind=KIND_ARRAY,
+            description="Tokens appended after params in the SRS-650 project-scoped config-file invocation.",
+            type_label="Array[String]",
+            constraints="",
+            optional=True,
+            example='["-p", "tsconfig.json"]',
+            item=SchemaNode(
+                token="",
+                kind=KIND_STRING,
+                description="One config-file scan argument.",
+                non_empty=False,
+            ),
+        ),
+        SchemaNode(
+            token="file-args",
+            kind=KIND_ARRAY,
+            description="Per-file fallback parameters appended when the configuration file is missing (SRS-654).",
+            type_label="Array[String]",
+            constraints="",
+            optional=True,
+            example='["--noEmit"]',
+            item=SchemaNode(
+                token="",
+                kind=KIND_STRING,
+                description="One per-file fallback argument.",
+                non_empty=False,
+            ),
+        ),
     )
 
 
@@ -300,7 +344,7 @@ _STATIC_CHECK_ENTRY = SchemaNode(
     kind=KIND_DICTIONARY,
     description="One static-check entry.",
     type_label="Dictionary",
-    constraints="fields: module, cmd, params, scan-by-dir",
+    constraints="fields: module, cmd, params, scan-by-dir, config-file, config-args, file-args",
     fields=_entry_fields(),
 )
 """! @brief Fixed-schema dictionary describing one static-check entry (SRS-540)."""

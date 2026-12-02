@@ -188,6 +188,23 @@
         "--noEmit",
         "--pretty",
         "false"
+      ],
+      "config-file": "tsconfig.json",
+      "config-args": [
+        "-p",
+        "tsconfig.json"
+      ],
+      "file-args": [
+        "--ignoreConfig",
+        "--types",
+        "node",
+        "--module",
+        "nodenext",
+        "--moduleResolution",
+        "nodenext",
+        "--target",
+        "es2022",
+        "--skipLibCheck"
       ]
     }
   ],

@@ -185,6 +185,40 @@ class TestPackagedDefaultConfigResource(unittest.TestCase):
         """
         self.assertEqual(set(DEFAULT_STATIC_CHECK), set(STATIC_CHECK_LANGUAGES))
 
+    def test_tsc_default_entry_declares_config_file_scan(self) -> None:
+        """!
+        @brief SRS-732/SRS-733: the default TypeScript `tsc` entry declares the config-file scan fields.
+        @details arrange: imported `DEFAULT_STATIC_CHECK`; act: `TypeScript` entry lookup
+          by `cmd == "tsc"`; expected_output: `config-file == "tsconfig.json"`,
+          `config-args == ["-p", "tsconfig.json"]`, and `file-args == ["--ignoreConfig",
+          "--types", "node", "--module", "nodenext", "--moduleResolution", "nodenext",
+          "--target", "es2022", "--skipLibCheck"]`.
+        """
+        tsc_entries = [
+            entry
+            for entry in DEFAULT_STATIC_CHECK["TypeScript"]
+            if entry.get("cmd") == "tsc"
+        ]
+        self.assertEqual(len(tsc_entries), 1)
+        entry = tsc_entries[0]
+        self.assertEqual(entry["config-file"], "tsconfig.json")
+        self.assertEqual(entry["config-args"], ["-p", "tsconfig.json"])
+        self.assertEqual(
+            entry["file-args"],
+            [
+                "--ignoreConfig",
+                "--types",
+                "node",
+                "--module",
+                "nodenext",
+                "--moduleResolution",
+                "nodenext",
+                "--target",
+                "es2022",
+                "--skipLibCheck",
+            ],
+        )
+
     def test_pyproject_package_data_enumerates_default_config_resource(self) -> None:
         """!
         @brief SRS-272: package-data enumerates `static-check-default-config.json`.

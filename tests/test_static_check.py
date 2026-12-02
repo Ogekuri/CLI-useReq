@@ -2628,17 +2628,24 @@ class TestConfigFileScanResolution(unittest.TestCase):
 
     def test_tsc_resolves_config_file_spec(self) -> None:
         """!
-        @brief Command `tsc` resolves the tsconfig.json config-file scan spec (SRS-649).
-        expected_output: spec dict with config-file `tsconfig.json`, config-args
-          `(-p, tsconfig.json)`, and file-args starting with `--ignoreConfig`.
+        @brief A config-file-capable entry resolves its declared scan spec (SRS-649).
+        expected_output: spec dict `{"config-file": "tsconfig.json", "config-args":
+          ["-p", "tsconfig.json"], "file-args": ["--ignoreConfig", "--skipLibCheck"]}`.
         """
         from usereq.static_check import entry_config_file_scan_spec
 
-        spec = entry_config_file_scan_spec({"module": "Command", "cmd": "tsc"})
+        cfg = {
+            "module": "Command",
+            "cmd": "tsc",
+            "config-file": "tsconfig.json",
+            "config-args": ["-p", "tsconfig.json"],
+            "file-args": ["--ignoreConfig", "--skipLibCheck"],
+        }
+        spec = entry_config_file_scan_spec(cfg)
         assert spec is not None
         self.assertEqual(spec["config-file"], "tsconfig.json")
-        self.assertEqual(tuple(spec["config-args"]), ("-p", "tsconfig.json"))
-        self.assertEqual(next(iter(spec["file-args"])), "--ignoreConfig")
+        self.assertEqual(spec["config-args"], ["-p", "tsconfig.json"])
+        self.assertEqual(spec["file-args"], ["--ignoreConfig", "--skipLibCheck"])
 
     def test_non_capable_entries_resolve_no_spec(self) -> None:
         """!
@@ -2664,6 +2671,32 @@ class TestConfigFileScanResolution(unittest.TestCase):
             entry_config_file_scan_spec({"module": "Command", "cmd": "cargo"})
         )
 
+    def test_blank_config_file_and_non_array_token_fields(self) -> None:
+        """!
+        @brief SRS-649 boundary cases for the declared config-file scan fields.
+        expected_output: `None` when `config-file` is missing or blank; empty
+          `config-args`/`file-args` lists when those fields are absent or non-array.
+        """
+        from usereq.static_check import entry_config_file_scan_spec
+
+        self.assertIsNone(
+            entry_config_file_scan_spec(
+                {"module": "Command", "cmd": "tsc", "config-file": "   "}
+            )
+        )
+        spec = entry_config_file_scan_spec(
+            {
+                "module": "Command",
+                "cmd": "tsc",
+                "config-file": "tsconfig.json",
+                "config-args": "not-an-array",
+                "file-args": 7,
+            }
+        )
+        assert spec is not None
+        self.assertEqual(spec["config-args"], [])
+        self.assertEqual(spec["file-args"], [])
+
     def test_allows_true_only_when_config_file_exists(self) -> None:
         """!
         @brief Capability resolves allowed exactly when tsconfig.json exists (SRS-650, SRS-653).
@@ -2672,7 +2705,7 @@ class TestConfigFileScanResolution(unittest.TestCase):
         """
         from usereq.static_check import entry_config_file_scan_allows
 
-        cfg = {"module": "Command", "cmd": "tsc"}
+        cfg = {"module": "Command", "cmd": "tsc", "config-file": "tsconfig.json"}
         self.assertIs(entry_config_file_scan_allows(cfg, self.tmp), False)
         (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
         self.assertIs(entry_config_file_scan_allows(cfg, self.tmp), True)
@@ -2809,12 +2842,30 @@ class TestConfigFileScanCommand(unittest.TestCase):
 
     def test_per_file_tsc_dispatch_appends_fallback_params(self) -> None:
         """!
-        @brief Per-file `tsc` dispatch appends the SRS-654 fallback parameters (SRS-654).
+        @brief Per-file dispatch appends the entry-declared `"file-args"` (SRS-654).
         expected_output: argv `tsc --noEmit --ignoreConfig --types node --module nodenext
           --moduleResolution nodenext --target es2022 --skipLibCheck <file>`.
         """
         f = _make_temp_file(self.tmp, "app.ts", "export const x = 1;\n")
-        cfg = {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}
+        cfg = {
+            "module": "Command",
+            "cmd": "tsc",
+            "params": ["--noEmit"],
+            "config-file": "tsconfig.json",
+            "config-args": ["-p", "tsconfig.json"],
+            "file-args": [
+                "--ignoreConfig",
+                "--types",
+                "node",
+                "--module",
+                "nodenext",
+                "--moduleResolution",
+                "nodenext",
+                "--target",
+                "es2022",
+                "--skipLibCheck",
+            ],
+        }
         with patch("shutil.which", return_value="/usr/bin/tsc"), patch(
             "subprocess.run", return_value=self._make_proc_result(0)
         ) as mock_run, patch("builtins.print"):
@@ -2916,9 +2967,15 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
         _make_temp_file(self.tmp / "src", "main.ts", "export const x = 1;\n")
         _make_temp_file(self.tmp / "tests", "util.ts", "export const y = 2;\n")
         (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
-        self._write_config(
-            {"TypeScript": [{"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}]}
-        )
+        tsc_entry = {
+            "module": "Command",
+            "cmd": "tsc",
+            "params": ["--noEmit"],
+            "config-file": "tsconfig.json",
+            "config-args": ["-p", "tsconfig.json"],
+            "file-args": ["--ignoreConfig", "--noEmit"],
+        }
+        self._write_config({"TypeScript": [tsc_entry]})
         with (
             patch("usereq.cli.maybe_notify_newer_version", return_value=None), patch(
                 "usereq.static_check.dispatch_static_check_config_file",
@@ -2937,7 +2994,7 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
             rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         self.assertEqual(rc, 0)
         self.assertEqual(mock_cfg.call_count, 1)
-        self.assertEqual(mock_cfg.call_args_list[0].args[0], {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]})
+        self.assertEqual(mock_cfg.call_args_list[0].args[0], tsc_entry)
         self.assertEqual(mock_cfg.call_args_list[0].kwargs.get("project_base"), self.tmp.resolve())
         mock_file.assert_not_called()
         mock_dir.assert_not_called()
@@ -2954,7 +3011,18 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
         _make_temp_file(self.tmp / "src", "main.ts", "export const x = 1;\n")
         _make_temp_file(self.tmp / "tests", "util.ts", "export const y = 2;\n")
         self._write_config(
-            {"TypeScript": [{"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}]}
+            {
+                "TypeScript": [
+                    {
+                        "module": "Command",
+                        "cmd": "tsc",
+                        "params": ["--noEmit"],
+                        "config-file": "tsconfig.json",
+                        "config-args": ["-p", "tsconfig.json"],
+                        "file-args": ["--ignoreConfig", "--noEmit"],
+                    }
+                ]
+            }
         )
         stderr_lines: list[str] = []
 
@@ -3002,7 +3070,13 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
             {
                 "Python": [{"module": "Command", "cmd": "pyright", "scan-by-dir": False}],
                 "TypeScript": [
-                    {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}
+                    {
+                        "module": "Command",
+                        "cmd": "tsc",
+                        "params": ["--noEmit"],
+                        "config-file": "tsconfig.json",
+                        "config-args": ["-p", "tsconfig.json"],
+                    }
                 ],
             }
         )
@@ -3543,6 +3617,20 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                     "module": "Command",
                     "cmd": "tsc",
                     "params": ["--noEmit", "--pretty", "false"],
+                    "config-file": "tsconfig.json",
+                    "config-args": ["-p", "tsconfig.json"],
+                    "file-args": [
+                        "--ignoreConfig",
+                        "--types",
+                        "node",
+                        "--module",
+                        "nodenext",
+                        "--moduleResolution",
+                        "nodenext",
+                        "--target",
+                        "es2022",
+                        "--skipLibCheck",
+                    ],
                 },
             ],
         )

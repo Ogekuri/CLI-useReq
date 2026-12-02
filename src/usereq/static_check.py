@@ -39,11 +39,12 @@
   target-less `cmd` (SRS-633, e.g. `cargo clippy`) executes exactly one invocation per run
   anchored at the first qualifying scan root, and every other `cmd` dispatches one recursive
   invocation per root (SRS-588).
-  Config-file scan execution dispatches one project-scoped checker invocation driven by a
-  project-managed configuration file (e.g. `tsc -p tsconfig.json`) with the subprocess
-  working directory anchored at the project base, replacing per-file and directory dispatch
-  for the same entry (SRS-649..SRS-655); when the configuration file is missing the entry
-  falls back to per-file dispatch with cmd-specific fallback parameters (SRS-653, SRS-654).
+  Config-file scan execution dispatches one project-scoped checker invocation driven by the
+  entry-declared `config-file`/`config-args` fields (e.g. `tsc -p tsconfig.json`) with the
+  subprocess working directory anchored at the project base, replacing per-file and
+  directory dispatch for the same entry (SRS-649..SRS-655); when the configuration file is
+  missing the entry falls back to per-file dispatch with the entry-declared `file-args`
+  fallback parameters (SRS-653, SRS-654).
   Command `cargo` entries dispatch crate-level `<cmd> [params...]` invocations with the
   subprocess working directory anchored at the input file's parent directory (per-file)
   or the first qualifying scan root (scan-by-dir, one invocation per run per SRS-633)
@@ -253,40 +254,6 @@ SCAN_TYPE_CONFIG_FILE: str = "scan-by-config"
 @satisfies SRS-673, SRS-699
 """
 
-_CONFIG_FILE_SCAN_COMMANDS: dict[str, dict[str, object]] = {
-    "tsc": {
-        "config-file": "tsconfig.json",
-        "config-args": ("-p", "tsconfig.json"),
-        "file-args": (
-            "--ignoreConfig",
-            "--types",
-            "node",
-            "--module",
-            "nodenext",
-            "--moduleResolution",
-            "nodenext",
-            "--target",
-            "es2022",
-            "--skipLibCheck",
-        ),
-    },
-}
-"""!
-@brief Maps Command `cmd` binaries to their project-managed config-file scan specification.
-@details Drives the SRS-650 config-file scan dispatch priority level. Each specification
-  carries: `"config-file"`, the project-managed configuration file name resolved against
-  `<prj-base>` (SRS-649); `"config-args"`, the tokens appended after the stored `params`
-  for the single project-scoped invocation (SRS-650, SRS-652); and `"file-args"`, the
-  cmd-specific fallback parameters appended after the stored `params` on every per-file
-  dispatch when the configuration file is missing (SRS-653, SRS-654). Membership is
-  matched on the lowercased `cmd` token; every other `cmd` is not config-file-scan
-  capable (SRS-649).
-@see entry_config_file_scan_spec, entry_config_file_scan_allows,
-  dispatch_static_check_config_file
-@see SRS-649, SRS-650, SRS-652, SRS-653, SRS-654
-"""
-
-
 # ---------------------------------------------------------------------------
 # Entry capability resolution
 # ---------------------------------------------------------------------------
@@ -294,15 +261,18 @@ _CONFIG_FILE_SCAN_COMMANDS: dict[str, dict[str, object]] = {
 
 def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> dict | None:
     """!
-    @brief Resolve the config-file scan specification of one static-check entry.
-    @param lang_config {Mapping[str, object]} Entry mapping with optional `"module"` and
-      `"cmd"` keys.
-    @return {Optional[dict]} The `_CONFIG_FILE_SCAN_COMMANDS` specification dict when the
-      entry is a Command entry whose lowercased `cmd` is config-file-scan capable;
-      `None` otherwise (SRS-649).
-    @details Non-Command module tokens and Command `cmd` tokens absent from the capability
-      table resolve as not capable. Complexity: O(1). No side effects.
-    @see _CONFIG_FILE_SCAN_COMMANDS, entry_config_file_scan_allows
+    @brief Resolve the config-file scan specification declared by one static-check entry.
+    @param lang_config {Mapping[str, object]} Entry mapping with optional `"module"`,
+      `"cmd"`, `"config-file"`, `"config-args"`, and `"file-args"` keys.
+    @return {Optional[dict]} Specification dict `{"config-file": str, "config-args":
+      list[str], "file-args": list[str]}` when the entry is a Command entry declaring a
+      non-empty string `"config-file"`; `None` otherwise (SRS-649).
+    @details Capability is entry-declared: non-Command module tokens, missing or blank
+      `cmd` tokens, and entries without a non-empty string `"config-file"` resolve as not
+      config-file-scan capable (SRS-649). `"config-args"` and `"file-args"` resolve from
+      the same-named entry arrays; an absent or non-array value resolves as an empty token
+      list. Complexity: O(1). No side effects.
+    @see entry_config_file_scan_allows, dispatch_static_check_config_file
     @satisfies SRS-649
     """
     if str(lang_config.get("module", "")).lower() != "command":
@@ -310,7 +280,24 @@ def entry_config_file_scan_spec(lang_config: Mapping[str, object]) -> dict | Non
     cmd = lang_config.get("cmd")
     if not isinstance(cmd, str) or not cmd.strip():
         return None
-    return _CONFIG_FILE_SCAN_COMMANDS.get(cmd.strip().lower())
+    config_file = lang_config.get("config-file")
+    if not isinstance(config_file, str) or not config_file.strip():
+        return None
+    config_args = lang_config.get("config-args")
+    file_args = lang_config.get("file-args")
+    return {
+        "config-file": config_file.strip(),
+        "config-args": (
+            [str(token) for token in config_args]
+            if isinstance(config_args, (list, tuple))
+            else []
+        ),
+        "file-args": (
+            [str(token) for token in file_args]
+            if isinstance(file_args, (list, tuple))
+            else []
+        ),
+    }
 
 
 def entry_config_file_scan_allows(
@@ -613,7 +600,7 @@ def dispatch_static_check_for_file(
     @return Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details
-      For a config-file-scan-capable Command `cmd` (SRS-649), the cmd-specific
+      For a config-file-scan-capable Command entry (SRS-649), the entry-declared
       `"file-args"` fallback parameters are appended after the stored `params`
       (SRS-654); all other entries forward `params` unchanged.
       Instantiates the checker with `inputs=[filepath]`, `fail_only`, and
@@ -751,8 +738,9 @@ def dispatch_static_check_config_file(
     @throws ReqError If the entry is not a config-file-scan-capable Command entry or is
       missing `"cmd"`.
     @details Executes exactly one `run_config_file(...)` invocation composed as
-      `<cmd> [params...] <config-args>` (SRS-650, SRS-652) with the subprocess working
-      directory anchored at `project_base`. Eligibility is decided by the caller through
+      `<cmd> [params...] <config-args>` (SRS-650) with the subprocess working
+      directory anchored at `project_base`; `<config-file>` and `<config-args>` resolve
+      from the entry's `"config-file"`/`"config-args"` fields. Eligibility is decided by the caller through
       `entry_config_file_scan_spec` and `entry_config_file_scan_allows` (SRS-650, SRS-653);
       when this dispatch executes, the caller MUST NOT dispatch the same entry per selected
       file or per scanned root (SRS-651).
@@ -1482,13 +1470,13 @@ class StaticCheckCommand(StaticCheckBase):
         @brief Execute one project-scoped config-file static-check invocation.
         @param config_path {str} Absolute project-managed configuration file path rendered in
           the verbose header in place of the filename (SRS-652).
-        @param config_args {Sequence[str]} Configuration-file syntax tokens appended after the
-          stored `params`, e.g. `['-p', 'tsconfig.json']` for `tsc` (SRS-652).
+        @param config_args {Sequence[str]} Configuration-file syntax tokens resolved from
+          the entry's `"config-args"` field and appended after the stored `params` (SRS-650).
         @return {int} Exit code: 0 on pass, 1 on fail.
         @details Runs the SRS-427 availability pre-flight; an unavailable checker is skipped
           silently with no output and exit code 0 while dispatch continues with the next
           configured entry (SRS-428). Composes
-          `<resolved-cmd> [params...] [config_args...]` (SRS-650, SRS-652), resolving
+          `<resolved-cmd> [params...] [config_args...]` (SRS-650), resolving
           `argv[0]` through the SRS-643 project-local fallback when availability resolved
           there (SRS-645), and executes it once with the subprocess working directory set to
           the stored project base (SRS-650). Renders the result block per the active output

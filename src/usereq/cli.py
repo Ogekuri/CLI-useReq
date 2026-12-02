@@ -4570,8 +4570,8 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       project-scoped SRS-650 invocation with the working directory set to `--prj-base`
       before the per-file pass and is excluded from per-file and directory dispatch
       (SRS-651); an entry whose configuration file is missing emits an English warning to
-      stderr and falls back to SRS-587 per-file dispatch with the cmd-specific fallback
-      parameters (SRS-653, SRS-654). The per-entry dispatch priority is: SRS-650
+      stderr and falls back to SRS-587 per-file dispatch with the entry-declared
+      `"file-args"` fallback parameters (SRS-653, SRS-654). The per-entry dispatch priority is: SRS-650
       config-file scan first, then the SRS-588 directory scan, then the SRS-587 per-file
       scan (SRS-655).
       Per selected file, for each scan root and language:
@@ -4711,8 +4711,8 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     # the selected languages, dispatched exactly once per entry before the per-file pass, and
     # excluded from per-file and directory dispatch (SRS-651); capable entries whose
     # project-managed configuration file is missing emit an English warning to stderr and fall
-    # back to SRS-587 per-file dispatch with cmd-specific fallback parameters (SRS-653,
-    # SRS-654).
+    # back to SRS-587 per-file dispatch with the entry-declared `"file-args"` fallback
+    # parameters (SRS-653, SRS-654).
     config_file_configs: list[dict] = []
     seen_config_file_ids: set[int] = set()
     selected_languages = sorted(
