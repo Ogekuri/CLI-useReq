@@ -1,6 +1,18 @@
 # Changelog
 
-## [0.76.4](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.4) - 2026-12-01
+## [0.76.5](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.5) - 2026-12-02
+### ⛰️  Features
+- add references subcommand writing REFERENCES.md [useReq] *(references)*
+  Add the bare references analysis subcommand (SRS-705): it executes the
+  summarize pipeline, captures its stdout payload, overwrites REFERENCES.md
+  resolved from the configured docs-dir under --prj-base (SRS-706), and
+  prints success with exit code 0 (SRS-707); zero-source selections write
+  the canonical empty-references payload and still report success (SRS-708),
+  while invalid docs-dir or write failures raise ReqError without printing
+  success (SRS-709). Extend SRS-396/SRS-408/SRS-409 accordingly, add unit
+  tests (SRS-711, SRS-712), and align README.md and the packaged references
+  prompt resource with the new self-writing command behavior (SRS-710).
+
 ### 🐛  Bug Fixes
 - resolve ruff default-rule lint findings across usereq modules [useReq] *(core)*
   Static-check with the distributed ruff 0.17.6 default rule set reported
@@ -13,6 +25,25 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- Update bundled prompts from v0.38.18 to v0.38.19 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.38.18 to v0.38.19.
+- BREAKING CHANGE: Rename references and files-references commands [useReq] *(cli)*
+  Rename the analysis subcommands references -> summarize and
+  files-references -> files-summarize with no backward compatibility
+  or legacy aliases (user-requested structural change).
+  src/usereq/cli.py: subparsers, argparse dests, dispatch branches,
+  help/usage/metavar text, handlers run_summarize/run_files_summarize.
+  REQUIREMENTS.md: SRS-408, SRS-409, SRS-177, SRS-180, SRS-181,
+  SRS-234, SRS-235, SRS-396, SRS-581, SRS-583 updated to the new tokens.
+  tests: command tokens, legacy-flag rejection lists, class/method
+  names, context ids, and the project_examples fixture updated.
+  README.md, WORKFLOW.md, REFERENCES.md updated to the new commands.
+- Run crate-level config-driven checkers once per project scan [useReq] *(static-check)*
+  Update SRS-633: scan-by-dir crate-level Command entries (target-less invocations such as cargo clippy, cargo geiger, tsc -p tsconfig.json) dispatch exactly one invocation per run with the subprocess working directory anchored at the first qualifying scan root, replacing one invocation per scanned root; add SRS-704 verifying the once-per-run dispatch counts via SRS-673 headers.
+  Add entry_single_dispatch capability resolver in static_check.py, a crate-level branch in the cli.py static-check root pass, and update the activation tests to the new dispatch contract; per-file and files-static-check semantics stay unchanged (SRS-591, SRS-632).
+- Batch multi-path scan-by-dir roots into one checker invocation [useReq] *(static-check)*
+  Add SRS-702/SRS-703: Command static-check entries whose cmd accepts multiple paths (cppcheck, eslint, pyright, ruff) dispatch exactly one recursive invocation carrying every qualifying scan root in configured root order (e.g. ruff check src/ tests/); SRS-588 now scopes one-invocation-per-root dispatch to non-multi-path entries and SRS-694 verifies the new dispatch counts via SRS-673 headers.
+  Add _MULTI_PATH_COMMANDS capability table, entry_multi_path_capable, dispatch_static_check_for_directories, and StaticCheckBase.run_directories in static_check.py; rework the static-check root pass in cli.py with deduplicated cross-root fixture exclusions; update tests/test_static_check.py and tests/test_static_check_activation.py to the new dispatch contract preserving SRS-588 per-root coverage.
 - BREAKING CHANGE: emit default bandit output as JSON [useReq] *(static-check)*
   Update SRS-620 and DEFAULT_STATIC_CHECK so the default Python bandit checker runs 'bandit -f json --tests B602,B605,B606,B506', producing a JSON report instead of plain text while keeping the pyright/ruff/bandit order. Synchronize the static-check report and audit pinning tests and the README defaults table; regenerate REFERENCES.md.
 - BREAKING CHANGE: wrap checker output in markdown code fences [useReq] *(static-check)*
@@ -1876,7 +1907,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.4\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.4
+- \[0.76.5\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.5
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -1953,4 +1984,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.4]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.4
+[0.76.5]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.5
