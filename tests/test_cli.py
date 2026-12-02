@@ -2628,7 +2628,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         C++, JavaScript, Python, Rust, and TypeScript regardless of local binary
         availability, each rendered as the complete `cmd`-with-`params` command per
         the updated SRS-627 rendering, including the Python `pyright --outputjson`
-        and `ruff check --output-format json-lines --no-fix --no-fix-only` rows.
+        and `ruff check --output-format concise --no-fix` rows.
         """
         # Act: run the audit on an isolated HOME without a configuration file.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
@@ -2647,9 +2647,9 @@ class TestAuditCommand(HomeIsolatedTestCase):
                     " --template-location={file}:{line}:{column}: note: {info}"
                 ),
             ],
-            ["C", "clang-format --dry-run --Werror"],
-            ["C", "flawfinder --minlevel=3 --error-level=3 --csv"],
-            ["C", "clang-tidy -checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
+            ["C", "clang-format --dry-run --Werror --fno-color-diagnostics"],
+            ["C", "flawfinder --minlevel=3 --error-level=3 --csv --quiet --omittime"],
+            ["C", "clang-tidy --checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
             [
                 "C++",
                 (
@@ -2658,17 +2658,17 @@ class TestAuditCommand(HomeIsolatedTestCase):
                     " --template-location={file}:{line}:{column}: note: {info}"
                 ),
             ],
-            ["C++", "clang-format --dry-run --Werror"],
-            ["C++", "flawfinder --minlevel=3 --error-level=3 --csv"],
-            ["C++", "clang-tidy -checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
+            ["C++", "clang-format --dry-run --Werror --fno-color-diagnostics"],
+            ["C++", "flawfinder --minlevel=3 --error-level=3 --csv --quiet --omittime"],
+            ["C++", "clang-tidy --checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
             ["JavaScript", "node --check"],
-            ["JavaScript", "eslint --format stylish --no-color"],
+            ["JavaScript", "eslint --format compact --no-color"],
             ["Python", "pyright --outputjson"],
-            ["Python", "ruff check --output-format json-lines --no-fix --no-fix-only"],
-            ["Python", "bandit -f json --tests B602,B605,B606,B506"],
-            ["Rust", "cargo clippy --quiet --color never -- -D warnings"],
-            ["Rust", "cargo geiger --locked --quiet --output-format Json --color never"],
-            ["TypeScript", "eslint --format stylish --no-color"],
+            ["Python", "ruff check --output-format concise --no-fix"],
+            ["Python", "bandit -q -f custom --msg-template {abspath}:{line}:{col}: {severity} [{test_id}] {msg} --tests B602,B605,B606,B506"],
+            ["Rust", "cargo clippy --quiet --color never --message-format=short -- -D warnings"],
+            ["Rust", "cargo geiger --locked --quiet --output-format GitHubMarkdown --color never"],
+            ["TypeScript", "eslint --format compact --no-color"],
             ["TypeScript", "tsc --noEmit --pretty false"],
         ):
             self.assertIn(expected_pair, pairs)
@@ -2678,7 +2678,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
 
         expected_output: with stub `pyright` and `ruff` executables prepended to PATH and
         no persisted configuration, the default Python rows `pyright --outputjson` and
-        `ruff check --output-format json-lines --no-fix --no-fix-only` report `yes` while the exit code stays 0.
+        `ruff check --output-format concise --no-fix` report `yes` while the exit code stays 0.
         """
         # Arrange: stub executables named like the default Python checkers.
         pyright = self.make_executable("pyright")
@@ -2696,7 +2696,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
         self.assertIn(["Python", "pyright --outputjson", "yes"], rows)
-        self.assertIn(["Python", "ruff check --output-format json-lines --no-fix --no-fix-only", "yes"], rows)
+        self.assertIn(["Python", "ruff check --output-format concise --no-fix", "yes"], rows)
 
     def test_audit_reports_command_binary_presence(self) -> None:
         """SRS-624/SRS-627/SRS-628: Command entries resolve through PATH; exit 0 kept.

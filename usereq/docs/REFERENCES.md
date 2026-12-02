@@ -2079,7 +2079,7 @@ details (SRS-522, SRS-525, SRS-540).
 
 ---
 
-# config_schema.py | Python | 439L | 21 symbols | 3 imports | 29 comments
+# config_schema.py | Python | 472L | 21 symbols | 3 imports | 29 comments
 > Path: `src/usereq/config_schema.py`
 - @brief Canonical configuration schema for the user-global useReq configuration file.
 - @details Single source of truth for the persisted configuration parameter set: section and
@@ -2133,21 +2133,21 @@ from typing import Any
 - @return {bool} True exactly for SRS-584 directory-scan-capable entries, False otherwise.
 - @satisfies SRS-584, SRS-585
 
-### class `class SchemaNode` `@dataclass(frozen=True)` (L230-261)
+### class `class SchemaNode` `@dataclass(frozen=True)` (L263-294)
 - @brief Typed schema node describing one configuration token or collection element.
 - @details Nodes form an ordered tree rooted at `CONFIG_SECTION`. A node carries the exact canonical token, the node kind, a concise English description, the textual type label and constraints used by `--info`, the typed default (or `NO_DEFAULT`), enumeration metadata, and the child collection definitions used by validation and rendering (SRS-521, SRS-522, SRS-538).
-- fn `def has_default(self) -> bool` (L257-261)
+- fn `def has_default(self) -> bool` (L290-294)
   - @brief Return True when the node declares a typed default value (SRS-536).
 
-### fn `def _entry_fields() -> tuple[SchemaNode, ...]` `priv` (L262-311)
+### fn `def _entry_fields() -> tuple[SchemaNode, ...]` `priv` (L295-344)
 - @brief Build the fixed field set of one static-check dictionary entry (SRS-540).
 - @return {tuple[SchemaNode, ...]} Ordered `module`, `cmd`, `params`, and `scan-by-dir` field nodes.
 
-- var `CONFIG_SECTION = SchemaNode(` (L332)
+- var `CONFIG_SECTION = SchemaNode(` (L365)
 - @brief Array of static-check entries stored under one canonical language key (SRS-540)."""
-- var `ROOT_LABEL = "Application_Configuration"` (L409)
+- var `ROOT_LABEL = "Application_Configuration"` (L442)
 - @brief Root schema section holding every persisted configuration parameter (SRS-521)."""
-### fn `def find_field(node: SchemaNode, token: str) -> SchemaNode | None` (L416-430)
+### fn `def find_field(node: SchemaNode, token: str) -> SchemaNode | None` (L449-463)
 - @brief Canonical persisted configuration keys in schema order (SRS-288, SRS-521)."""
 - @brief Look up one ordered child field of a section or dictionary node.
 - @details Matching is case-sensitive and byte-exact so path resolution never depends on displayed labels or decorative text (SRS-520, SRS-522).
@@ -2155,7 +2155,7 @@ from typing import Any
 - @param token {str} Exact canonical field token to resolve.
 - @return {Optional[SchemaNode]} Matching field node, or None when the token is unknown.
 
-### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L431-440)
+### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L464-473)
 - @brief Join canonical path tokens with the colon separator.
 - @details Empty tokens are rejected by the resolver, so joining never produces an ambiguous empty path segment (SRS-520).
 - @param tokens {tuple[str, ...]} Ordered canonical path tokens without the virtual root.
@@ -2178,13 +2178,13 @@ from typing import Any
 |`STATIC_CHECK_LANGUAGES`|var|pub|73||
 |`STATIC_CHECK_MODULES`|var|pub|97||
 |`static_check_dir_scan_default`|fn|pub|106-121|def static_check_dir_scan_default(module: Any, cmd: Any =...|
-|`SchemaNode`|class|pub|230-261|class SchemaNode|
-|`SchemaNode.has_default`|fn|pub|257-261|def has_default(self) -> bool|
-|`_entry_fields`|fn|priv|262-311|def _entry_fields() -> tuple[SchemaNode, ...]|
-|`CONFIG_SECTION`|var|pub|332||
-|`ROOT_LABEL`|var|pub|409||
-|`find_field`|fn|pub|416-430|def find_field(node: SchemaNode, token: str) -> SchemaNod...|
-|`canonical_path`|fn|pub|431-440|def canonical_path(tokens: tuple[str, ...]) -> str|
+|`SchemaNode`|class|pub|263-294|class SchemaNode|
+|`SchemaNode.has_default`|fn|pub|290-294|def has_default(self) -> bool|
+|`_entry_fields`|fn|priv|295-344|def _entry_fields() -> tuple[SchemaNode, ...]|
+|`CONFIG_SECTION`|var|pub|365||
+|`ROOT_LABEL`|var|pub|442||
+|`find_field`|fn|pub|449-463|def find_field(node: SchemaNode, token: str) -> SchemaNod...|
+|`canonical_path`|fn|pub|464-473|def canonical_path(tokens: tuple[str, ...]) -> str|
 
 
 ---

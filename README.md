@@ -46,7 +46,7 @@ The highlights below are what give the most value day-to-day:
 - **One catalog, many CLIs**: a single skill catalog published to pi.dev, Antigravity, Claude Code, GitHub Copilot, OpenAI Codex, OpenClaw, and OpenCode through a common interface.
 - **LLM-optimized documentation**: creates and maintains a *Software Requirements Specification* (SRS) plus `WORKFLOW.md`, `REFERENCES.md`, and `FLOWCHART.md` for new or existing projects, tuned for LLM-agent reasoning.
 - **Embedded source analysis** for 20 languages (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir): token counting, reference markdown, compression, and construct extraction.
-- **Configurable static analysis** with Command-Line checkers resolved on your `PATH` — sensible defaults included (`pyright --outputjson`, `ruff check --output-format json-lines --no-fix --no-fix-only`, `bandit`, and more), with per-checker pre-flight validation that never blocks the run.
+- **Configurable static analysis** with Command-Line checkers resolved on your `PATH` — sensible defaults included (`pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit`, and more), with per-checker pre-flight validation that never blocks the run.
 - **Declarative provider configuration**: enable/disable providers and static checkers in one global config; `install`/`uninstall`/`show` lifecycle subcommands report exactly what is deployed where.
 - **Self-maintaining**: optional auto-install re-provisions your providers after every self-upgrade.
 - **Git worktree support** to parallelize tasks on clean repositories.
@@ -249,11 +249,11 @@ Default static-check configuration (applied when the configuration stores no `"s
 
 | Language | Default checkers |
 | --- | --- |
-| C | `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11 --quiet --template='{file}:{line}:{column}: {severity}: {message} [{id}]' --template-location='{file}:{line}:{column}: note: {info}'`, `clang-format --dry-run --Werror` |
-| C++ | `cppcheck ... --std=c++20 --quiet --template=... --template-location=...`, `clang-format --dry-run --Werror` |
+| C | `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11 --quiet --template="{file}:{line}:{column}: {severity}: {message} [{id}]" --template-location="{file}:{line}:{column}: note: {info}"`, `clang-format --dry-run --Werror --fno-color-diagnostics` |
+| C++ | `cppcheck ... --std=c++20 --quiet --template=... --template-location=...`, `clang-format --dry-run --Werror --fno-color-diagnostics` |
 | JavaScript | `node --check` |
-| Python | `pyright --outputjson`, `ruff check --output-format json-lines --no-fix --no-fix-only`, `bandit -f json --tests B602,B605,B606,B506` |
-| TypeScript | `eslint --format stylish --no-color` |
+| Python | `pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit -q -f custom --msg-template "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}" --tests B602,B605,B606,B506` |
+| TypeScript | `eslint --format compact --no-color` |
 
 Pre-flight: before executing any checker, availability is verified through `shutil.which` on your `PATH` (with the optional `<prj-base>/node_modules/.bin/<cmd>` fallback when `--prj-base` is given). An unavailable checker is skipped without output and without failure contribution, and execution continues with the remaining checks.
 
@@ -267,7 +267,7 @@ A standalone testbed is available: `req test-static-check command <cmd> [FILES..
 req audit    # audit static-check tool installation; --prj-base is optional
 ```
 
-- `req audit` loads the configured static-check entries from `~/.config/cli-usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 17 rows, including `pyright --outputjson` and `ruff check --output-format json-lines --no-fix --no-fix-only` under `Python`.
+- `req audit` loads the configured static-check entries from `~/.config/cli-usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 17 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
 - `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
 

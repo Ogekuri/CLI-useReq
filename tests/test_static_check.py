@@ -1394,8 +1394,8 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         """!
         @brief SRS-620/SRS-673/SRS-699/SRS-700: the Python defaults run as PATH-resolved Command checkers with report blocks.
         expected_output: rc 0 and stdout blocks `# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson <file>`,
-          `# Static-Check(Command[ruff] (scan-by-file)): ruff check --output-format json-lines --no-fix --no-fix-only <file>`, and
-          `# Static-Check(Command[bandit] (scan-by-file)): bandit -f json --tests B602,B605,B606,B506 <file>`, each
+          `# Static-Check(Command[ruff] (scan-by-file)): ruff check --output-format concise --no-fix <file>`, and
+          `# Static-Check(Command[bandit] (scan-by-file)): bandit -q -f custom --msg-template {abspath}:{line}:{col}: {severity} [{test_id}] {msg} --tests B602,B605,B606,B506 <file>`, each
           fence-free (empty checker output) and followed by `Result: OK` and one blank line (SRS-700, SRS-701).
         """
         from usereq import cli
@@ -1414,14 +1414,14 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
         self.assertEqual(rc, 0)
         target = f.resolve()
-        ruff_cmd = "ruff check --output-format json-lines --no-fix --no-fix-only"
+        ruff_cmd = "ruff check --output-format concise --no-fix"
         self.assertEqual(
             mock_out.getvalue(),
             f"# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson {target}\n"
             "Result: OK\n\n"
             f"# Static-Check(Command[ruff] (scan-by-file)): {ruff_cmd} {target}\n"
             "Result: OK\n\n"
-            f"# Static-Check(Command[bandit] (scan-by-file)): bandit -f json --tests B602,B605,B606,B506 {target}\n"
+            f"# Static-Check(Command[bandit] (scan-by-file)): bandit -q -f custom --msg-template {{abspath}}:{{line}}:{{col}}: {{severity}} [{{test_id}}] {{msg}} --tests B602,B605,B606,B506 {target}\n"
             "Result: OK\n\n",
         )
 
@@ -2326,9 +2326,10 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
         @brief SRS-424 default resolution includes the SRS-631 Rust cargo entries.
         @details expected_output: DEFAULT_STATIC_CHECK['Rust'] equals the clippy and geiger
           Command cargo entries in insertion order, with the clippy entry quieting Cargo
-          progress output and ANSI colors before the error-promoting `-- -D warnings`
-          arguments and the geiger entry carrying the `--locked --quiet --output-format
-          Json --color never` arguments without any `|| true` masking token (SRS-631).
+          progress output and ANSI colors, selecting the LLM-oriented `short` diagnostic
+          format, then promoting warnings via `-- -D warnings`, and the geiger entry
+          carrying the `--locked --quiet --output-format GitHubMarkdown --color never`
+          arguments without any `|| true` masking token (SRS-631).
         """
         from usereq.cli import DEFAULT_STATIC_CHECK
 
@@ -2343,6 +2344,7 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                         "--quiet",
                         "--color",
                         "never",
+                        "--message-format=short",
                         "--",
                         "-D",
                         "warnings",
@@ -2356,7 +2358,7 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                         "--locked",
                         "--quiet",
                         "--output-format",
-                        "Json",
+                        "GitHubMarkdown",
                         "--color",
                         "never",
                     ],
@@ -3441,18 +3443,18 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "clang-format",
-                    "params": ["--dry-run", "--Werror"],
+                    "params": ["--dry-run", "--Werror", "--fno-color-diagnostics"],
                 },
                 {
                     "module": "Command",
                     "cmd": "flawfinder",
-                    "params": ["--minlevel=3", "--error-level=3", "--csv"],
+                    "params": ["--minlevel=3", "--error-level=3", "--csv", "--quiet", "--omittime"],
                 },
                 {
                     "module": "Command",
                     "cmd": "clang-tidy",
                     "params": [
-                        "-checks=-*,clang-analyzer-*,cert-*",
+                        "--checks=-*,clang-analyzer-*,cert-*",
                         "--quiet",
                         "--use-color=false",
                     ],
@@ -3468,7 +3470,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 "module": "Command",
                 "cmd": "clang-tidy",
                 "params": [
-                    "-checks=-*,clang-analyzer-*,cert-*",
+                    "--checks=-*,clang-analyzer-*,cert-*",
                     "--quiet",
                     "--use-color=false",
                 ],
@@ -3482,7 +3484,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "eslint",
-                    "params": ["--format", "stylish", "--no-color"],
+                    "params": ["--format", "compact", "--no-color"],
                 },
             ],
         )
@@ -3493,12 +3495,20 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "ruff",
-                    "params": ["check", "--output-format", "json-lines", "--no-fix", "--no-fix-only"],
+                    "params": ["check", "--output-format", "concise", "--no-fix"],
                 },
                 {
                     "module": "Command",
                     "cmd": "bandit",
-                    "params": ["-f", "json", "--tests", "B602,B605,B606,B506"],
+                    "params": [
+                        "-q",
+                        "-f",
+                        "custom",
+                        "--msg-template",
+                        "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}",
+                        "--tests",
+                        "B602,B605,B606,B506",
+                    ],
                 },
             ],
         )
@@ -3508,7 +3518,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "eslint",
-                    "params": ["--format", "stylish", "--no-color"],
+                    "params": ["--format", "compact", "--no-color"],
                 },
                 {
                     "module": "Command",
@@ -3549,12 +3559,20 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "ruff",
-                    "params": ["check", "--output-format", "json-lines", "--no-fix", "--no-fix-only"],
+                    "params": ["check", "--output-format", "concise", "--no-fix"],
                 },
                 {
                     "module": "Command",
                     "cmd": "bandit",
-                    "params": ["-f", "json", "--tests", "B602,B605,B606,B506"],
+                    "params": [
+                        "-q",
+                        "-f",
+                        "custom",
+                        "--msg-template",
+                        "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}",
+                        "--tests",
+                        "B602,B605,B606,B506",
+                    ],
                 },
             ],
         )

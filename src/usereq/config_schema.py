@@ -133,17 +133,21 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
                 "--template-location={file}:{line}:{column}: note: {info}",
             ],
         },
-        {"module": "Command", "cmd": "clang-format", "params": ["--dry-run", "--Werror"]},
+        {
+            "module": "Command",
+            "cmd": "clang-format",
+            "params": ["--dry-run", "--Werror", "--fno-color-diagnostics"],
+        },
         {
             "module": "Command",
             "cmd": "flawfinder",
-            "params": ["--minlevel=3", "--error-level=3", "--csv"],
+            "params": ["--minlevel=3", "--error-level=3", "--csv", "--quiet", "--omittime"],
         },
         {
             "module": "Command",
             "cmd": "clang-tidy",
             "params": [
-                "-checks=-*,clang-analyzer-*,cert-*",
+                "--checks=-*,clang-analyzer-*,cert-*",
                 "--quiet",
                 "--use-color=false",
             ],
@@ -162,17 +166,21 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
                 "--template-location={file}:{line}:{column}: note: {info}",
             ],
         },
-        {"module": "Command", "cmd": "clang-format", "params": ["--dry-run", "--Werror"]},
+        {
+            "module": "Command",
+            "cmd": "clang-format",
+            "params": ["--dry-run", "--Werror", "--fno-color-diagnostics"],
+        },
         {
             "module": "Command",
             "cmd": "flawfinder",
-            "params": ["--minlevel=3", "--error-level=3", "--csv"],
+            "params": ["--minlevel=3", "--error-level=3", "--csv", "--quiet", "--omittime"],
         },
         {
             "module": "Command",
             "cmd": "clang-tidy",
             "params": [
-                "-checks=-*,clang-analyzer-*,cert-*",
+                "--checks=-*,clang-analyzer-*,cert-*",
                 "--quiet",
                 "--use-color=false",
             ],
@@ -183,7 +191,7 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
         {
             "module": "Command",
             "cmd": "eslint",
-            "params": ["--format", "stylish", "--no-color"],
+            "params": ["--format", "compact", "--no-color"],
         },
     ],
     "Python": [
@@ -191,31 +199,56 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
         {
             "module": "Command",
             "cmd": "ruff",
-            "params": ["check", "--output-format", "json-lines", "--no-fix", "--no-fix-only"],
+            "params": ["check", "--output-format", "concise", "--no-fix"],
         },
         {
             "module": "Command",
             "cmd": "bandit",
-            "params": ["-f", "json", "--tests", "B602,B605,B606,B506"],
+            "params": [
+                "-q",
+                "-f",
+                "custom",
+                "--msg-template",
+                "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}",
+                "--tests",
+                "B602,B605,B606,B506",
+            ],
         },
     ],
     "Rust": [
         {
             "module": "Command",
             "cmd": "cargo",
-            "params": ["clippy", "--quiet", "--color", "never", "--", "-D", "warnings"],
+            "params": [
+                "clippy",
+                "--quiet",
+                "--color",
+                "never",
+                "--message-format=short",
+                "--",
+                "-D",
+                "warnings",
+            ],
         },
         {
             "module": "Command",
             "cmd": "cargo",
-            "params": ["geiger", "--locked", "--quiet", "--output-format", "Json", "--color", "never"],
+            "params": [
+                "geiger",
+                "--locked",
+                "--quiet",
+                "--output-format",
+                "GitHubMarkdown",
+                "--color",
+                "never",
+            ],
         },
     ],
     "TypeScript": [
         {
             "module": "Command",
             "cmd": "eslint",
-            "params": ["--format", "stylish", "--no-color"],
+            "params": ["--format", "compact", "--no-color"],
         },
         {"module": "Command", "cmd": "tsc", "params": ["--noEmit", "--pretty", "false"]},
     ],
