@@ -4,7 +4,9 @@
 @details Exercises the unmocked `static-check` (SRS-256) and `files-static-check`
   (SRS-253) dispatch pipelines against a fixture project that provides source files for
   all 20 canonical languages (SRS-249), using a static-check configuration that covers
-  every canonical language (SRS-692) including every SRS-424 default entry. Every test is
+  every canonical language (SRS-692), merging the SRS-424 default entries of C, C++,
+  JavaScript, TypeScript, Python, and Rust with one conventional per-file checker entry
+  overriding each of the 14 remaining canonical languages. Every test is
   gated by the SRS-693 pre-flight: an `audit` execution (SRS-621..SRS-628) that MUST
   report the `Installed` cell `yes` for every configured entry; any not-installed
   configured checker MUST fail the gated test with an English diagnostic naming the

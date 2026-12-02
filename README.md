@@ -94,7 +94,7 @@ Skills are installed under your HOME (e.g. `~/.pi/agent/skills/` for the `pi` pr
 - **git** — required by project-scan commands (`summarize`, `compress`, `find`, `static-check`) and by the git-integration commands.
 - **Primary validated environment: Linux** — automatic `--upgrade` and `--uninstall` execution is Linux-only; on other platforms the manual command is printed instead.
 - `uv.lock` is the canonical dependency lockfile for this repository; no root `requirements.txt` is maintained.
-- Optional external binaries for the default static-check configuration, resolved on your `PATH` (no static-analysis tool is bundled with the package): `cppcheck`, `clang-format`, `flawfinder`, and `clang-tidy` (C/C++), `node` (JavaScript), `eslint` and `tsc` (TypeScript), `pyright`, `ruff`, and `bandit` (Python), `cargo` (Rust). Missing binaries are skipped per check and never abort the run.
+- Optional external binaries for the default static-check configuration, resolved on your `PATH` (no static-analysis tool is bundled with the package): `cppcheck`, `clang-format`, `flawfinder`, and `clang-tidy` (C/C++), `node` (JavaScript), `eslint` and `tsc` (TypeScript), `pyright`, `ruff`, and `bandit` (Python), `cargo` (Rust), `dotnet` (C#), `pmd` (Java), `staticcheck` (Go), `rubocop` (Ruby), `phpstan` (PHP), `swiftlint` (Swift), `detekt` (Kotlin), `scala-cli` (Scala), `luacheck` (Lua), `shellcheck` (Shell), `perlcritic` (Perl), `hlint` (Haskell), `zig` (Zig), and `mix` (Elixir). Missing binaries are skipped per check and never abort the run.
 
 # User's Guide
 
@@ -249,11 +249,26 @@ Default static-check configuration (applied when the configuration stores no `"s
 
 | Language | Default checkers |
 | --- | --- |
-| C | `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11 --quiet --template="{file}:{line}:{column}: {severity}: {message} [{id}]" --template-location="{file}:{line}:{column}: note: {info}"`, `clang-format --dry-run --Werror --fno-color-diagnostics` |
-| C++ | `cppcheck ... --std=c++20 --quiet --template=... --template-location=...`, `clang-format --dry-run --Werror --fno-color-diagnostics` |
-| JavaScript | `node --check` |
-| Python | `pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit -q -f custom --msg-template "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}" --tests B602,B605,B606,B506` |
-| TypeScript | `eslint --format compact --no-color` |
+| C | `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11 --quiet --template='{file}:{line}:{column}: {severity}: {message} [{id}]' --template-location='{file}:{line}:{column}: note: {info}'`, `clang-format --dry-run --Werror --fno-color-diagnostics --ferror-limit=0 --fail-on-incomplete-format`, `flawfinder --minlevel=3 --error-level=3 --singleline --columns --quiet --dataonly --omittime`, `clang-tidy --checks="-*,clang-analyzer-*,cert-*" --quiet --use-color=false` |
+| C++ | `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c++20 --quiet --template='{file}:{line}:{column}: {severity}: {message} [{id}]' --template-location='{file}:{line}:{column}: note: {info}'`, `clang-format --dry-run --Werror --fno-color-diagnostics --ferror-limit=0 --fail-on-incomplete-format`, `flawfinder --minlevel=3 --error-level=3 --singleline --columns --quiet --dataonly --omittime`, `clang-tidy --checks="-*,clang-analyzer-*,cert-*" --quiet --use-color=false` |
+| C# | `dotnet build --no-restore --nologo --verbosity quiet --tl:off -p:RunAnalyzers=true -p:GenerateFullPaths=true -clp:NoSummary` (crate-level: no target path, working directory at the checked file's parent) |
+| Rust | `cargo clippy --quiet --color never --message-format=short -- -D warnings`, `cargo geiger --locked --quiet --output-format GitHubMarkdown --color never` |
+| JavaScript | `node --check`, `eslint --format stylish --no-color` |
+| TypeScript | `eslint --format stylish --no-color`, `tsc --noEmit --pretty false` |
+| Java | `pmd check --format text --no-progress --rulesets rulesets/java/quickstart.xml --dir <file>` |
+| Go | `staticcheck -f text <file>` |
+| Ruby | `rubocop --format simple --no-color <file>` |
+| PHP | `phpstan analyse --level=5 --error-format=raw --no-progress --no-ansi <file>` |
+| Swift | `swiftlint lint --quiet --reporter xcode <file>` |
+| Kotlin | `detekt --input <file>` |
+| Scala | `scala-cli compile --server=false -O -deprecation -O -unchecked -O -color -O never <file>` |
+| Lua | `luacheck --formatter plain --no-color --codes --no-cache <file>` |
+| Shell | `shellcheck --format=gcc --color=never <file>` |
+| Perl | `perlcritic --verbose '%f:%l:%c: severity=%s [%p] %m\n' <file>` |
+| Haskell | `hlint --no-summary <file>` |
+| Zig | `zig ast-check <file>` |
+| Elixir | `mix credo suggest --strict --format flycheck <file>` |
+| Python | `pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit -q -r -f custom --msg-template '{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'` |
 
 Pre-flight: before executing any checker, availability is verified through `shutil.which` on your `PATH` (with the optional `<prj-base>/node_modules/.bin/<cmd>` fallback when `--prj-base` is given). An unavailable checker is skipped without output and without failure contribution, and execution continues with the remaining checks.
 
@@ -267,7 +282,7 @@ A standalone testbed is available: `req test-static-check command <cmd> [FILES..
 req audit    # audit static-check tool installation; --prj-base is optional
 ```
 
-- `req audit` loads the configured static-check entries from `~/.config/cli-usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 17 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
+- `req audit` loads the configured static-check entries from `~/.config/cli-usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 31 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
 - `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
 

@@ -163,13 +163,14 @@ _DIR_SCAN_EXCLUDE_FLAGS: dict[str, tuple[str, ...]] = {
 """
 
 #: Command binaries dispatched at crate/workspace level (no input path appended).
-_CRATE_LEVEL_COMMANDS: frozenset[str] = frozenset({"cargo"})
+_CRATE_LEVEL_COMMANDS: frozenset[str] = frozenset({"cargo", "dotnet"})
 """!
 @brief Command `cmd` binaries dispatched at crate/workspace level instead of per input path.
 @details Members run `<cmd> [params...]` without appending the input file or scan-target
   path; the subprocess working directory is set to the input file's parent directory
   (per-file dispatch, SRS-632) or the scanned root directory (directory-scan dispatch,
-  SRS-633), so cargo performs its native upward `Cargo.toml` discovery. Membership is
+  SRS-633). `cargo` performs its native upward `Cargo.toml` discovery; `dotnet` performs
+  its native .NET SDK project discovery from the working directory. Membership is
   matched on the lowercased `cmd` token.
 @see SRS-632, SRS-633, SRS-634
 """
@@ -1460,12 +1461,15 @@ class StaticCheckCommand(StaticCheckBase):
         """!
         @brief Resolve the subprocess working directory for one Command directory-scan invocation.
         @param target {str} Absolute root directory path passed as the checker target.
-        @return {Optional[str]} The scan target root for crate-level commands (`cargo`); None
-          for all other commands.
-        @details Crate-level commands target the crate through the working directory so cargo
-          performs its native upward `Cargo.toml` discovery from the scanned root (SRS-633);
-          the target root is not appended to the command vector and no exclusion flags are
-          emitted (SRS-634).
+        @return {Optional[str]} The scan target root for crate-level commands (`cargo`,
+          `dotnet`); None for all other commands.
+        @details Crate-level commands target the crate or project through the subprocess
+          working directory (SRS-633): `cargo` performs its native upward `Cargo.toml`
+          discovery from the scanned root and `dotnet` performs its native .NET SDK project
+          discovery, so the target root is not appended to the command vector and no
+          exclusion flags are emitted (SRS-634). The Cargo.toml manifest gate is reachable
+          only for directory-scan-capable members (`cargo`); `dotnet` is never
+          directory-scan capable (SRS-584).
         @see StaticCheckBase._directory_cwd, _directory_command
         @satisfies SRS-632, SRS-633
         """

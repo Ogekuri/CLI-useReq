@@ -2245,8 +2245,10 @@ def load_static_check_from_config() -> dict:
     suppresses the defaults and is normalized like before: per-language entries that are
     not non-empty arrays of objects are dropped. Does NOT raise `ReqError`; caller decides
     whether absence is an error.
-    @see SRS-252, SRS-253, SRS-256, SRS-424, SRS-425, SRS-426
-    @satisfies SRS-424, SRS-425, SRS-426
+    @see SRS-252, SRS-253, SRS-256, SRS-424, SRS-425, SRS-426, SRS-618, SRS-619,
+      SRS-620, SRS-631, SRS-714 through SRS-727
+    @satisfies SRS-424, SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, SRS-631,
+      SRS-714 through SRS-727
     """
     config_path = get_global_config_path()
     payload: dict = {}

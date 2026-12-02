@@ -2624,11 +2624,11 @@ class TestAuditCommand(HomeIsolatedTestCase):
     def test_audit_loads_defaults_when_key_absent(self) -> None:
         """SRS-623/SRS-675: absent "static-check" key resolves the SRS-424 default entries.
 
-        expected_output: the audit table contains the 17 default Command rows for C,
-        C++, JavaScript, Python, Rust, and TypeScript regardless of local binary
-        availability, each rendered as the complete `cmd`-with-`params` command per
-        the updated SRS-627 rendering, including the Python `pyright --outputjson`
-        and `ruff check --output-format concise --no-fix` rows.
+        expected_output: the audit table contains the 31 default Command rows for all 20
+        canonical languages regardless of local binary availability, each rendered as the
+        complete `cmd`-with-`params` command per the updated SRS-627 rendering, including
+        the Python `pyright --outputjson` and `ruff check --output-format concise
+        --no-fix` rows.
         """
         # Act: run the audit on an isolated HOME without a configuration file.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
@@ -2636,40 +2636,90 @@ class TestAuditCommand(HomeIsolatedTestCase):
         # Assert: exit 0 and the expected default Command rows are present.
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
-        self.assertEqual(len(rows) - 1, 17)
+        self.assertEqual(len(rows) - 1, 31)
         pairs = [row[:2] for row in rows]
         for expected_pair in (
             [
                 "C",
                 (
                     "cppcheck --error-exitcode=1 --enable=warning,style,performance,portability"
-                    " --std=c11 --quiet --template={file}:{line}:{column}: {severity}: {message} [{id}]"
-                    " --template-location={file}:{line}:{column}: note: {info}"
+                    " --std=c11 --quiet --template='{file}:{line}:{column}: {severity}: {message} [{id}]'"
+                    " --template-location='{file}:{line}:{column}: note: {info}'"
                 ),
             ],
-            ["C", "clang-format --dry-run --Werror --fno-color-diagnostics"],
-            ["C", "flawfinder --minlevel=3 --error-level=3 --csv --quiet --omittime"],
+            [
+                "C",
+                (
+                    "clang-format --dry-run --Werror --fno-color-diagnostics --ferror-limit=0"
+                    " --fail-on-incomplete-format"
+                ),
+            ],
+            [
+                "C",
+                (
+                    "flawfinder --minlevel=3 --error-level=3 --singleline --columns --quiet"
+                    " --dataonly --omittime"
+                ),
+            ],
             ["C", "clang-tidy --checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
             [
                 "C++",
                 (
                     "cppcheck --error-exitcode=1 --enable=warning,style,performance,portability"
-                    " --std=c++20 --quiet --template={file}:{line}:{column}: {severity}: {message} [{id}]"
-                    " --template-location={file}:{line}:{column}: note: {info}"
+                    " --std=c++20 --quiet --template='{file}:{line}:{column}: {severity}: {message} [{id}]'"
+                    " --template-location='{file}:{line}:{column}: note: {info}'"
                 ),
             ],
-            ["C++", "clang-format --dry-run --Werror --fno-color-diagnostics"],
-            ["C++", "flawfinder --minlevel=3 --error-level=3 --csv --quiet --omittime"],
+            [
+                "C++",
+                (
+                    "clang-format --dry-run --Werror --fno-color-diagnostics --ferror-limit=0"
+                    " --fail-on-incomplete-format"
+                ),
+            ],
+            [
+                "C++",
+                (
+                    "flawfinder --minlevel=3 --error-level=3 --singleline --columns --quiet"
+                    " --dataonly --omittime"
+                ),
+            ],
             ["C++", "clang-tidy --checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
+            [
+                "C#",
+                (
+                    "dotnet build --no-restore --nologo --verbosity quiet --tl:off"
+                    " -p:RunAnalyzers=true -p:GenerateFullPaths=true -clp:NoSummary"
+                ),
+            ],
+            ["Elixir", "mix credo suggest --strict --format flycheck"],
+            ["Go", "staticcheck -f text"],
+            ["Haskell", "hlint --no-summary"],
+            ["Java", "pmd check --format text --no-progress --rulesets rulesets/java/quickstart.xml --dir"],
             ["JavaScript", "node --check"],
-            ["JavaScript", "eslint --format compact --no-color"],
+            ["JavaScript", "eslint --format stylish --no-color"],
+            ["Kotlin", "detekt --input"],
+            ["Lua", "luacheck --formatter plain --no-color --codes --no-cache"],
+            ["PHP", "phpstan analyse --level=5 --error-format=raw --no-progress --no-ansi"],
+            ["Perl", "perlcritic --verbose '%f:%l:%c: severity=%s [%p] %m\\n'"],
             ["Python", "pyright --outputjson"],
             ["Python", "ruff check --output-format concise --no-fix"],
-            ["Python", "bandit -q -f custom --msg-template {abspath}:{line}:{col}: {severity} [{test_id}] {msg} --tests B602,B605,B606,B506"],
+            [
+                "Python",
+                "bandit -q -r -f custom --msg-template '{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'",
+            ],
+            ["Ruby", "rubocop --format simple --no-color"],
             ["Rust", "cargo clippy --quiet --color never --message-format=short -- -D warnings"],
             ["Rust", "cargo geiger --locked --quiet --output-format GitHubMarkdown --color never"],
-            ["TypeScript", "eslint --format compact --no-color"],
+            [
+                "Scala",
+                "scala-cli compile --server=false -O -deprecation -O -unchecked -O -color -O never",
+            ],
+            ["Shell", "shellcheck --format=gcc --color=never"],
+            ["Swift", "swiftlint lint --quiet --reporter xcode"],
+            ["TypeScript", "eslint --format stylish --no-color"],
             ["TypeScript", "tsc --noEmit --pretty false"],
+            ["Zig", "zig ast-check"],
         ):
             self.assertIn(expected_pair, pairs)
 

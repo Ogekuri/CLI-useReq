@@ -1395,7 +1395,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         @brief SRS-620/SRS-673/SRS-699/SRS-700: the Python defaults run as PATH-resolved Command checkers with report blocks.
         expected_output: rc 0 and stdout blocks `# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson <file>`,
           `# Static-Check(Command[ruff] (scan-by-file)): ruff check --output-format concise --no-fix <file>`, and
-          `# Static-Check(Command[bandit] (scan-by-file)): bandit -q -f custom --msg-template {abspath}:{line}:{col}: {severity} [{test_id}] {msg} --tests B602,B605,B606,B506 <file>`, each
+          `# Static-Check(Command[bandit] (scan-by-file)): bandit -q -r -f custom --msg-template '{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}' <file>`, each
           fence-free (empty checker output) and followed by `Result: OK` and one blank line (SRS-700, SRS-701).
         """
         from usereq import cli
@@ -1421,7 +1421,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             "Result: OK\n\n"
             f"# Static-Check(Command[ruff] (scan-by-file)): {ruff_cmd} {target}\n"
             "Result: OK\n\n"
-            f"# Static-Check(Command[bandit] (scan-by-file)): bandit -q -f custom --msg-template {{abspath}}:{{line}}:{{col}}: {{severity}} [{{test_id}}] {{msg}} --tests B602,B605,B606,B506 {target}\n"
+            f"# Static-Check(Command[bandit] (scan-by-file)): bandit -q -r -f custom --msg-template '{{abspath}}:{{line}}:{{col}}: {{severity}} [{{test_id}}] (confidence={{confidence}}) {{msg}}' {target}\n"
             "Result: OK\n\n",
         )
 
@@ -3412,9 +3412,10 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
     """!
     @brief Tests for the default static-check configuration resolution (SRS-424..SRS-426, SRS-618..SRS-620, SRS-631, SRS-429).
-    @details Verifies the trace-derived defaults for C, C++, JavaScript, Python, Rust, and
-    TypeScript and that a present `"static-check"` entry, including an empty object,
-    suppresses the defaults.
+    @details Verifies the trace-derived defaults for the 20 canonical languages (C, C++,
+    C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua,
+    Shell, Perl, Haskell, Zig, Elixir, Python) and that a present `"static-check"` entry,
+    including an empty object, suppresses the defaults.
     """
 
     def test_defaults_when_no_entry(self) -> None:
@@ -3423,7 +3424,12 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
 
         sc = cli.load_static_check_from_config()
         self.assertEqual(
-            set(sc), {"C", "C++", "JavaScript", "Python", "Rust", "TypeScript"}
+            set(sc),
+            {
+                "C", "C++", "C#", "Rust", "JavaScript", "TypeScript",
+                "Java", "Go", "Ruby", "PHP", "Swift", "Kotlin", "Scala",
+                "Lua", "Shell", "Perl", "Haskell", "Zig", "Elixir", "Python",
+            },
         )
         self.assertEqual(
             sc["C"],
@@ -3436,19 +3442,33 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                         "--enable=warning,style,performance,portability",
                         "--std=c11",
                         "--quiet",
-                        "--template={file}:{line}:{column}: {severity}: {message} [{id}]",
-                        "--template-location={file}:{line}:{column}: note: {info}",
+                        "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
+                        "--template-location='{file}:{line}:{column}: note: {info}'",
                     ],
                 },
                 {
                     "module": "Command",
                     "cmd": "clang-format",
-                    "params": ["--dry-run", "--Werror", "--fno-color-diagnostics"],
+                    "params": [
+                        "--dry-run",
+                        "--Werror",
+                        "--fno-color-diagnostics",
+                        "--ferror-limit=0",
+                        "--fail-on-incomplete-format",
+                    ],
                 },
                 {
                     "module": "Command",
                     "cmd": "flawfinder",
-                    "params": ["--minlevel=3", "--error-level=3", "--csv", "--quiet", "--omittime"],
+                    "params": [
+                        "--minlevel=3",
+                        "--error-level=3",
+                        "--singleline",
+                        "--columns",
+                        "--quiet",
+                        "--dataonly",
+                        "--omittime",
+                    ],
                 },
                 {
                     "module": "Command",
@@ -3484,7 +3504,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "eslint",
-                    "params": ["--format", "compact", "--no-color"],
+                    "params": ["--format", "stylish", "--no-color"],
                 },
             ],
         )
@@ -3502,12 +3522,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                     "cmd": "bandit",
                     "params": [
                         "-q",
+                        "-r",
                         "-f",
                         "custom",
                         "--msg-template",
-                        "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}",
-                        "--tests",
-                        "B602,B605,B606,B506",
+                        "'{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'",
                     ],
                 },
             ],
@@ -3518,12 +3537,163 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "eslint",
-                    "params": ["--format", "compact", "--no-color"],
+                    "params": ["--format", "stylish", "--no-color"],
                 },
                 {
                     "module": "Command",
                     "cmd": "tsc",
                     "params": ["--noEmit", "--pretty", "false"],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["C#"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "dotnet",
+                    "params": [
+                        "build",
+                        "--no-restore",
+                        "--nologo",
+                        "--verbosity",
+                        "quiet",
+                        "--tl:off",
+                        "-p:RunAnalyzers=true",
+                        "-p:GenerateFullPaths=true",
+                        "-clp:NoSummary",
+                    ],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Java"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "pmd",
+                    "params": [
+                        "check",
+                        "--format",
+                        "text",
+                        "--no-progress",
+                        "--rulesets",
+                        "rulesets/java/quickstart.xml",
+                        "--dir",
+                    ],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Go"],
+            [{"module": "Command", "cmd": "staticcheck", "params": ["-f", "text"]}],
+        )
+        self.assertEqual(
+            sc["Ruby"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "rubocop",
+                    "params": ["--format", "simple", "--no-color"],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["PHP"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "phpstan",
+                    "params": [
+                        "analyse",
+                        "--level=5",
+                        "--error-format=raw",
+                        "--no-progress",
+                        "--no-ansi",
+                    ],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Swift"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "swiftlint",
+                    "params": ["lint", "--quiet", "--reporter", "xcode"],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Kotlin"],
+            [{"module": "Command", "cmd": "detekt", "params": ["--input"]}],
+        )
+        self.assertEqual(
+            sc["Scala"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "scala-cli",
+                    "params": [
+                        "compile",
+                        "--server=false",
+                        "-O",
+                        "-deprecation",
+                        "-O",
+                        "-unchecked",
+                        "-O",
+                        "-color",
+                        "-O",
+                        "never",
+                    ],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Lua"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "luacheck",
+                    "params": ["--formatter", "plain", "--no-color", "--codes", "--no-cache"],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Shell"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "shellcheck",
+                    "params": ["--format=gcc", "--color=never"],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Perl"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "perlcritic",
+                    "params": ["--verbose", "'%f:%l:%c: severity=%s [%p] %m\\n'"],
+                },
+            ],
+        )
+        self.assertEqual(
+            sc["Haskell"],
+            [{"module": "Command", "cmd": "hlint", "params": ["--no-summary"]}],
+        )
+        self.assertEqual(
+            sc["Zig"],
+            [{"module": "Command", "cmd": "zig", "params": ["ast-check"]}],
+        )
+        self.assertEqual(
+            sc["Elixir"],
+            [
+                {
+                    "module": "Command",
+                    "cmd": "mix",
+                    "params": ["credo", "suggest", "--strict", "--format", "flycheck"],
                 },
             ],
         )
@@ -3538,7 +3708,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         sc = cli.load_static_check_from_config()
         self.assertEqual(
             sum(len(entries) for entries in sc.values()),
-            4 + 4 + 2 + 3 + 2 + 2,
+            4 + 4 + 2 + 3 + 2 + 2 + 14,
         )
         for lang, entries in sc.items():
             for entry in entries:
@@ -3566,12 +3736,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                     "cmd": "bandit",
                     "params": [
                         "-q",
+                        "-r",
                         "-f",
                         "custom",
                         "--msg-template",
-                        "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}",
-                        "--tests",
-                        "B602,B605,B606,B506",
+                        "'{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'",
                     ],
                 },
             ],

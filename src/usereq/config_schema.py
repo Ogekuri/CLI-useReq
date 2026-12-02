@@ -129,19 +129,33 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
                 "--enable=warning,style,performance,portability",
                 "--std=c11",
                 "--quiet",
-                "--template={file}:{line}:{column}: {severity}: {message} [{id}]",
-                "--template-location={file}:{line}:{column}: note: {info}",
+                "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
+                "--template-location='{file}:{line}:{column}: note: {info}'",
             ],
         },
         {
             "module": "Command",
             "cmd": "clang-format",
-            "params": ["--dry-run", "--Werror", "--fno-color-diagnostics"],
+            "params": [
+                "--dry-run",
+                "--Werror",
+                "--fno-color-diagnostics",
+                "--ferror-limit=0",
+                "--fail-on-incomplete-format",
+            ],
         },
         {
             "module": "Command",
             "cmd": "flawfinder",
-            "params": ["--minlevel=3", "--error-level=3", "--csv", "--quiet", "--omittime"],
+            "params": [
+                "--minlevel=3",
+                "--error-level=3",
+                "--singleline",
+                "--columns",
+                "--quiet",
+                "--dataonly",
+                "--omittime",
+            ],
         },
         {
             "module": "Command",
@@ -162,19 +176,33 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
                 "--enable=warning,style,performance,portability",
                 "--std=c++20",
                 "--quiet",
-                "--template={file}:{line}:{column}: {severity}: {message} [{id}]",
-                "--template-location={file}:{line}:{column}: note: {info}",
+                "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
+                "--template-location='{file}:{line}:{column}: note: {info}'",
             ],
         },
         {
             "module": "Command",
             "cmd": "clang-format",
-            "params": ["--dry-run", "--Werror", "--fno-color-diagnostics"],
+            "params": [
+                "--dry-run",
+                "--Werror",
+                "--fno-color-diagnostics",
+                "--ferror-limit=0",
+                "--fail-on-incomplete-format",
+            ],
         },
         {
             "module": "Command",
             "cmd": "flawfinder",
-            "params": ["--minlevel=3", "--error-level=3", "--csv", "--quiet", "--omittime"],
+            "params": [
+                "--minlevel=3",
+                "--error-level=3",
+                "--singleline",
+                "--columns",
+                "--quiet",
+                "--dataonly",
+                "--omittime",
+            ],
         },
         {
             "module": "Command",
@@ -191,7 +219,7 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
         {
             "module": "Command",
             "cmd": "eslint",
-            "params": ["--format", "compact", "--no-color"],
+            "params": ["--format", "stylish", "--no-color"],
         },
     ],
     "Python": [
@@ -206,12 +234,11 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
             "cmd": "bandit",
             "params": [
                 "-q",
+                "-r",
                 "-f",
                 "custom",
                 "--msg-template",
-                "{abspath}:{line}:{col}: {severity} [{test_id}] {msg}",
-                "--tests",
-                "B602,B605,B606,B506",
+                "'{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'",
             ],
         },
     ],
@@ -248,14 +275,132 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
         {
             "module": "Command",
             "cmd": "eslint",
-            "params": ["--format", "compact", "--no-color"],
+            "params": ["--format", "stylish", "--no-color"],
         },
         {"module": "Command", "cmd": "tsc", "params": ["--noEmit", "--pretty", "false"]},
+    ],
+    "C#": [
+        {
+            "module": "Command",
+            "cmd": "dotnet",
+            "params": [
+                "build",
+                "--no-restore",
+                "--nologo",
+                "--verbosity",
+                "quiet",
+                "--tl:off",
+                "-p:RunAnalyzers=true",
+                "-p:GenerateFullPaths=true",
+                "-clp:NoSummary",
+            ],
+        },
+    ],
+    "Java": [
+        {
+            "module": "Command",
+            "cmd": "pmd",
+            "params": [
+                "check",
+                "--format",
+                "text",
+                "--no-progress",
+                "--rulesets",
+                "rulesets/java/quickstart.xml",
+                "--dir",
+            ],
+        },
+    ],
+    "Go": [
+        {"module": "Command", "cmd": "staticcheck", "params": ["-f", "text"]},
+    ],
+    "Ruby": [
+        {
+            "module": "Command",
+            "cmd": "rubocop",
+            "params": ["--format", "simple", "--no-color"],
+        },
+    ],
+    "PHP": [
+        {
+            "module": "Command",
+            "cmd": "phpstan",
+            "params": [
+                "analyse",
+                "--level=5",
+                "--error-format=raw",
+                "--no-progress",
+                "--no-ansi",
+            ],
+        },
+    ],
+    "Swift": [
+        {
+            "module": "Command",
+            "cmd": "swiftlint",
+            "params": ["lint", "--quiet", "--reporter", "xcode"],
+        },
+    ],
+    "Kotlin": [
+        {"module": "Command", "cmd": "detekt", "params": ["--input"]},
+    ],
+    "Scala": [
+        {
+            "module": "Command",
+            "cmd": "scala-cli",
+            "params": [
+                "compile",
+                "--server=false",
+                "-O",
+                "-deprecation",
+                "-O",
+                "-unchecked",
+                "-O",
+                "-color",
+                "-O",
+                "never",
+            ],
+        },
+    ],
+    "Lua": [
+        {
+            "module": "Command",
+            "cmd": "luacheck",
+            "params": ["--formatter", "plain", "--no-color", "--codes", "--no-cache"],
+        },
+    ],
+    "Shell": [
+        {
+            "module": "Command",
+            "cmd": "shellcheck",
+            "params": ["--format=gcc", "--color=never"],
+        },
+    ],
+    "Perl": [
+        {
+            "module": "Command",
+            "cmd": "perlcritic",
+            "params": ["--verbose", "'%f:%l:%c: severity=%s [%p] %m\\n'"],
+        },
+    ],
+    "Haskell": [
+        {"module": "Command", "cmd": "hlint", "params": ["--no-summary"]},
+    ],
+    "Zig": [
+        {"module": "Command", "cmd": "zig", "params": ["ast-check"]},
+    ],
+    "Elixir": [
+        {
+            "module": "Command",
+            "cmd": "mix",
+            "params": ["credo", "suggest", "--strict", "--format", "flycheck"],
+        },
     ],
 }
 """! @brief Default static-check configuration applied when the configuration stores no
 `"static-check"` entry; a present entry, including an empty object, suppresses these
-defaults (SRS-424, SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, SRS-631). Every default
+defaults (SRS-424, SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, SRS-631, SRS-714
+through SRS-727). Every default
 entry is a `Command` entry resolved on the user `PATH` (SRS-244, SRS-338, SRS-675)."""
 
 
