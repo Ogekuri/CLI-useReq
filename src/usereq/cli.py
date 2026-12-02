@@ -4530,14 +4530,18 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         subprocess working directory set to the input file's parent directory (SRS-632).
       - Collects `"scan-by-dir"`-true entries, deduplicated in first-encountered language and
         checker order, for the SRS-588 root pass.
-      After the per-file pass, dispatches every collected `"scan-by-dir"`-true entry as exactly
-      one recursive
+      After the per-file pass, dispatches every collected `"scan-by-dir"`-true entry,
+      independent of the entry's language file presence (SRS-646): a multi-path-capable
+      Command entry (SRS-702) executes exactly one
+      `dispatch_static_check_for_directories(roots, lang_config, report_commands=True, project_base=...)`
+      invocation carrying every configured root that exists as a directory and contains at
+      least one selected source file as consecutive command arguments in configured root
+      order (SRS-703, e.g. `ruff check <src-roots...> <tests-dir>`); every other entry keeps
+      exactly one recursive
       `dispatch_static_check_for_directory(root, lang_config, report_commands=True, project_base=...)`
-      invocation per configured root that exists as a directory and contains at least one
-      selected source file, independent of the entry's language file presence (SRS-588,
-      SRS-646); crate-level Command entries (SRS-633) skip roots whose directory chain contains
-      no `Cargo.toml` crate manifest (SRS-648); for other `Command` entries, execution order is
-      `<cmd> [params...] <root>`.
+      invocation per qualifying root (SRS-588); crate-level Command entries (SRS-633) skip
+      roots whose directory chain contains no `Cargo.toml` crate manifest (SRS-648); for
+      other `Command` entries, execution order is `<cmd> [params...] <root>`.
       Directory invocations exclude existing fixture-corpus directories through module-native
       exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely
       on cargo manifest dependency-graph discovery (SRS-634).
@@ -4550,16 +4554,18 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       produce no output, and contribute no failure (SRS-428, SRS-674).
       Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257, SRS-674)
     @throws ReqError Raised when `--prj-base` is absent or a configured directory value is invalid.
-    @see SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674
+    @see SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
         dispatch_static_check_config_file,
+        dispatch_static_check_for_directories,
         dispatch_static_check_for_directory,
         dispatch_static_check_for_file,
         entry_config_file_scan_allows,
         entry_config_file_scan_spec,
         entry_directory_scan_allows_root,
+        entry_multi_path_capable,
         entry_scan_by_dir,
     )
 
@@ -4734,17 +4740,40 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                     if rc != 0:
                         overall = 1
 
-    # SRS-588/SRS-646: one recursive root invocation per configured root that exists as a
-    # directory and contains at least one selected source file (SRS-647), per dir-capable
-    # entry in first-encountered language and checker order.
-    for root in scan_roots:
-        if not root.is_dir() or not files_by_root.get(root):
-            continue
-        for lang_config in dir_entry_configs:
+    # SRS-588/SRS-702/SRS-703/SRS-646: recursive root invocations per dir-capable entry in
+    # first-encountered language and checker order. Multi-path-capable entries (SRS-702)
+    # execute exactly one invocation carrying every qualifying root as consecutive command
+    # arguments (SRS-703); every other entry keeps one recursive invocation per qualifying
+    # root (SRS-588).
+    for lang_config in dir_entry_configs:
+        qualifying_roots: list[Path] = []
+        for root in scan_roots:
+            if not root.is_dir() or not files_by_root.get(root):
+                continue
             if not entry_directory_scan_allows_root(lang_config, root):
                 # SRS-648: crate-level dispatch requires a crate manifest in the root chain.
                 vlog(f"Skipping {root}: no Cargo.toml crate manifest for crate-level checker")
                 continue
+            qualifying_roots.append(root)
+        if not qualifying_roots:
+            continue
+        if entry_multi_path_capable(lang_config):
+            exclude_dirs: list[str] = []
+            for root in qualifying_roots:
+                for excluded in exclude_by_root.get(root, []):
+                    if excluded not in exclude_dirs:
+                        exclude_dirs.append(excluded)
+            rc = dispatch_static_check_for_directories(
+                [str(root) for root in qualifying_roots],
+                lang_config,
+                report_commands=True,
+                project_base=project_base,
+                exclude_dirs=exclude_dirs,
+            )
+            if rc != 0:
+                overall = 1
+            continue
+        for root in qualifying_roots:
             rc = dispatch_static_check_for_directory(
                 str(root),
                 lang_config,

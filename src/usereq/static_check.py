@@ -6,9 +6,11 @@
   user `PATH` against resolved file lists, directory roots, and project configuration files.
   Exposes `run_static_check(argv)` as the primary entry point for `test-static-check` called
   from cli.py. Also exposes `parse_enable_static_check`, `dispatch_static_check_for_file`,
-  `dispatch_static_check_for_directory`, `dispatch_static_check_config_file`, `entry_scan_by_dir`,
+  `dispatch_static_check_for_directory`, `dispatch_static_check_for_directories`,
+  `dispatch_static_check_config_file`, `entry_scan_by_dir`,
   `entry_config_file_scan_spec`, `entry_config_file_scan_allows`,
-  `entry_directory_scan_allows_root`, `STATIC_CHECK_LANG_CANONICAL`,
+  `entry_directory_scan_allows_root`, `entry_multi_path_capable`,
+  `STATIC_CHECK_LANG_CANONICAL`,
   and `STATIC_CHECK_EXT_TO_LANG` for `--enable-static-check`, `files-static-check`
   and `static-check` subcommand support, and `audit_static_check_installation` for the
   `audit` subcommand installation audit (SRS-621..SRS-628, SRS-643).
@@ -29,8 +31,12 @@
   File resolution supports: explicit file paths, glob patterns (with full `**` recursive expansion),
   and direct-children-only directory traversal. No custom `--recursive` flag; recursive traversal
   is expressed via `**` glob syntax (e.g., `src/**/*.py`).
-  Directory-scan execution (`scan-by-dir`) dispatches one recursive checker invocation per
-  configured root directory instead of one invocation per file (SRS-584..SRS-592).
+  Directory-scan execution (`scan-by-dir`) dispatches recursive checker invocations over the
+  configured root directories instead of one invocation per file (SRS-584..SRS-592): a
+  multi-path-capable `cmd` (SRS-702: `cppcheck`, `eslint`, `pyright`, `ruff`) executes exactly
+  one invocation carrying every qualifying root as consecutive command arguments in
+  configured root order (SRS-703, e.g. `ruff check src/ tests/`), while every other `cmd`
+  dispatches one recursive invocation per root (SRS-588).
   Config-file scan execution dispatches one project-scoped checker invocation driven by a
   project-managed configuration file (e.g. `tsc -p tsconfig.json`) with the subprocess
   working directory anchored at the project base, replacing per-file and directory dispatch
@@ -163,6 +169,20 @@ _CRATE_LEVEL_COMMANDS: frozenset[str] = frozenset({"cargo"})
   SRS-633), so cargo performs its native upward `Cargo.toml` discovery. Membership is
   matched on the lowercased `cmd` token.
 @see SRS-632, SRS-633, SRS-634
+"""
+
+#: Command `cmd` binaries accepting multiple scan-target paths in one invocation.
+_MULTI_PATH_COMMANDS: frozenset[str] = frozenset({"cppcheck", "eslint", "pyright", "ruff"})
+"""!
+@brief Command `cmd` binaries accepting multiple scan-target paths in one recursive invocation.
+@details Drives the SRS-703 multi-path directory-scan dispatch optimization: a member `cmd`
+  receives every qualifying scan root as consecutive command arguments in configured root
+  order inside exactly one invocation (e.g. `ruff check src/ tests/`) instead of one
+  invocation per root (SRS-588). Membership is matched on the lowercased `cmd` token; every
+  other `cmd`, including crate-level `cargo` (SRS-633, working-directory targeted), is not
+  multi-path capable (SRS-702).
+@see entry_multi_path_capable, dispatch_static_check_for_directories
+@see SRS-588, SRS-702, SRS-703
 """
 
 #: Per-file dispatch scan-type token rendered in the SRS-673 command-report header.
@@ -322,6 +342,27 @@ def entry_directory_scan_allows_root(lang_config: dict, root: Path) -> bool:
     if str(lang_config.get("cmd", "")).strip().lower() not in _CRATE_LEVEL_COMMANDS:
         return True
     return any((parent / "Cargo.toml").is_file() for parent in (root, *root.parents))
+
+
+def entry_multi_path_capable(lang_config: Mapping[str, object]) -> bool:
+    """!
+    @brief Resolve whether one static-check entry dispatches all scan roots in one invocation.
+    @param lang_config {Mapping[str, object]} Entry mapping with optional `"module"` and
+      `"cmd"` keys.
+    @return {bool} True exactly when the entry is a Command entry whose lowercased `cmd`
+      belongs to `_MULTI_PATH_COMMANDS` (SRS-702).
+    @details Non-Command module tokens and `cmd` tokens absent from the capability table
+      resolve as not multi-path capable and keep the SRS-588 one-invocation-per-root
+      dispatch. Complexity: O(1). No side effects.
+    @see _MULTI_PATH_COMMANDS, dispatch_static_check_for_directories
+    @satisfies SRS-702
+    """
+    if str(lang_config.get("module", "")).lower() != "command":
+        return False
+    cmd = lang_config.get("cmd")
+    if not isinstance(cmd, str) or not cmd.strip():
+        return False
+    return cmd.strip().lower() in _MULTI_PATH_COMMANDS
 
 
 # ---------------------------------------------------------------------------
@@ -561,10 +602,11 @@ def dispatch_static_check_for_directory(
     @return {int} Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details Mirrors `dispatch_static_check_for_file` checker construction, then executes
-      exactly one `run_directory(...)` invocation with the root directory as target.
-      Directory-scan eligibility is decided by the caller through `entry_scan_by_dir`
-      (SRS-584, SRS-585, SRS-588).
-    @see dispatch_static_check_for_file, entry_scan_by_dir
+      exactly one `run_directories((dirpath,), ...)` invocation with the single root as
+      target (SRS-588). Directory-scan eligibility is decided by the caller through
+      `entry_scan_by_dir` (SRS-584, SRS-585, SRS-588); multi-path-capable entries are
+      dispatched through `dispatch_static_check_for_directories` instead (SRS-702, SRS-703).
+    @see dispatch_static_check_for_file, entry_scan_by_dir, dispatch_static_check_for_directories
     @satisfies SRS-588, SRS-589, SRS-590, SRS-645, SRS-673
     """
     params: list[str] = lang_config.get("params", [])
@@ -577,7 +619,54 @@ def dispatch_static_check_for_directory(
         project_base=project_base,
         report_commands=report_commands,
     )
-    return checker.run_directory(dirpath, exclude_dirs)
+    return checker.run_directories((dirpath,), exclude_dirs)
+
+
+def dispatch_static_check_for_directories(
+    dirpaths: Sequence[str],
+    lang_config: dict,
+    *,
+    fail_only: bool = False,
+    project_base: Path | None = None,
+    exclude_dirs: Sequence[str] = (),
+    report_commands: bool = False,
+) -> int:
+    """!
+    @brief Dispatch one recursive multi-root directory-scan static check for a Command entry.
+    @param dirpaths {Sequence[str]} Non-empty sequence of absolute root directory paths
+      passed as consecutive checker targets in configured root order (SRS-703).
+    @param lang_config {dict} Entry mapping with `"module"`, `"cmd"`, and optional
+      `"params"` keys; callers MUST pass more than one root only for multi-path-capable
+      entries resolved through `entry_multi_path_capable` (SRS-702).
+    @param fail_only {bool} When True, suppress all stdout output for passing scans.
+    @param project_base {Optional[Path]} Absolute project root forwarded to the checker for
+      the SRS-643 availability fallback (SRS-645).
+    @param exclude_dirs {Sequence[str]} Absolute directories excluded from the recursive
+      scan through module-native exclusion flags (SRS-590).
+    @param report_commands {bool} When True, render SRS-673 command-report blocks instead of
+      the SRS-244 header and result block (SRS-256).
+    @return {int} Exit code: 0 on pass, 1 on fail.
+    @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
+    @details Mirrors `dispatch_static_check_for_directory` checker construction, then
+      executes exactly one `run_directories(...)` invocation carrying every root as
+      consecutive command arguments (SRS-703; e.g. `ruff check <src-roots...> <tests-dir>`),
+      replacing the SRS-588 one-invocation-per-root dispatch for multi-path-capable
+      entries (SRS-702). Single-root sequences are equivalent to
+      `dispatch_static_check_for_directory`.
+    @see entry_multi_path_capable, dispatch_static_check_for_directory, StaticCheckBase.run_directories
+    @satisfies SRS-589, SRS-590, SRS-645, SRS-673, SRS-702, SRS-703
+    """
+    params: list[str] = lang_config.get("params", [])
+    checker = _build_command_checker(
+        lang_config,
+        inputs=[],
+        extra_args=params,
+        target=dirpaths[0] if dirpaths else "",
+        fail_only=fail_only,
+        project_base=project_base,
+        report_commands=report_commands,
+    )
+    return checker.run_directories(dirpaths, exclude_dirs)
 
 
 def dispatch_static_check_config_file(
@@ -874,10 +963,14 @@ class StaticCheckBase(abc.ABC):
         """
 
     @abc.abstractmethod
-    def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]:
+    def _directory_command(
+        self, targets: Sequence[str], exclude_args: Sequence[str]
+    ) -> list[str]:
         """!
         @brief Build the checker command for one recursive directory-scan invocation.
-        @param target {str} Absolute root directory path passed as the checker target.
+        @param targets {Sequence[str]} Absolute root directory paths passed as consecutive
+          checker targets: exactly one entry for the SRS-588 single-root dispatch, every
+          qualifying root in configured root order for the SRS-703 multi-root dispatch.
         @param exclude_args {Sequence[str]} SRS-590 exclusion argument tokens.
         @return {list[str]} Full subprocess argument vector.
         """
@@ -924,20 +1017,38 @@ class StaticCheckBase(abc.ABC):
 
     def run_directory(self, target: str, exclude_dirs: Sequence[str] = ()) -> int:
         """!
-        @brief Execute one recursive directory-scan checker invocation.
+        @brief Execute one recursive single-root directory-scan checker invocation (SRS-588).
         @param target {str} Absolute root directory path scanned recursively by the checker.
         @param exclude_dirs {Sequence[str]} Absolute directory paths excluded through
           module-native flags (SRS-590).
         @return {int} Exit code: 0 on pass, 1 on fail.
-        @details Runs the SRS-427 availability pre-flight; an unavailable checker is skipped
-          silently with no output and exit code 0 while dispatch continues with the next
-          configured entry (SRS-428). Otherwise executes `_directory_command(...)` exactly
-          once with the root directory as target, resolving the subprocess working directory
-          through `_directory_cwd(target)` (SRS-589, SRS-633), and renders the result block
-          per the active output mode with the directory path in place of the filename
-          (SRS-592, SRS-673) and the command-report scan-type token `scan-by-dir`
-          (SRS-699).
+        @details Delegates to `run_directories` with the single-root target sequence;
+          multi-path-capable entries are dispatched through `run_directories` with every
+          qualifying root instead (SRS-702, SRS-703).
         @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592, SRS-673, SRS-699
+        """
+        return self.run_directories((target,), exclude_dirs)
+
+    def run_directories(
+        self, targets: Sequence[str], exclude_dirs: Sequence[str] = ()
+    ) -> int:
+        """!
+        @brief Execute one recursive directory-scan invocation over one or more scan roots.
+        @param targets {Sequence[str]} Non-empty sequence of absolute root directory paths
+          scanned recursively; multi-path-capable commands receive every qualifying root as
+          consecutive command arguments in one invocation (SRS-703), single-root sequences
+          drive the SRS-588 per-root dispatch.
+        @param exclude_dirs {Sequence[str]} Absolute directory paths excluded through
+          module-native flags (SRS-590).
+        @return {int} Exit code: 0 on pass, 1 on fail.
+        @details Runs the SRS-427 availability pre-flight once; an unavailable checker is
+          skipped silently with no output and exit code 0 while dispatch continues with the
+          next configured entry (SRS-428). Otherwise executes `_directory_command(targets, ...)`
+          exactly once, resolving the subprocess working directory through
+          `_directory_cwd(targets[0])` (SRS-589, SRS-633), and renders one result block per
+          the active output mode with the root paths in place of the filename (SRS-592,
+          SRS-673) and the command-report scan-type token `scan-by-dir` (SRS-699).
+        @satisfies SRS-427, SRS-428, SRS-588, SRS-589, SRS-592, SRS-673, SRS-699, SRS-703
         """
         available, _reason = self.is_available()
         if not available:
@@ -948,9 +1059,12 @@ class StaticCheckBase(abc.ABC):
         exclude_args: list[str] = []
         for exclude_dir in exclude_dirs:
             exclude_args.extend(self._dir_exclude_tokens(exclude_dir))
-        cmd = self._directory_command(target, exclude_args)
+        cmd = self._directory_command(targets, exclude_args)
         return self._execute(
-            cmd, self._directory_cwd(target), target, SCAN_TYPE_DIRECTORY
+            cmd,
+            self._directory_cwd(targets[0]),
+            " ".join(targets),
+            SCAN_TYPE_DIRECTORY,
         )
 
     def _directory_cwd(self, target: str) -> str | None:
@@ -1239,25 +1353,30 @@ class StaticCheckCommand(StaticCheckBase):
         flag = _DIR_SCAN_EXCLUDE_FLAGS.get(self._cmd.strip().lower())
         return [*flag, exclude_dir] if flag else []
 
-    def _directory_command(self, target: str, exclude_args: Sequence[str]) -> list[str]:
+    def _directory_command(
+        self, targets: Sequence[str], exclude_args: Sequence[str]
+    ) -> list[str]:
         """!
         @brief Build the external command for one recursive directory-scan invocation.
-        @param target {str} Absolute root directory path passed as the command target.
+        @param targets {Sequence[str]} Absolute root directory paths passed as consecutive
+          command targets: one entry per SRS-588 single-root dispatch, every qualifying
+          root in configured root order per SRS-703 multi-path dispatch.
         @param exclude_args {Sequence[str]} SRS-590 exclusion tokens for this `cmd`.
-        @return {list[str]} `[<resolved-cmd>, <extra_args>..., <exclude_args>..., <target>]`;
+        @return {list[str]} `[<resolved-cmd>, <extra_args>..., <exclude_args>..., <targets...>]`;
           `[<resolved-cmd>, <extra_args>...]` for crate-level commands (SRS-633).
           `<resolved-cmd>` is `self._resolved_cmd` (SRS-643 fallback binary path) when set,
           falling back to `cmd` (SRS-645, SRS-244).
-        @details Execution order keeps the per-file form `<cmd> [params...] <target>` with the
-          root directory replacing the filename (SRS-588). Crate-level commands omit both the
-          exclusion tokens (SRS-634) and the target path; targeting happens through the
-          subprocess working directory resolved by `_directory_cwd` (SRS-633).
-        @satisfies SRS-588, SRS-633, SRS-634
+        @details Execution order keeps the per-file form `<cmd> [params...] <target>` with
+          the root directories replacing the filename (SRS-588, SRS-703; e.g.
+          `ruff check --exclude <fixtures> <src-root> <tests-root>`). Crate-level commands
+          omit both the exclusion tokens (SRS-634) and the target paths; targeting happens
+          through the subprocess working directory resolved by `_directory_cwd` (SRS-633).
+        @satisfies SRS-588, SRS-633, SRS-634, SRS-703
         """
         executable = self._executable()
         if self._cmd.strip().lower() in _CRATE_LEVEL_COMMANDS:
             return [executable, *self._extra_args]
-        return [executable, *self._extra_args, *exclude_args, target]
+        return [executable, *self._extra_args, *exclude_args, *targets]
 
     def _directory_cwd(self, target: str) -> str | None:
         """!

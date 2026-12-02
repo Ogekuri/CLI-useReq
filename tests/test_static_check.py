@@ -1824,9 +1824,10 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
 
     def test_static_check_runs_all_entries_for_language_in_order(self) -> None:
         """!
-        @brief Project scan dispatches dir-capable entries per root and per-file entries per file.
-        @details SRS-584/SRS-585: `cppcheck` resolves scan-by-dir=true (one directory dispatch
-          on the src root); `clang-format` resolves false (per-file dispatch). Entry order preserved.
+        @brief Project scan dispatches dir-capable entries per multi-path capability and per-file entries per file.
+        @details SRS-584/SRS-585/SRS-702/SRS-703: `cppcheck` resolves scan-by-dir=true and is
+          multi-path capable (one multi-root directory dispatch carrying the qualifying src
+          root); `clang-format` resolves false (per-file dispatch). Entry order preserved.
         """
         from usereq import cli
 
@@ -1848,7 +1849,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
             os.chdir(str(self.tmp))
             with (
                 patch(
-                    "usereq.static_check.dispatch_static_check_for_directory",
+                    "usereq.static_check.dispatch_static_check_for_directories",
                     return_value=0,
                 ) as mock_dir,
                 patch(
@@ -1861,7 +1862,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(mock_dir.call_count, 1)
         self.assertEqual(
-            mock_dir.call_args_list[0].args[0], str((self.tmp / "src").resolve())
+            mock_dir.call_args_list[0].args[0], [str((self.tmp / "src").resolve())]
         )
         self.assertEqual(mock_dir.call_args_list[0].args[1]["cmd"], "cppcheck")
         self.assertEqual(
@@ -2369,37 +2370,52 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
         }
         self.write_global_config(payload)
 
-    def _run_static_check(self) -> tuple[int, MagicMock, MagicMock]:
+    def _run_static_check(
+        self,
+    ) -> tuple[int, MagicMock, MagicMock, MagicMock]:
         from usereq import cli
 
         with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
             with (
                 patch(
+                    "usereq.static_check.dispatch_static_check_for_directories",
+                    return_value=0,
+                ) as mock_dir_multi,
+                patch(
                     "usereq.static_check.dispatch_static_check_for_directory",
                     return_value=0,
-                ) as mock_dir,
+                ) as mock_dir_single,
                 patch(
                     "usereq.static_check.dispatch_static_check_for_file", return_value=0
                 ) as mock_file,
                 patch("builtins.print"),
             ):
                 rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
-        return rc, mock_dir, mock_file
+        return rc, mock_dir_multi, mock_dir_single, mock_file
 
-    def test_dir_capable_entry_dispatches_once_per_root(self) -> None:
+    def test_multi_path_entry_dispatches_once_with_all_roots(self) -> None:
         """!
-        @brief Command pyright dispatches one directory invocation per root containing Python files (SRS-588).
+        @brief Command pyright dispatches exactly one multi-root directory invocation
+          carrying every qualifying root in configured root order (SRS-702, SRS-703).
+        expected_output: exit 0, one `dispatch_static_check_for_directories` call with
+          `[<src>, <tests>]` as targets and no per-root or per-file dispatch.
         """
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
         self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]})
-        rc, mock_dir, mock_file = self._run_static_check()
+        rc, mock_dir_multi, mock_dir_single, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
-        self.assertEqual(mock_dir.call_count, 2)
+        self.assertEqual(mock_dir_multi.call_count, 1)
         self.assertEqual(
-            [call.args[0] for call in mock_dir.call_args_list],
+            mock_dir_multi.call_args_list[0].args[0],
             [str((self.tmp / "src").resolve()), str((self.tmp / "tests").resolve())],
         )
+        self.assertEqual(mock_dir_multi.call_args_list[0].args[1]["cmd"], "pyright")
+        self.assertEqual(
+            mock_dir_multi.call_args_list[0].kwargs.get("project_base"),
+            self.tmp.resolve(),
+        )
+        mock_dir_single.assert_not_called()
         mock_file.assert_not_called()
 
     def test_scan_by_dir_false_dispatches_per_file(self) -> None:
@@ -2409,30 +2425,62 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
         self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "scan-by-dir": False}]})
-        rc, mock_dir, mock_file = self._run_static_check()
+        rc, mock_dir_multi, mock_dir_single, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
-        mock_dir.assert_not_called()
+        mock_dir_multi.assert_not_called()
+        mock_dir_single.assert_not_called()
         dispatched = "\n".join(call.args[0] for call in mock_file.call_args_list)
         self.assertIn("main.py", dispatched)
         self.assertIn("test_main.py", dispatched)
 
-    def test_dir_dispatch_excludes_tests_fixtures(self) -> None:
+    def test_non_multi_path_entry_dispatches_once_per_root(self) -> None:
         """!
-        @brief Existing tests/fixtures directory is passed as exclude_dirs for the tests root (SRS-590).
+        @brief A non-multi-path-capable Command entry keeps one directory invocation per
+          qualifying root in configured root order (SRS-588).
+        expected_output: exit 0, two `dispatch_static_check_for_directory` calls ordered
+          `[<src>, <tests>]` with per-root exclude_dirs, and no multi-root or per-file
+          dispatch.
+        """
+        fixtures_dir = self.tmp / "tests" / "fixtures"
+        _make_temp_file(self.tmp / "src", "main.py")
+        _make_temp_file(self.tmp / "tests", "test_main.py")
+        _make_temp_file(fixtures_dir, "fixture_python.py")
+        self._write_config({"Python": [{"module": "Command", "cmd": "mypy", "scan-by-dir": True}]})
+        rc, mock_dir_multi, mock_dir_single, mock_file = self._run_static_check()
+        self.assertEqual(rc, 0)
+        self.assertEqual(mock_dir_single.call_count, 2)
+        self.assertEqual(
+            [call.args[0] for call in mock_dir_single.call_args_list],
+            [str((self.tmp / "src").resolve()), str((self.tmp / "tests").resolve())],
+        )
+        self.assertEqual(
+            [call.kwargs.get("exclude_dirs") for call in mock_dir_single.call_args_list],
+            [[], [str(fixtures_dir.resolve())]],
+        )
+        mock_dir_multi.assert_not_called()
+        mock_file.assert_not_called()
+
+    def test_multi_path_dispatch_excludes_tests_fixtures(self) -> None:
+        """!
+        @brief Existing tests/fixtures directory is passed as exclude_dirs of the single
+          multi-root invocation (SRS-590, SRS-703).
+        expected_output: exit 0, one multi-root dispatch whose exclude_dirs equal the
+          existing fixture directories across the qualifying roots.
         """
         fixtures_dir = self.tmp / "tests" / "fixtures"
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
         _make_temp_file(fixtures_dir, "fixture_python.py")
         self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]})
-        rc, mock_dir, mock_file = self._run_static_check()
+        rc, mock_dir_multi, mock_dir_single, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
-        self.assertEqual(mock_dir.call_count, 2)
-        self.assertEqual(mock_dir.call_args_list[0].kwargs.get("exclude_dirs"), [])
+        self.assertEqual(mock_dir_multi.call_count, 1)
         self.assertEqual(
-            mock_dir.call_args_list[1].kwargs.get("exclude_dirs"),
+            mock_dir_multi.call_args_list[0].kwargs.get("exclude_dirs"),
             [str(fixtures_dir.resolve())],
         )
+        mock_dir_single.assert_not_called()
+        mock_file.assert_not_called()
 
 
 class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
