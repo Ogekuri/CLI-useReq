@@ -9,7 +9,7 @@
 # directory, removes previously generated user-level provider skills directories
 # from the disposable HOME, recreates the required project directory scaffold,
 # persists the project-relative docs/src/tests directories, and invokes
-# `scripts/req.sh` with the canonical installation argument set.
+# `scripts/cli-usereq.sh` with the canonical installation argument set.
 # The provider list includes Pi skills so `~/.pi/agent` resources are exercised
 # during smoke installation.
 # @satisfies SRS-366, SRS-367
@@ -25,7 +25,7 @@ now=$(date '+%Y-%m-%d_%H-%M-%S')
 FULL_PATH=$(readlink -f "$0")
 
 # @brief Stores the directory that contains the current script file.
-# @details Derived from `FULL_PATH`; used to locate `req.sh` without relying on
+# @details Derived from `FULL_PATH`; used to locate `cli-usereq.sh` without relying on
 # the caller working directory.
 SCRIPT_PATH=$(dirname "$FULL_PATH")
 
@@ -105,21 +105,21 @@ else
     # @brief Prints the exact smoke-test directory configuration command line.
     # @details Persists the project-relative docs/src/tests directories in the
     # disposable HOME configuration file before installation.
-    echo "${SCRIPT_PATH}/req.sh" \
+    echo "${SCRIPT_PATH}/cli-usereq.sh" \
         --prj-base "${FOLDER_PATH}" set-docs-dir docs \
         set-src-dir src set-tests-dir tests
 
     # @brief Executes the smoke-test directory configuration command.
     # @details Writes docs-dir, src-dir, and tests-dir to the disposable
     # `~/.config/cli-usereq/config.json`.
-    "${SCRIPT_PATH}/req.sh" \
+    "${SCRIPT_PATH}/cli-usereq.sh" \
         --prj-base "${FOLDER_PATH}" set-docs-dir docs \
         set-src-dir src set-tests-dir tests
 
     # @brief Prints the exact smoke-test configuration command line.
     # @details Persists providers and static-check tools in the disposable HOME
     # configuration file; no artifact is installed at this stage.
-    echo "${SCRIPT_PATH}/req.sh" \
+    echo "${SCRIPT_PATH}/cli-usereq.sh" \
         --enable antigravity \
         --enable claude \
         --enable codex \
@@ -136,7 +136,7 @@ else
     # @brief Executes the smoke-test configuration command.
     # @details Writes the canonical provider and static-check configuration to the
     # disposable `~/.config/cli-usereq/config.json` without installing artifacts.
-    "${SCRIPT_PATH}/req.sh" \
+    "${SCRIPT_PATH}/cli-usereq.sh" \
         --enable antigravity \
         --enable claude \
         --enable codex \
@@ -153,11 +153,11 @@ else
     # @brief Prints the exact smoke-test installation command line.
     # @details Mirrors the execution command for manual reproduction and keeps
     # the Pi provider visible in installation logs.
-    echo "${SCRIPT_PATH}/req.sh" install --prj-base "${FOLDER_PATH}"
+    echo "${SCRIPT_PATH}/cli-usereq.sh" install --prj-base "${FOLDER_PATH}"
 
     # @brief Executes the smoke-test installation command.
     # @details Installs the configured providers' skills, including Pi skills,
     # into user-level directories under the disposable HOME, from the persisted
     # configuration.
-    "${SCRIPT_PATH}/req.sh" install --prj-base "${FOLDER_PATH}"
+    "${SCRIPT_PATH}/cli-usereq.sh" install --prj-base "${FOLDER_PATH}"
 fi

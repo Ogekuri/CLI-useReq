@@ -2992,6 +2992,81 @@ def _render_simple_table(headers: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
+AUDIT_STATIC_CHECK_WRAP_WIDTH = 120
+
+
+def _wrap_audit_static_check_cell(value: str) -> list[str]:
+    """!
+    @brief Wrap one audit-table Static-Check cell payload into physical cell lines.
+    @details Splits on explicit newlines first, then wraps every segment at
+    AUDIT_STATIC_CHECK_WRAP_WIDTH display characters with ``break_long_words=True`` and
+    ``break_on_hyphens=False`` so very long checker command lines split onto two or more
+    physical cell lines while no physical line exceeds the width limit (SRS-734). Empty
+    payloads resolve to one empty line. Complexity: O(n) over the payload length.
+    Side effects: none (pure formatting).
+    @param value {str} Complete checker command label rendered per SRS-627.
+    @return {list[str]} Physical cell lines, each at most AUDIT_STATIC_CHECK_WRAP_WIDTH characters.
+    @satisfies SRS-734
+    """
+    lines: list[str] = []
+    for segment in value.splitlines() or [""]:
+        wrapped = textwrap.wrap(
+            segment,
+            width=AUDIT_STATIC_CHECK_WRAP_WIDTH,
+            break_long_words=True,
+            break_on_hyphens=False,
+        )
+        lines.extend(wrapped if wrapped else [""])
+    return lines if lines else [""]
+
+
+def _render_wrapped_table(
+    headers: list[str], rows: list[list[list[str]]]
+) -> str:
+    """!
+    @brief Render one Unicode box-drawing table whose cells span multiple physical lines.
+    @details Column widths derive from the maximum line length of every header and wrapped
+    cell; each logical row expands to the maximum wrapped cell line count with left-aligned
+    padding and empty filler lines for shorter cells, single-line inter-row separators emit
+    between logical rows, and borders use the rounded-corner plus double-line header
+    separator style (SRS-636, SRS-637, SRS-638). Used by the `audit` subcommand so wrapped
+    `Static-Check` command lines keep the `Language` and `Installed` cells vertically
+    aligned on the first physical line of their logical row (SRS-734).
+    Complexity: O(R * (C + W)) over R logical rows, C columns, and W wrapped cell lines.
+    Side effects: none (pure formatting).
+    @param headers {list[str]} Column header labels; every header renders on one line.
+    @param rows {list[list[list[str]]]} One entry per logical row holding one line list per cell.
+    @return {str} Multi-line table ready for printing.
+    @satisfies SRS-734, SRS-636, SRS-637, SRS-638
+    """
+    widths = [len(header) for header in headers]
+    for row in rows:
+        for index, cell in enumerate(row):
+            for line in cell:
+                widths[index] = max(widths[index], len(line))
+
+    def _physical_lines(cells: list[list[str]], height: int) -> list[str]:
+        rendered: list[str] = []
+        for offset in range(height):
+            parts = [
+                (cell[offset] if offset < len(cell) else "").ljust(widths[index])
+                for index, cell in enumerate(cells)
+            ]
+            rendered.append("│ " + " │ ".join(parts) + " │")
+        return rendered
+
+    lines = [top_border(widths)]
+    lines.extend(_physical_lines([[header] for header in headers], 1))
+    lines.append(header_separator(widths))
+    last_row_index = len(rows) - 1
+    for index, row in enumerate(rows):
+        lines.extend(_physical_lines(row, max(len(cell) for cell in row)))
+        if index != last_row_index:
+            lines.append(row_separator(widths))
+    lines.append(bottom_border(widths))
+    return "\n".join(lines)
+
+
 def _provider_skill_installed(provider: str, skill_name: str) -> bool:
     """!
     @brief Detect whether one named skill artifact exists for a provider.
@@ -3174,14 +3249,15 @@ def run_audit(args: Namespace) -> None:
     (SRS-624) and prints exactly one audit table with `Language`,
     `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete
     checker command (`cmd` followed by every `params` element in stored order, SRS-627)
-    and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640)
+    wrapped onto subsequent table lines at a maximum display width of 120 characters
+    (SRS-734) and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640)
     (SRS-625, SRS-626). Every configured entry is a `Command` entry resolved through
     `shutil.which(cmd)` on the user `PATH`; no checker subprocess executes, so individual
     unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E
     configured entries.
     Side effects: one stdout audit-table emission.
     @throws ReqError If a provided `--prj-base` is absent or does not exist (SRS-395).
-    @satisfies SRS-621, SRS-622, SRS-623, SRS-624, SRS-625, SRS-626, SRS-627, SRS-628, SRS-640, SRS-643, SRS-675
+    @satisfies SRS-621, SRS-622, SRS-623, SRS-624, SRS-625, SRS-626, SRS-627, SRS-628, SRS-640, SRS-643, SRS-675, SRS-734
     """
     from .static_check import audit_static_check_installation
 
@@ -3197,9 +3273,16 @@ def run_audit(args: Namespace) -> None:
     print()
     print("Static Checks Installation Audit")
     if table_rows:
+        wrapped_rows = [
+            [
+                _wrap_audit_static_check_cell(cell) if index == 1 else [cell]
+                for index, cell in enumerate(row)
+            ]
+            for row in table_rows
+        ]
         print(
-            _render_simple_table(
-                ["Language", "Static-Check", "Installed"], table_rows
+            _render_wrapped_table(
+                ["Language", "Static-Check", "Installed"], wrapped_rows
             )
         )
     else:

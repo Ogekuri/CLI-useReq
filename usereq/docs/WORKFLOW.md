@@ -6,12 +6,12 @@
   - `entrypoints`: `main(argv: Optional[list[str]] = None) -> int`
   - `defining_files`: `src/usereq/cli.py`
   - `threads`: `no explicit threads detected`
-- `PROC:req-sh`
+- `PROC:cli-usereq-sh`
   - `type`: `Process`
   - `parent_process`: `-`
-  - `role`: `Repository runner bootstrap that dispatches CLI execution through Astral uv runtime`
-  - `entrypoints`: `scripts/req.sh`
-  - `defining_files`: `scripts/req.sh`
+  - `role`: `Repository runner bootstrap that dispatches CLI execution through the long cli-usereq program name via the Astral uv runtime`
+  - `entrypoints`: `scripts/cli-usereq.sh`
+  - `defining_files`: `scripts/cli-usereq.sh`
   - `threads`: `no explicit threads detected`
 - `PROC:test-install-sh`
   - `type`: `Process`
@@ -23,7 +23,7 @@
 - `PROC:pre-release-check-sh`
   - `type`: `Process`
   - `parent_process`: `-`
-  - `role`: `Pre-release verification pipeline that gates official releases through uv availability, worktree cleanliness, frozen-lock environment sync with stale venv entry-point repair, sdist/wheel build confined to a script-created temporary directory outside the repository dist/ directory with independent artifact verification, project static analysis, the full unit-test suite, and EXIT-trap removal of the temporary build directory plus every generated build and test intermediate artifact; it never creates, reads, deletes, modifies, or verifies any dist/ entry`
+  - `role`: `Pre-release verification pipeline that gates official releases through uv availability, worktree cleanliness, the system-installed cli-usereq pre-flight static analysis resolved from the user PATH, frozen-lock environment sync with stale venv entry-point repair, sdist/wheel build confined to a script-created temporary directory outside the repository dist/ directory with independent artifact verification, project static analysis, the full unit-test suite, and EXIT-trap removal of the temporary build directory plus every generated build and test intermediate artifact; it never creates, reads, deletes, modifies, or verifies any dist/ entry`
   - `entrypoints`: `scripts/pre-release-check.sh`
   - `defining_files`: `scripts/pre-release-check.sh`
   - `threads`: `no explicit threads detected`
@@ -54,7 +54,7 @@
 - **Type**: Process
 - **Parent Process**: `-`
 - **Entrypoint(s)**: `main(argv: Optional[list[str]] = None) -> int` [`src/usereq/cli.py`]
-- **Lifecycle/Trigger**: starts on OS process invocation (`req`, `usereq`, `cli-usereq`) or module execution (`python -m usereq.cli`), executes argument parsing and one command path, exits with integer status code; the module-import bootstrap evaluates `load_default_static_check_config(...)` to initialize `DEFAULT_STATIC_CHECK` from the packaged `static-check-default-config.json` resource before argument parsing, failing the process with an English error on a missing or structurally invalid resource (SRS-728, SRS-729, SRS-730).
+- **Lifecycle/Trigger**: starts on OS process invocation (`req`, `cli-usereq`) or module execution (`python -m usereq.cli`), executes argument parsing and one command path, exits with integer status code; the module-import bootstrap evaluates `load_default_static_check_config(...)` to initialize `DEFAULT_STATIC_CHECK` from the packaged `static-check-default-config.json` resource before argument parsing, failing the process with an English error on a missing or structurally invalid resource (SRS-728, SRS-729, SRS-730).
 - **Internal Call-Trace Tree**
   - `main(...)`: command router and execution coordinator [`src/usereq/cli.py`]
     - `maybe_notify_newer_version(timeout_seconds=RELEASE_CHECK_TIMEOUT_SECONDS)`: perform startup online PyPI release-check before argument parsing and validation; `main(...)` enables `FORCE_ONLINE_RELEASE_CHECK` for `--ver`/`--version` to bypass idle-gating and reuses the fetched PyPI version for the `--ver` output; successful HTTP validation persists a fixed 3600-second idle-delay; every failure rewrites idle-state JSON; API call failures persist a fixed 86400-second idle-delay and other failures persist the default 3600-second idle-delay [`src/usereq/cli.py`]
@@ -228,7 +228,7 @@
           - `provider_skills_root(...)`: resolve user-level skills root under HOME [`src/usereq/cli.py`]
         - `load_static_check_from_config(...)`: load static-check entries from `~/.config/cli-usereq/config.json`, resolving the SRS-424 default configuration when the `"static-check"` entry is absent [`src/usereq/cli.py`]
         - `_render_simple_table(...)`: render one Unicode box-drawing table with rounded corner borders and the double-line header separator (SRS-416, SRS-417, SRS-636, SRS-637) [`src/usereq/cli.py`]
-      - `run_audit(...)`: for `audit`, audit the installation of every configured `Command` static-check entry and print exactly one `Language`/`Static-Check`/`Installed` audit table; the optional `--prj-base` context is validated through the SRS-395 semantics when provided and is never mandatory (SRS-621, SRS-622), static-check entries load from `~/.config/cli-usereq/config.json` with the SRS-424 default resolution when the `"static-check"` key is absent (SRS-623), no checker subprocess executes, `Static-Check` cells render the complete checker command (`cmd` followed by every `params` element in stored order, SRS-627), `Installed` cells render `yes`/`no` per `PATH` resolution with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback (SRS-640, SRS-643), and the exit code is 0 after printing regardless of unavailable binaries (SRS-625, SRS-626, SRS-628); every configured entry is a `Command` entry resolved through `shutil.which` on the user `PATH` (SRS-624), and the default configuration renders 17 rows including `pyright --outputjson` and `ruff check` under `Python` (SRS-675) [`src/usereq/cli.py`]
+      - `run_audit(...)`: for `audit`, audit the installation of every configured `Command` static-check entry and print exactly one `Language`/`Static-Check`/`Installed` audit table; the optional `--prj-base` context is validated through the SRS-395 semantics when provided and is never mandatory (SRS-621, SRS-622), static-check entries load from `~/.config/cli-usereq/config.json` with the SRS-424 default resolution when the `"static-check"` key is absent (SRS-623), no checker subprocess executes, `Static-Check` cells render the complete checker command (`cmd` followed by every `params` element in stored order, SRS-627), `Installed` cells render `yes`/`no` per `PATH` resolution with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback (SRS-640, SRS-643), and the exit code is 0 after printing regardless of unavailable binaries (SRS-625, SRS-626, SRS-628); every configured entry is a `Command` entry resolved through `shutil.which` on the user `PATH` (SRS-624), the default configuration renders 17 rows including `pyright --outputjson` and `ruff check` under `Python` (SRS-675), and long `Static-Check` command lines wrap onto aligned continuation lines at the 120-character maximum display width (SRS-734) [`src/usereq/cli.py`]
         - `_require_prj_base(...)`: validate and resolve the optional `--prj-base` context only when provided [`src/usereq/cli.py`]
           - `migrate_legacy_project_config(...)`: move a present legacy `<prj-base>/.req/config.json` into the user-global configuration file before the caller reads any configuration value; an absent legacy file is a no-op (SRS-679, SRS-684) [`src/usereq/cli.py`]
             - `legacy_project_config_path(...)`: compose `<prj-base>/.req/config.json` from the resolved project base (SRS-678) [`src/usereq/cli.py`]
@@ -242,7 +242,8 @@
         - `audit_static_check_installation(...)`: resolve one `(canonical_language, complete_command, installed)` audit row per configured `Command` entry, where `complete_command` renders the entry `cmd` token followed by every `params` element in stored order separated by one space (SRS-627), grouped by canonical language alphabetically with persisted insertion order inside each language, skipping every non-`Command` module token and forwarding the optional project-base context to the per-entry resolution (SRS-624, SRS-626, SRS-643, SRS-675) [`src/usereq/static_check.py`]
           - `_audit_command_entry_installation(...)`: resolve one `Command` entry's installation through `_resolve_command_installation` and its complete `cmd`-with-`params` audit command label (SRS-624, SRS-627, SRS-643) [`src/usereq/static_check.py`]
             - `_resolve_command_installation(...)`: resolve the binary through `shutil.which(cmd)` first and, only when the project-base context is provided, probe `<prj-base>/node_modules/.bin/<cmd>` as an executable regular file; no subprocess executes and both the audit verdict and the SRS-427 `Command` checker pre-flight reuse the resolution (SRS-427, SRS-622, SRS-624, SRS-643, SRS-645) [`src/usereq/static_check.py`]
-        - `_render_simple_table(...)`: render the audit table cells with `yes`/`no` installed markers and the SRS-636/SRS-637 rounded double-separator table style (SRS-627) [`src/usereq/cli.py`]
+        - `_wrap_audit_static_check_cell(...)`: wrap each `Static-Check` cell onto physical cell lines at the 120-character maximum display width with `break_long_words=True` and `break_on_hyphens=False` (SRS-734) [`src/usereq/cli.py`]
+        - `_render_wrapped_table(...)`: render the audit table with multi-physical-line wrapped cells, rounded corner borders, double-line header separator, single-line inter-row separators, and vertically aligned `Language`/`Installed` cells on the first physical line of each logical row (SRS-734, SRS-636, SRS-637, SRS-638) [`src/usereq/cli.py`]
     - analysis subcommand dispatch on `args.command` for the eleven bare subcommands (SRS-408); every subcommand parser accepts optional `--prj-base` and `--git-base` before or after the subcommand token through the shared SUPPRESS-default `base_options` parent parser, `--prj-base` is enforced by the handlers that consume it (SRS-396, SRS-410), and no subcommand requires `--git-base` [`src/usereq/cli.py`]
       - `run_files_tokens(...)`: process explicit file list for token counting [`src/usereq/cli.py`]
         - `count_files_metrics(...)`: compute token and char metrics per file [`src/usereq/token_counter.py`]
@@ -428,34 +429,36 @@
   - Filesystem read/write boundaries: `~/.config/cli-usereq/config.json` (read, atomic write, and raw byte emission by the configuration schema CLI; one-time merge write by the legacy migration), legacy `<prj-base>/.req/config.json` (read and deletion only by the SRS-679 migration, never loaded as configuration), user-level provider skills directories under the user HOME (`~/.gemini/config/skills`, `~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`), read-only packaged guidelines and templates directories under the running installation's resources root, project docs directories, selected source files [`src/usereq/cli.py`, `src/usereq/config_cli.py`, `src/usereq/token_counter.py`, `src/usereq/compress_files.py`]
   - Standard stream I/O boundaries: stdout/stderr reporting for command outputs and status [`src/usereq/cli.py`, `src/usereq/static_check.py`, `src/usereq/token_counter.py`]
 
-### `PROC:req-sh`
+### `PROC:cli-usereq-sh`
 - **Type**: Process
 - **Parent Process**: `-`
-- **Entrypoint(s)**: `scripts/req.sh` [`scripts/req.sh`]
-- **Lifecycle/Trigger**: starts on shell invocation, validates `uv` command availability, and then replaces process image with repository CLI execution through `uv run --project`, preserving caller working directory as CLI runtime context.
+- **Entrypoint(s)**: `scripts/cli-usereq.sh` [`scripts/cli-usereq.sh`]
+- **Lifecycle/Trigger**: starts on shell invocation, validates `uv` command availability, and then replaces process image with repository CLI execution through `uv run --project` under the long `cli-usereq` program name, preserving caller working directory as CLI runtime context.
 - **Internal Call-Trace Tree**
-  - `req.sh(...)`: shell bootstrap for uv-based CLI dispatch [`scripts/req.sh`]
-    - external boundaries: `uv run`, `exec`, Python module loader import/exec sequence for `usereq` package and `usereq.cli` module [`src/usereq/__init__.py`, `src/usereq/cli.py`]
+  - `cli-usereq.sh(...)`: shell bootstrap for uv-based CLI dispatch through the long program name [`scripts/cli-usereq.sh`]
+    - external boundaries: `uv run`, `exec`, `cli-usereq` console-script startup binding `usereq.cli:main` [`src/usereq/cli.py`]
 
 ### `PROC:test-install-sh`
 - **Type**: Process
 - **Parent Process**: `-`
 - **Entrypoint(s)**: `scripts/test-install.sh` [`scripts/test-install.sh`]
-- **Lifecycle/Trigger**: starts on shell invocation, resolves the target installation path, isolates HOME to a disposable directory, removes generated user-level provider skills directories including `~/.pi/agent/skills` under the disposable HOME, recreates the expected folder scaffold, persists the project-relative docs/src/tests directories through the `set-docs-dir`/`set-src-dir`/`set-tests-dir` bare subcommands, prints the installation command, and then invokes `scripts/req.sh` with the canonical smoke-install provider/static-check configuration.
+- **Lifecycle/Trigger**: starts on shell invocation, resolves the target installation path, isolates HOME to a disposable directory, removes generated user-level provider skills directories including `~/.pi/agent/skills` under the disposable HOME, recreates the expected folder scaffold, persists the project-relative docs/src/tests directories through the `set-docs-dir`/`set-src-dir`/`set-tests-dir` bare subcommands, prints the installation command, and then invokes `scripts/cli-usereq.sh` with the canonical smoke-install provider/static-check configuration.
 - **Internal Call-Trace Tree**
   - `test-install.sh(...)`: disposable installation smoke-test orchestrator [`scripts/test-install.sh`]
-    - external boundaries: `rm -rf`, `mkdir -p`, shell directory tests, and child-process invocation of `scripts/req.sh`
+    - external boundaries: `rm -rf`, `mkdir -p`, shell directory tests, and child-process invocation of `scripts/cli-usereq.sh`
 
 ### `PROC:pre-release-check-sh`
 - **Type**: Process
 - **Parent Process**: `-`
 - **Entrypoint(s)**: `scripts/pre-release-check.sh` [`scripts/pre-release-check.sh`]
-- **Lifecycle/Trigger**: starts on shell invocation (optionally with `--allow-dirty`), resolves the repository root from its own location, validates arguments, and executes the ordered stages `environment`, `worktree-cleanliness` (skipped with `--allow-dirty`), `dependency-sync` (`uv sync --frozen` plus stale `.venv/bin/pytest` entry-point repair), `build` (script-created temporary build directory plus canonical frozen-lock sdist/wheel build into it and `.tar.gz`/`.whl` verification inside that directory), `static-analysis` (`static-check` with `--prj-base`), and `unit-tests` (`uv run pytest`); stops at the first failing stage with `Pre-release check failed at stage <stage>.` and exit code 1, or prints `Pre-release check passed.` with exit code 0; an `EXIT` trap then removes the temporary build directory plus `build/`, `.pytest_cache/`, `.ruff_cache/`, `src/*.egg-info`, and `src/`/`tests`-scoped `__pycache__` directories on every termination path, skipping git-tracked targets with an English warning, so the repository keeps only git-tracked files, the uv-managed `.venv`, and the untouched pre-existing `dist/` content (SRS-471..SRS-484, SRS-556, SRS-574).
+- **Lifecycle/Trigger**: starts on shell invocation (optionally with `--allow-dirty`), resolves the repository root from its own location, validates arguments, and executes the ordered stages `environment`, `worktree-cleanliness` (skipped with `--allow-dirty`), `pre-flight-static-check` (`cli-usereq static-check --prj-base <repo-root>` with `cli-usereq` resolved exclusively from the user system PATH and never through the repository project CLI; an absent `cli-usereq` fails the stage, SRS-736, SRS-737), `dependency-sync` (`uv sync --frozen` plus stale `.venv/bin/pytest` entry-point repair), `build` (script-created temporary build directory plus canonical frozen-lock sdist/wheel build into it and `.tar.gz`/`.whl` verification inside that directory), `static-analysis` (`static-check` with `--prj-base`), and `unit-tests` (`uv run pytest`); stops at the first failing stage with `Pre-release check failed at stage <stage>.` and exit code 1, or prints `Pre-release check passed.` with exit code 0; an `EXIT` trap then removes the temporary build directory plus `build/`, `.pytest_cache/`, `.ruff_cache/`, `src/*.egg-info`, and `src/`/`tests`-scoped `__pycache__` directories on every termination path, skipping git-tracked targets with an English warning, so the repository keeps only git-tracked files, the uv-managed `.venv`, and the untouched pre-existing `dist/` content (SRS-471..SRS-484, SRS-556, SRS-574, SRS-736, SRS-737).
 - **Internal Call-Trace Tree**
   - `pre-release-check.sh(...)`: pre-release stage orchestrator with first-failure abort and EXIT-trap cleanup semantics [`scripts/pre-release-check.sh`]
     - `run_stage(...)`: assign the stage name, print progress, execute the stage command, and abort on first failure [`scripts/pre-release-check.sh`]
       - `check_uv_available(...)`: verify `uv` executable availability (SRS-473) [`scripts/pre-release-check.sh`]
       - `check_worktree_clean(...)`: abort on non-empty `git status --porcelain` unless `--allow-dirty` (SRS-472, SRS-474) [`scripts/pre-release-check.sh`]
+      - `run_preflight_static_check(...)`: resolve `cli-usereq` exclusively from the user system PATH through `command -v` and execute `cli-usereq static-check --prj-base <root>` so the installed release audits the current source tree before the dependency-sync and build stages; an absent `cli-usereq` emits an English PATH diagnostic and fails the stage, and the repository project CLI is never invoked (SRS-736, SRS-737) [`scripts/pre-release-check.sh`]
+        - external boundaries: `command -v cli-usereq` PATH resolution and the `cli-usereq static-check --prj-base <root>` child process
       - `sync_dependencies(...)`: execute the `dependency-sync` stage body; run the canonical SRS-475 frozen-lock synchronization, propagate a sync failure status, and enforce a project-local pytest console-script entry point so `uv run pytest` cannot execute under a foreign interpreter inherited from a copied or relocated virtual environment (SRS-475, SRS-479) [`scripts/pre-release-check.sh`]
         - `ensure_venv_pytest_entry_point_local(...)`: detect a stale `.venv/bin/pytest` shebang targeting a foreign interpreter, repair it through `uv sync --frozen --reinstall-package pytest`, and fail the stage with actionable English guidance when repair cannot localize the interpreter (SRS-475, SRS-479, SRS-480) [`scripts/pre-release-check.sh`]
           - `venv_entry_point_targets_project(...)`: classify one console-script shebang as project-local by comparing its interpreter path against `<BASE_DIR>/.venv/bin/` (SRS-475, SRS-479) [`scripts/pre-release-check.sh`]
@@ -464,7 +467,7 @@
       - `run_static_analysis(...)`: execute the project `static-check` command with `--prj-base` on the repository root (SRS-478) [`scripts/pre-release-check.sh`]
       - `run_unit_tests(...)`: execute `uv run pytest` for the full unit-test suite (SRS-479) [`scripts/pre-release-check.sh`]
     - `cleanup_repository_artifacts(...)`: EXIT-trap removal of the SRS-476 temporary build directory plus `build/`, `.pytest_cache/`, `.ruff_cache/`, `src/*.egg-info`, and `__pycache__` intermediate directories on every exit path, with git-tracked-file skip warnings for each target, never enumerating or touching `dist/` (SRS-481..SRS-484, SRS-556) [`scripts/pre-release-check.sh`]
-    - external boundaries: `readlink -f`/`dirname` path resolution, `git status --porcelain`, `uv sync --frozen`, `uv sync --frozen --reinstall-package pytest` stale entry-point repair, `mktemp -d` temporary-directory creation, child-process invocation of `uv run --project <root> --frozen --with build python -m build --outdir <tmpdir>`, `find`/`wc` temporary-artifact counting, `git ls-files` tracked-target guards and `rm -rf` artifact removal inside the EXIT trap, child-process invocations of `uv run python -m usereq.cli --prj-base <root> static-check` and `uv run pytest`, stdout/stderr stage diagnostics
+    - external boundaries: `readlink -f`/`dirname` path resolution, `git status --porcelain`, `command -v cli-usereq` PATH resolution with the `cli-usereq static-check --prj-base <root>` child invocation, `uv sync --frozen`, `uv sync --frozen --reinstall-package pytest` stale entry-point repair, `mktemp -d` temporary-directory creation, child-process invocation of `uv run --project <root> --frozen --with build python -m build --outdir <tmpdir>`, `find`/`wc` temporary-artifact counting, `git ls-files` tracked-target guards and `rm -rf` artifact removal inside the EXIT trap, child-process invocations of `uv run python -m usereq.cli --prj-base <root> static-check` and `uv run pytest`, stdout/stderr stage diagnostics
 
 ### `PROC:build-sh`
 - **Type**: Process
@@ -515,13 +518,13 @@
       - external boundaries: repository checkout of the tagged commit, PyPI trusted-publisher OIDC exchange and upload endpoint
 
 ## Communication Edges
-- `PROC:req-sh -> PROC:main`
+- `PROC:cli-usereq-sh -> PROC:main`
   - `mechanism`: `OS exec handoff`
-  - `endpoint/channel`: ``uv run --project <repo-root> python -m usereq.cli``
+  - `endpoint/channel`: ``uv run --project <repo-root> cli-usereq``
   - `payload`: `argv passthrough from shell process to Python CLI main entrypoint with repository project resolution and preserved caller working directory as CLI runtime context`
-- `PROC:test-install-sh -> PROC:req-sh`
+- `PROC:test-install-sh -> PROC:cli-usereq-sh`
   - `mechanism`: `child-process spawn`
-  - `endpoint/channel`: `scripts/req.sh`
+  - `endpoint/channel`: `scripts/cli-usereq.sh`
   - `payload`: `CLI argument vector for disposable installation under an isolated HOME, including `--enable` provider names (antigravity/claude/codex/openclaw/opencode/pi), static-check enablement entries, and the `install` subcommand invocation`
 - `PROC:pre-release-check-sh -> PROC:main`
   - `mechanism`: `child-process spawn`

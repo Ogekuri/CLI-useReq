@@ -93,8 +93,8 @@ No explicit performance optimizations identified.
 - **SRS-291**: MUST implement the following behavior: The installation summary table MUST contain exactly the `Provider` and `Skills Installed` columns.
 - **SRS-296**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-055**: MUST implement the following behavior: The repository MUST keep `uv.lock` as the canonical committed dependency lockfile for execution, build, development, testing, and static analysis environments, and MUST NOT keep a root `requirements.txt` manifest.
-- **SRS-056**: MUST implement the following behavior: `scripts/req.sh` MUST execute the CLI via `uv run python -m usereq.cli` from repository root, MUST forward all user-provided CLI arguments unchanged, and MUST rely on uv-managed runtime environments.
-- **SRS-342**: MUST implement the following behavior: `README.md` MUST include a `Requirements` section stating that Astral `uv` tool is required for `scripts/req.sh` and recommended project CLI execution workflows.
+- **SRS-056**: MUST implement the following behavior: `scripts/cli-usereq.sh` MUST execute the CLI via the `cli-usereq` program name through `uv run` from repository root, MUST forward all user-provided CLI arguments unchanged, and MUST rely on uv-managed runtime environments.
+- **SRS-342**: MUST implement the following behavior: `README.md` MUST include a `Requirements` section stating that Astral `uv` tool is required for `scripts/cli-usereq.sh` and recommended project CLI execution workflows.
 - **SRS-352**: MUST implement the following behavior: `README.md` MUST describe only currently supported CLI flags and provider syntax, and MUST NOT describe removed standalone flags or `--enable SPEC` syntax superseded by `--enable PROVIDER`.
 - **SRS-610**: MUST document in `README.md` that `files-compress`, `compress`, `files-find`, and `find` emit `<n>:`-prefixed lines by default and MUST NOT document `--enable-line-numbers`.
 - **SRS-611**: MUST document in CLI inline help that `files-compress`, `compress`, `files-find`, and `find` emit `<n>:`-prefixed lines by default without any enabling option.
@@ -260,7 +260,7 @@ No explicit performance optimizations identified.
 
 - **SRS-354**: MUST implement the following behavior: Provider `pi` skill installation MUST write `req-<prompt_name>/SKILL.md` files under `~/.pi/agent/skills`.
 
-- **SRS-366**: MUST implement the following behavior: `scripts/test-install.sh` MUST pass `--enable pi` to `scripts/req.sh` during its configuration run and MUST invoke the `install` subcommand for the installation run.
+- **SRS-366**: MUST implement the following behavior: `scripts/test-install.sh` MUST pass `--enable pi` to `scripts/cli-usereq.sh` during its configuration run and MUST invoke the `install` subcommand for the installation run.
 
 - **SRS-367**: MUST implement the following behavior: `scripts/test-install.sh` MUST isolate `HOME` to a disposable directory and delete `~/.pi/agent/skills` inside it before its clean-install execution path.
 
@@ -296,7 +296,7 @@ No explicit performance optimizations identified.
 - **SRS-435**: MUST implement the following behavior: `pyproject.toml` `[project].name` MUST be `cli-usereq`, matching the registered PyPI trusted-publisher project name for repository `Ogekuri/CLI-useReq` and workflow `release-pypi.yml`.
 - **SRS-436**: MUST implement the following behavior: `pyproject.toml` `[project].authors` MUST declare `Ogekuri` as the author.
 - **SRS-437**: MUST implement the following behavior: `pyproject.toml` `[project.urls]` `Homepage` and `Repository` MUST reference the `https://github.com/Ogekuri/CLI-useReq` repository.
-- **SRS-454**: MUST deploy exactly the console-script entry points `req`, `usereq`, and `cli-usereq` declared in `pyproject.toml` `[project.scripts]`, all bound to `usereq.cli:main`.
+- **SRS-454**: MUST deploy exactly the console-script entry points `req` and `cli-usereq` declared in `pyproject.toml` `[project.scripts]`, both bound to `usereq.cli:main`.
 - **SRS-495**: MUST resolve the packaged document-template directory as `src/usereq/resources/templates` and MUST raise an English error when it is absent or contains no non-hidden files.
 - **SRS-497**: MUST bundle the guideline documents as package data under `src/usereq/resources/guidelines`, and the directory MUST contain at least one non-hidden guideline file.
 
@@ -428,6 +428,8 @@ No explicit performance optimizations identified.
 - **SRS-545**: MUST include unit tests in `tests/test_config_cli.py` verifying `--get`, `--set`, `--unset`, `--print`, `--info`, and `--print-raw` behavior, exit codes, stdout/stderr separation, and no mutation on rejection.
 - **SRS-557**: MUST include unit tests in `tests/test_dependency_manifests.py` verifying the SRS-552, SRS-553, SRS-554, and SRS-555 `.gitignore` rules for `dist/`.
 - **SRS-558**: MUST include unit tests in `tests/test_pre_release_check.py` verifying SRS-556 `dist/` independence and SRS-476/SRS-482 temporary build directory lifecycle.
+- **SRS-738**: MUST include unit tests in `tests/test_pre_release_check.py` verifying that the `pre-flight-static-check` stage executes before the build stages and that the pipeline fails at that stage when `cli-usereq` is absent from `PATH`.
+- **SRS-735**: MUST include unit tests in `tests/test_cli.py` verifying that audit-table `Static-Check` cells exceeding 120 display characters wrap onto aligned continuation lines and that every physical table line respects the 120-character width limit.
 - **SRS-565**: MUST include unit tests in `tests/test_build_script.py` verifying SRS-548 dist/ cleanup, SRS-566 git availability, SRS-567 and SRS-569 intermediate removal, SRS-568 git-tracked preservation warnings, and SRS-570 summary and exit-code semantics.
 - **SRS-573**: MUST include unit tests in `tests/test_release_workflow.py` verifying SRS-572 optional pre-built `dist/` consumption and absence of build, dependency-sync, test, and pre-release verification stages.
 - **SRS-583**: MUST include unit tests in `tests/test_files_commands.py` verifying that `summarize` prints the SRS-582 empty-reference payload and exits with code 0 when no supported source file exists.
@@ -469,6 +471,8 @@ No explicit performance optimizations identified.
 - **SRS-584**: MUST resolve each static-check entry's directory-scan capability: a `Command` entry MUST be capable exactly when `cmd` is `cargo`, `cppcheck`, `eslint`, `ruff`, or `pyright`; every other entry MUST NOT be capable.
 - **SRS-585**: MUST persist optional boolean `"scan-by-dir"` per static-check entry; an absent value MUST resolve to true exactly for SRS-584-capable entries and to false otherwise.
 - **SRS-586**: MUST reject `"scan-by-dir": true` on an SRS-584-incapable entry with an English error and no configuration mutation.
+- **SRS-736**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST execute a `pre-flight-static-check` stage in its initial stage sequence before the dependency-sync and build stages, running `cli-usereq static-check --prj-base <PROJECT BASE>` with `<PROJECT BASE>` set to the repository root.
+- **SRS-737**: MUST implement the following behavior: The `pre-flight-static-check` stage MUST resolve `cli-usereq` exclusively from the user system `PATH`, MUST NOT invoke the repository project CLI, and MUST fail the stage when `cli-usereq` is absent from `PATH` or static analysis reports a failure.
 - **SRS-728**: MUST distribute the SRS-424 default static-check configuration as the JSON file `static-check-default-config.json` under `src/usereq/resources/`, shipped as package data per SRS-272 and SRS-274.
 - **SRS-729**: MUST load `static-check-default-config.json` at application bootstrap as the sole source of the SRS-424 default static-check configuration; source code MUST NOT declare any default static-check entry table.
 - **SRS-730**: MUST fail the bootstrap with an English error when `static-check-default-config.json` is missing, unreadable, not a JSON object, keyed outside the SRS-249 canonical language names, or holding a per-language value that is not a non-empty array of entry objects.
@@ -580,6 +584,7 @@ No explicit performance optimizations identified.
 - **SRS-640**: MUST implement the following behavior: The audit-table `Installed` cell MUST render `yes` when the entry `cmd` resolves per SRS-643 and `no` otherwise.
 - **SRS-643**: MUST implement the following behavior: When `--prj-base` is provided, entry installation resolution MUST probe `<prj-base>/node_modules/.bin/<cmd>` as an executable regular file when `shutil.which(cmd)` resolves nothing.
 - **SRS-628**: MUST implement the following behavior: `audit` MUST exit with code 0 after printing the audit table; individual unavailable checkers MUST NOT change the exit code.
+- **SRS-734**: MUST implement the following behavior: The audit table `Static-Check` column MUST use a maximum display width of 120 characters and MUST wrap overflowing command lines onto subsequent table lines.
 
 ## 6. Git Integration and Worktree Management Requirements
 

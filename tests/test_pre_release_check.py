@@ -6,7 +6,7 @@ repositories and a fake uv executable; no network or user paths. Covers successf
 termination, stage failure, tracked-target preservation, temporary build-directory
 lifecycle, dist/ independence, and repair or rejection of stale virtual-environment
 pytest entry points.
-@satisfies SRS-475, SRS-479, SRS-480, SRS-481, SRS-483, SRS-484, SRS-556, SRS-558
+@satisfies SRS-475, SRS-479, SRS-480, SRS-481, SRS-483, SRS-484, SRS-556, SRS-558, SRS-736, SRS-737, SRS-738
 """
 
 import os
@@ -15,6 +15,28 @@ import subprocess  # nosec B404
 from pathlib import Path
 
 import pytest
+
+
+def install_cli_usereq_stub(binary_dir: Path) -> None:
+    """@brief Install a deterministic passing cli-usereq stub into the fake PATH directory.
+    @details The SRS-736 `pre-flight-static-check` stage resolves `cli-usereq` from PATH;
+    the stub accepts exactly the canonical `static-check --prj-base <base>` argv and exits
+    0 so pipeline stages after the pre-flight remain reachable without a real
+    installation, and any argv mismatch fails the stage deterministically.
+    @param binary_dir {Path} Fake PATH directory already holding the uv stub.
+    @return {None} Stub written and made executable.
+    @satisfies SRS-736, SRS-737
+    """
+    stub = binary_dir / "cli-usereq"
+    stub.write_text(
+        "#!/bin/sh\n"
+        "# @brief Emulate the system-installed cli-usereq pre-flight static analysis.\n"
+        "# @details Accepts exactly 'static-check --prj-base <base>'; exit 0 on match.\n"
+        '[ "$1" = "static-check" ] && [ "$2" = "--prj-base" ] && [ -n "$3" ] || exit 64\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
 
 
 @pytest.mark.parametrize(
@@ -92,6 +114,7 @@ def test_pre_release_cleanup_preserves_only_tracked_cache(
         encoding="utf-8",
     )
     uv.chmod(0o755)
+    install_cli_usereq_stub(binary_dir)
     # @brief Isolate subprocess HOME, temporary build root, Git config, and PATH lookup.
     temp_root = tmp_path / "tmp"
     temp_root.mkdir()
@@ -198,6 +221,7 @@ def test_pre_release_check_leaves_dist_directory_untouched(tmp_path: Path) -> No
         encoding="utf-8",
     )
     uv.chmod(0o755)
+    install_cli_usereq_stub(binary_dir)
     # @brief Isolate subprocess HOME, temporary build root, Git config, and PATH lookup.
     temp_root = tmp_path / "tmp"
     temp_root.mkdir()
@@ -335,6 +359,7 @@ def test_pre_release_check_stale_venv_pytest_entry_point(
         encoding="utf-8",
     )
     uv.chmod(0o755)
+    install_cli_usereq_stub(binary_dir)
     # @brief Isolate subprocess HOME, temporary build root, Git config, and PATH lookup.
     temp_root = tmp_path / "tmp"
     temp_root.mkdir()
@@ -371,3 +396,128 @@ def test_pre_release_check_stale_venv_pytest_entry_point(
         assert "still targets a foreign interpreter" in result.stderr  # nosec B101
         assert "stage unit-tests" not in result.stdout  # nosec B101
         assert shebang == f"#!{foreign_python}"  # nosec B101
+
+
+@pytest.mark.parametrize(
+    ("cli_usereq_available",),
+    [(True,), (False,)],
+    ids=["available", "absent"],
+)
+def test_pre_release_check_preflight_static_check_stage(
+    tmp_path: Path, cli_usereq_available: bool,
+) -> None:
+    """@brief Gate the release pipeline on the system cli-usereq pre-flight static check.
+    @details Level 1 regression for SRS-736/SRS-737/SRS-738: with a deterministic
+    `cli-usereq` stub accepting the canonical `static-check --prj-base <base>` argv, the
+    `pre-flight-static-check` stage executes before the dependency-sync and build stages
+    and the pipeline succeeds; when `cli-usereq` is absent from PATH the pipeline stops
+    at that stage with the canonical first-failure diagnostic and never reaches a later
+    stage. Arrange an isolated repository with a fake uv stub and resolve `cli-usereq`
+    exclusively through the constructed PATH. Complexity O(1) plus one subprocess
+    pipeline execution; all writes stay under tmp_path.
+    @param tmp_path {Path} Pytest-owned disposable filesystem root.
+    @param cli_usereq_available {bool} Install the cli-usereq stub into the fake PATH.
+    @return {None} Completes when the observable pipeline outcome is asserted.
+    @throws {AssertionError} When stage ordering, gating, or exit status violates the
+        documented pre-flight behavior.
+    @satisfies SRS-736, SRS-737, SRS-738
+    """
+    # @brief Arrange the isolated repository, script copy, and the artifact-writing uv stub.
+    repository = tmp_path / "repository"
+    scripts = repository / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "pre-release-check.sh"
+    shutil.copyfile(
+        Path(__file__).resolve().parents[1] / "scripts/pre-release-check.sh",
+        script,
+    )
+    shutil.copyfile(
+        Path(__file__).resolve().parents[1] / "scripts/build.sh",
+        scripts / "build.sh",
+    )
+    (scripts / "build.sh").chmod(0o755)
+    for directory in ("src", "tests", ".venv"):
+        (repository / directory).mkdir()
+    subprocess.run(  # nosec B603 B607
+        ["git", "init", "--quiet", str(repository)], check=True,
+        capture_output=True,
+    )
+    binary_dir = tmp_path / "bin"
+    binary_dir.mkdir()
+    uv = binary_dir / "uv"
+    uv.write_text(
+        "#!/bin/sh\n"
+        "# @brief Emulate uv stage outcomes without network access.\n"
+        "# @details Build writes two fixture files into --outdir; every other stage succeeds.\n"
+        "# @return Exit status 0.\n"
+        "outdir=\"\"\n"
+        "prev=\"\"\n"
+        "for arg in \"$@\"; do\n"
+        "  [ \"$prev\" = \"--outdir\" ] && outdir=\"$arg\"\n"
+        "  prev=\"$arg\"\n"
+        "done\n"
+        'case "$*" in\n'
+        "  sync*) exit 0 ;;\n"
+        '  *" -m build "*)\n'
+        '    [ -n "$outdir" ] || exit 1\n'
+        '    mkdir -p "$outdir"\n'
+        '    touch "$outdir/package.tar.gz" "$outdir/package.whl" ;;\n'
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    if cli_usereq_available:
+        install_cli_usereq_stub(binary_dir)
+    # @brief Deterministic tool-only directory holding exactly the interpreter and the
+    # coreutils the script needs before the pre-flight stage, so the absent case cannot
+    # resolve a real system cli-usereq while the script keeps executing.
+    tool_dir = tmp_path / "toolbin"
+    tool_dir.mkdir()
+    for tool in ("bash", "readlink", "dirname"):
+        tool_path = shutil.which(tool)
+        assert tool_path is not None, f"required tool not found on PATH: {tool}"  # nosec B101
+        os.symlink(tool_path, tool_dir / tool)
+    # @brief Isolate subprocess HOME, temporary build root, Git config, and PATH lookup;
+    # the absent case resolves cli-usereq through the constructed PATH only.
+    temp_root = tmp_path / "tmp"
+    temp_root.mkdir()
+    environment = dict(os.environ)
+    environment.update({
+        "HOME": str(tmp_path),
+        "TMPDIR": str(temp_root),
+        "BASH_ENV": os.devnull,
+        "ENV": os.devnull,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "PATH": str(binary_dir) + os.pathsep + str(tool_dir)
+        if not cli_usereq_available
+        else str(binary_dir) + os.pathsep + os.defpath,
+    })
+
+    # @brief Act through the public shell interface from a foreign directory.
+    result = subprocess.run(  # nosec B603 B607
+        ["bash", str(script), "--allow-dirty"], cwd=tmp_path,
+        env=environment, capture_output=True, text=True, check=False,
+    )
+
+    # @brief Assert pre-flight stage ordering, gating, and exit status.
+    if cli_usereq_available:
+        assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+        assert "Pre-release check passed." in result.stdout  # nosec B101
+        assert (
+            result.stdout.index("stage pre-flight-static-check")
+            < result.stdout.index("stage dependency-sync")
+            < result.stdout.index("stage build")
+        )  # nosec B101
+    else:
+        assert result.returncode == 1, result.stdout + result.stderr  # nosec B101
+        assert (
+            "Pre-release check failed at stage pre-flight-static-check."
+            in result.stderr
+        )  # nosec B101
+        assert (
+            "ERROR: cli-usereq command not found in PATH" in result.stderr
+        )  # nosec B101
+        assert "stage dependency-sync" not in result.stdout  # nosec B101
+        assert "stage build" not in result.stdout  # nosec B101

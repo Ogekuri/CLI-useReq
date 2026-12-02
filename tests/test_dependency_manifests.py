@@ -1,5 +1,5 @@
 """@brief Validate repository dependency manifest invariants.
-@details Enforces alignment between uv.lock and packaging metadata plus req.sh invocation semantics for uv-based execution behavior. Includes package-data coverage validation for resource subdirectories.
+@details Enforces alignment between uv.lock and packaging metadata plus cli-usereq.sh invocation semantics for uv-based execution behavior. Includes package-data coverage validation for resource subdirectories.
 @satisfies SRS-055
 @satisfies SRS-056
 @satisfies SRS-342
@@ -26,7 +26,7 @@ REQUIREMENTS_PATH = REPO_ROOT / "requirements.txt"
 UV_LOCK_PATH = REPO_ROOT / "uv.lock"
 GITIGNORE_PATH = REPO_ROOT / ".gitignore"
 PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
-REQ_SCRIPT_PATH = REPO_ROOT / "scripts" / "req.sh"
+REQ_SCRIPT_PATH = REPO_ROOT / "scripts" / "cli-usereq.sh"
 README_PATH = REPO_ROOT / "README.md"
 RESOURCES_DIR = REPO_ROOT / "src" / "usereq" / "resources"
 REQUIRED_OPERATIONAL_RESOURCE_SUBDIRS = {
@@ -150,15 +150,18 @@ def test_pyproject_dependencies_exclude_ruff_and_pyright() -> None:
 
 
 def test_req_sh_executes_cli_with_uv_run() -> None:
-    """@brief Validate req.sh executes CLI through uv-managed runtime without virtualenv bootstrap.
-    @details Confirms req.sh forwards CLI arguments unchanged through `uv run`,
-    executes `python -m usereq.cli`, and does not create or activate `.venv` manually.
+    """@brief Validate cli-usereq.sh executes the cli-usereq program through uv runtime.
+    @details Confirms cli-usereq.sh forwards CLI arguments unchanged through `uv run`,
+    invokes the long `cli-usereq` program name instead of the module form or the short
+    `req` name, and does not create or activate `.venv` manually.
     @return {None} No return value.
+    @satisfies SRS-056
     """
 
     content = REQ_SCRIPT_PATH.read_text(encoding="utf-8")
     assert "exec uv run" in content  # nosec B101
-    assert "python -m usereq.cli" in content  # nosec B101
+    assert 'cli-usereq "$@"' in content  # nosec B101
+    assert "python -m usereq.cli" not in content  # nosec B101
     assert '"$@"' in content  # nosec B101
     assert "virtualenv" not in content  # nosec B101
     assert "pip install -r" not in content  # nosec B101
@@ -169,8 +172,8 @@ def test_req_sh_executes_cli_with_uv_run() -> None:
 
 
 def test_req_sh_forwards_git_base_argument(tmp_path: Path) -> None:
-    """@brief Verify req.sh forwards the mandatory --git-base argument unchanged.
-    @details Executes req.sh from an isolated non-git directory and calls
+    """@brief Verify cli-usereq.sh forwards the mandatory --git-base argument unchanged.
+    @details Executes cli-usereq.sh from an isolated non-git directory and calls
     `git-check --git-base <target>`; expected behavior is failure with the git
     resolution diagnostic because the forwarded base is not inside a git repository.
     @param tmp_path {Path} Pytest-provided isolated temporary directory.

@@ -15,4 +15,4 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 PYTHONPATH="${BASE_DIR}/src:${PYTHONPATH:-}" \
-  exec uv run --project "${BASE_DIR}" python -m usereq.cli "$@"
+  exec uv run --project "${BASE_DIR}" cli-usereq "$@"

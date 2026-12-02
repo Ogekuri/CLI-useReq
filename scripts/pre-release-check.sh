@@ -10,18 +10,22 @@
 # 1. `environment`: verify the `uv` command is executable (SRS-473).
 # 2. `worktree-cleanliness`: abort when `git status --porcelain` reports any entry,
 #    unless `--allow-dirty` was supplied (SRS-474).
-# 3. `dependency-sync`: run `uv sync --frozen` against the canonical SRS-055 lockfile and
+# 3. `pre-flight-static-check`: run the `cli-usereq` command resolved from the user
+#    system PATH as `cli-usereq static-check --prj-base <repository root>`; the stage
+#    never invokes the repository project CLI through uv and fails when `cli-usereq`
+#    is absent from PATH or the static analysis fails (SRS-736, SRS-737).
+# 4. `dependency-sync`: run `uv sync --frozen` against the canonical SRS-055 lockfile and
 #    repair stale `.venv/bin/pytest` entry points that target foreign interpreters left
 #    behind by a copied or relocated virtual environment (SRS-475, SRS-479).
-# 4. `build`: create a script-owned temporary directory outside the repository `dist/`
+# 5. `build`: create a script-owned temporary directory outside the repository `dist/`
 #    directory, generate the sdist and wheel into it through the canonical frozen-lock
 #    `uv run --frozen --with build python -m build --outdir <tmpdir>` command mirroring
 #    `.github/workflows/release-pypi.yml` (SRS-476, SRS-574), then verify that at least one
 #    `.tar.gz` and one `.whl` artifact exist inside that temporary directory (SRS-477).
-# 5. `static-analysis`: run the project `static-check` command with `--prj-base` on the
+# 6. `static-analysis`: run the project `static-check` command with `--prj-base` on the
 #    repository root (SRS-478).
-# 6. `unit-tests`: run the full unit-test suite through `uv run pytest` (SRS-479).
-# 7. `cleanup` (EXIT trap): on every termination path remove the temporary build directory,
+# 7. `unit-tests`: run the full unit-test suite through `uv run pytest` (SRS-479).
+# 8. `cleanup` (EXIT trap): on every termination path remove the temporary build directory,
 #    `build/`, `.pytest_cache/`, `.ruff_cache/`, `src/*.egg-info`, and `src/`- or
 #    `tests/`-scoped `__pycache__` directories so the repository is left with only git-tracked
 #    files, the uv-managed `.venv` environment, and the pre-existing `dist/` directory content
@@ -36,17 +40,18 @@
 # @param[in] $1 Optional literal `--allow-dirty` flag skipping the `worktree-cleanliness` gate (SRS-472).
 # @retval 0 Every stage succeeded and `Pre-release check passed.` was printed.
 # @retval 1 A stage failed, `uv` is unavailable, or an unknown argument was supplied.
-# @warning Requires `bash`, `git`, and the Astral `uv` tool; network access is required by the
+# @warning Requires `bash`, `git`, the Astral `uv` tool, and the system-installed
+#          `cli-usereq` command resolved on the user PATH; network access is required by the
 #          build isolation and dependency resolution steps.
-# @see scripts/req.sh
-# @satisfies SRS-471, SRS-472, SRS-473, SRS-474, SRS-475, SRS-476, SRS-477, SRS-478, SRS-479, SRS-480, SRS-481, SRS-482, SRS-483, SRS-484, SRS-556, SRS-574
+# @see scripts/cli-usereq.sh
+# @satisfies SRS-471, SRS-472, SRS-473, SRS-474, SRS-475, SRS-476, SRS-477, SRS-478, SRS-479, SRS-480, SRS-481, SRS-482, SRS-483, SRS-484, SRS-556, SRS-574, SRS-736, SRS-737
 ##
 
 set -euo pipefail
 
 ##
 # @brief Resolve the absolute repository root from this script filesystem location.
-# @details Mirrors the resolution logic of `scripts/req.sh`: canonicalize `$0` through
+# @details Mirrors the resolution logic of `scripts/cli-usereq.sh`: canonicalize `$0` through
 # `readlink -f`, derive the script directory, and step one level up. All stages execute
 # with this root so the caller working directory never influences behavior (SRS-471).
 # @return Prints nothing; sets the global `BASE_DIR` variable to the absolute repository root.
@@ -217,6 +222,28 @@ ensure_venv_pytest_entry_point_local() {
 }
 
 ##
+# @brief Stage `pre-flight-static-check`: run the system-installed cli-usereq static analysis.
+# @details Resolves the `cli-usereq` command exclusively from the user system PATH through
+# `command -v` and never invokes the repository project CLI through uv (SRS-737). A missing
+# `cli-usereq` emits an English error on stderr and fails the stage; otherwise the stage
+# executes `cli-usereq static-check --prj-base <repository root>` (SRS-736) so the installed
+# release audits the current source tree before any dependency-sync or build stage runs, and
+# any non-zero static-check exit code propagates as a stage failure through `run_stage`
+# (SRS-480). Complexity: O(1) resolution plus the static-check execution. Side effects:
+# stdout/stderr emission from the child static-check process; no repository file is modified
+# (SRS-481).
+# @return Returns 0 when the system static analysis passes; returns 1 when `cli-usereq` is
+#         absent from PATH or the static analysis fails.
+# @satisfies SRS-736, SRS-737, SRS-481
+run_preflight_static_check() {
+  if ! command -v cli-usereq >/dev/null 2>&1; then
+    echo "ERROR: cli-usereq command not found in PATH; install it with 'uv tool install cli-usereq'" >&2
+    return "${PRERELEASE_CHECK_ERROR_EXIT_CODE}"
+  fi
+  cli-usereq static-check --prj-base "${BASE_DIR}"
+}
+
+##
 # @brief Stage `dependency-sync`: synchronize the frozen lockfile and guard entry points.
 # @details Runs the canonical SRS-475 `uv sync --frozen` command against the SRS-055
 # lockfile, propagates any synchronization failure status, and then enforces a
@@ -338,6 +365,7 @@ cd "${BASE_DIR}"
 
 run_stage "environment" check_uv_available
 run_stage "worktree-cleanliness" check_worktree_clean
+run_stage "pre-flight-static-check" run_preflight_static_check
 run_stage "dependency-sync" sync_dependencies
 run_stage "build" build_distribution_artifacts
 run_stage "static-analysis" run_static_analysis

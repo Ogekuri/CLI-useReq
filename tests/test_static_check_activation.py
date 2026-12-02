@@ -246,6 +246,13 @@ _AUDIT_ROW_RE = re.compile(
 @brief Regex extracting one `(Language, Static-Check, Installed)` audit-table row (SRS-625).
 """
 
+_AUDIT_CONTINUATION_RE = re.compile(r"^│\s*│\s*(?P<fragment>.+?)\s*│\s*│$")
+"""!
+@brief Regex extracting one SRS-734 wrapped Static-Check continuation line (SRS-734).
+@details Continuation lines carry an empty Language cell and an empty Installed cell;
+  the wrapped Static-Check fragment continues the owning logical row's command label.
+"""
+
 
 def entry_command_label(entry: dict[str, Any]) -> str:
     """!
@@ -291,18 +298,32 @@ def display_header_tokens(argv: list[str]) -> tuple[str, ...]:
 
 def parse_audit_rows(output: str) -> list[tuple[str, str, str]]:
     """!
-    @brief Extract the audit-table data rows from captured `audit` stdout.
+    @brief Extract the audit-table logical data rows from captured `audit` stdout.
     @param output {str} Complete captured stdout of one `audit` execution.
     @return {List[Tuple[str, str, str]]} One `(language, command, installed)` tuple per
-      table row (SRS-625).
+      logical table row (SRS-625), with SRS-734 wrapped Static-Check fragments merged
+      back into the owning row.
+    @details Continuation lines carry an empty Language cell and an empty Installed
+      cell; fragments join with one space, or with no separator when the previous
+      fragment fills the SRS-734 120-character wrap width (mid-word continuation).
     """
     rows: list[tuple[str, str, str]] = []
+    fragment_lengths: list[int] = []
     for line in output.splitlines():
         match = _AUDIT_ROW_RE.match(line)
         if match:
             rows.append(
                 (match.group("language"), match.group("command"), match.group("installed"))
             )
+            fragment_lengths.append(len(match.group("command")))
+            continue
+        continuation = _AUDIT_CONTINUATION_RE.match(line)
+        if continuation and rows:
+            fragment = continuation.group("fragment")
+            glue = "" if fragment_lengths[-1] >= 120 else " "
+            language, command, installed = rows[-1]
+            rows[-1] = (language, f"{command}{glue}{fragment}", installed)
+            fragment_lengths[-1] = len(fragment)
     return rows
 
 

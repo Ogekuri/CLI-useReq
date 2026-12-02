@@ -2498,9 +2498,10 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
 
 
 class TestAuditCommand(HomeIsolatedTestCase):
-    """SRS-621..SRS-630: audit subcommand auditing static-check tool installation."""
+    """SRS-621..SRS-630, SRS-734, SRS-735: audit subcommand auditing static-check tool installation."""
 
     AUDIT_HEADING = "Static Checks Installation Audit"
+    AUDIT_WRAP_WIDTH = 120
 
     def setUp(self) -> None:
         super().setUp()
@@ -2518,13 +2519,28 @@ class TestAuditCommand(HomeIsolatedTestCase):
         config_path.write_text(json.dumps(payload), encoding="utf-8")
 
     def audit_table_rows(self, output: str) -> list[list[str]]:
-        """Extract the audit-table rows (header first) from captured stdout."""
+        """Extract the audit-table logical rows (header first) from captured stdout.
+
+        SRS-734 continuation lines carry an empty Language cell and an empty Installed
+        cell; their Static-Check fragments merge back into the owning logical row,
+        concatenating without a separator when the previous fragment fills the wrap
+        width (mid-word continuation) and joining with one space otherwise.
+        """
         section = output.split(self.AUDIT_HEADING, 1)[1]
-        return [
-            [cell.strip() for cell in line.split("\u2502")[1:-1]]
-            for line in section.splitlines()
-            if line.startswith("\u2502 ")
-        ]
+        rows: list[list[str]] = []
+        fragment_lengths: list[int] = []
+        for line in section.splitlines():
+            if not line.startswith("\u2502 "):
+                continue
+            cells = [cell.strip() for cell in line.split("\u2502")[1:-1]]
+            if rows and not cells[0] and not cells[-1]:
+                glue = "" if fragment_lengths[-1] >= self.AUDIT_WRAP_WIDTH else " "
+                rows[-1][1] = f"{rows[-1][1]}{glue}{cells[1]}"
+                fragment_lengths[-1] = len(cells[1])
+            else:
+                rows.append(cells)
+                fragment_lengths.append(len(cells[1]))
+        return rows
 
     def make_executable(self, name: str) -> Path:
         """Create one deterministic passing executable stub in a private bin directory."""
@@ -2722,6 +2738,54 @@ class TestAuditCommand(HomeIsolatedTestCase):
             ["Zig", "zig ast-check"],
         ):
             self.assertIn(expected_pair, pairs)
+
+    def test_audit_wraps_static_check_column_at_120(self) -> None:
+        """SRS-734/SRS-735: long Static-Check commands wrap onto aligned continuation lines.
+
+        expected_output: a configured Command entry whose complete command exceeds 120
+        display characters renders as one logical row spanning multiple physical lines,
+        every physical Static-Check cell stays within the 120-character width limit, the
+        joined fragments reproduce the complete command, and continuation lines carry
+        empty Language and Installed cells.
+        """
+        # Arrange: one Command entry whose complete command exceeds the wrap width.
+        long_params = [f"--param-{index:02d}-{'v' * 14}" for index in range(12)]
+        expected_command = "usereq-audit-wrap-cmd " + " ".join(long_params)
+        self.assertGreater(len(expected_command), 120)
+        self.seed_static_check_config(
+            {
+                "Python": [
+                    {
+                        "module": "Command",
+                        "cmd": "usereq-audit-wrap-cmd",
+                        "params": long_params,
+                    }
+                ]
+            }
+        )
+        # Act: run the audit and capture the physical table lines.
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["audit"])
+        # Assert: exit 0, multi-line row, width limit, lossless reconstruction.
+        self.assertEqual(rc, 0)
+        section = mock_stdout.getvalue().split(self.AUDIT_HEADING, 1)[1]
+        data_rows = [
+            [cell.strip() for cell in line.split("\u2502")[1:-1]]
+            for line in section.splitlines()
+            if line.startswith("\u2502 ")
+        ][1:]
+        self.assertGreater(len(data_rows), 1)
+        self.assertEqual(data_rows[0][0], "Python")
+        self.assertEqual(data_rows[0][2], "no")
+        for continuation in data_rows[1:]:
+            self.assertEqual(continuation[0], "")
+            self.assertEqual(continuation[2], "")
+        for row in data_rows:
+            self.assertLessEqual(len(row[1]), self.AUDIT_WRAP_WIDTH)
+        self.assertEqual(" ".join(row[1] for row in data_rows), expected_command)
+        # The logical-row view merges continuation fragments into one row.
+        rows = self.audit_table_rows(mock_stdout.getvalue())
+        self.assertEqual(rows[1], ["Python", expected_command, "no"])
 
     def test_audit_resolves_default_python_commands_through_path(self) -> None:
         """SRS-624/SRS-675/SRS-677: default pyright and ruff rows resolve through PATH.
