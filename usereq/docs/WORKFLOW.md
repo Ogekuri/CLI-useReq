@@ -2,7 +2,7 @@
 - `PROC:main`
   - `type`: `Process`
   - `parent_process`: `-`
-  - `role`: `CLI orchestration for user-level provider skills installation, global configuration persistence and schema CLI tree rendering, command-line project/git base resolution with one-time legacy per-project configuration migration, source analysis, compression, token counting, static-check dispatch, static-check installation auditing, git integration, and worktree management`
+  - `role`: `CLI orchestration for user-level provider skills installation, global configuration persistence and schema CLI tree rendering with packaged-resource bootstrap loading of the default static-check configuration from static-check-default-config.json, command-line project/git base resolution with one-time legacy per-project configuration migration, source analysis, compression, token counting, static-check dispatch, static-check installation auditing, git integration, and worktree management`
   - `entrypoints`: `main(argv: Optional[list[str]] = None) -> int`
   - `defining_files`: `src/usereq/cli.py`
   - `threads`: `no explicit threads detected`
@@ -54,7 +54,7 @@
 - **Type**: Process
 - **Parent Process**: `-`
 - **Entrypoint(s)**: `main(argv: Optional[list[str]] = None) -> int` [`src/usereq/cli.py`]
-- **Lifecycle/Trigger**: starts on OS process invocation (`req`, `usereq`, `cli-usereq`) or module execution (`python -m usereq.cli`), executes argument parsing and one command path, exits with integer status code.
+- **Lifecycle/Trigger**: starts on OS process invocation (`req`, `usereq`, `cli-usereq`) or module execution (`python -m usereq.cli`), executes argument parsing and one command path, exits with integer status code; the module-import bootstrap evaluates `load_default_static_check_config(...)` to initialize `DEFAULT_STATIC_CHECK` from the packaged `static-check-default-config.json` resource before argument parsing, failing the process with an English error on a missing or structurally invalid resource (SRS-728, SRS-729, SRS-730).
 - **Internal Call-Trace Tree**
   - `main(...)`: command router and execution coordinator [`src/usereq/cli.py`]
     - `maybe_notify_newer_version(timeout_seconds=RELEASE_CHECK_TIMEOUT_SECONDS)`: perform startup online PyPI release-check before argument parsing and validation; `main(...)` enables `FORCE_ONLINE_RELEASE_CHECK` for `--ver`/`--version` to bypass idle-gating and reuses the fetched PyPI version for the `--ver` output; successful HTTP validation persists a fixed 3600-second idle-delay; every failure rewrites idle-state JSON; API call failures persist a fixed 86400-second idle-delay and other failures persist the default 3600-second idle-delay [`src/usereq/cli.py`]

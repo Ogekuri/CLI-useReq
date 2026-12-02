@@ -57,6 +57,7 @@ usereq = [
   "resources/prompts/*",
   "resources/templates/*",
   "resources/prompts-version.txt",
+  "resources/static-check-default-config.json",
 ]
 
 [tool.pytest.ini_options]

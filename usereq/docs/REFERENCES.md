@@ -2079,52 +2079,56 @@ details (SRS-522, SRS-525, SRS-540).
 
 ---
 
-# config_schema.py | Python | 617L | 21 symbols | 3 imports | 29 comments
+# config_schema.py | Python | 425L | 23 symbols | 5 imports | 31 comments
 > Path: `src/usereq/config_schema.py`
 - @brief Canonical configuration schema for the user-global useReq configuration file.
 - @details Single source of truth for the persisted configuration parameter set: section and
 parameter tokens, node kinds, defaults, constraints, and canonical paths. The path resolver,
 typed value parser, tree renderer, and help generator of `usereq.config_cli` consume this
 schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain duplicated
-parameter lists (SRS-521, SRS-542).
+parameter lists (SRS-521, SRS-542). The default `static-check` map is not declared in code:
+it is loaded once at application bootstrap from the packaged resource
+`static-check-default-config.json` beside this module (SRS-728, SRS-729).
 @author useReq
 @version 0.75.3
 
 ## Imports
 ```
 from __future__ import annotations
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 ```
 
 ## Definitions
 
-- var `KIND_SECTION = "section"` (L18)
-- var `KIND_STRING = "string"` (L21)
+- var `KIND_SECTION = "section"` (L22)
+- var `KIND_STRING = "string"` (L25)
 - @brief Schema node kind for a named configuration section (SRS-523)."""
-- var `KIND_BOOLEAN = "boolean"` (L24)
+- var `KIND_BOOLEAN = "boolean"` (L28)
 - @brief Schema node kind for a plain text value (SRS-521)."""
-- var `KIND_ARRAY = "array"` (L27)
+- var `KIND_ARRAY = "array"` (L31)
 - @brief Schema node kind for a JSON boolean value (SRS-521)."""
-- var `KIND_MAP = "map"` (L30)
+- var `KIND_MAP = "map"` (L34)
 - @brief Schema node kind for an ordered list value (SRS-533, SRS-534)."""
-- var `KIND_DICTIONARY = "dictionary"` (L33)
+- var `KIND_DICTIONARY = "dictionary"` (L37)
 - @brief Schema node kind for a dynamic string-keyed dictionary value (SRS-521)."""
-- var `DEFAULT_DOCS_DIR = "usereq/docs"` (L39)
+- var `DEFAULT_DOCS_DIR = "usereq/docs"` (L43)
 - @brief Sentinel marking a schema node without a declared default value (SRS-536)."""
-- var `DEFAULT_TESTS_DIR = "tests"` (L42)
+- var `DEFAULT_TESTS_DIR = "tests"` (L46)
 - @brief Default docs-dir value when the configuration stores no docs-dir entry (SRS-359)."""
-- var `DEFAULT_SRC_DIRS = ("src",)` (L45)
+- var `DEFAULT_SRC_DIRS = ("src",)` (L49)
 - @brief Default tests-dir value when the configuration stores no tests-dir entry (SRS-361)."""
-- var `DEFAULT_AUTO_INSTALL = True` (L48)
+- var `DEFAULT_AUTO_INSTALL = True` (L52)
 - @brief Default src-dir list when the configuration stores no src-dir entry (SRS-362)."""
-- var `VALID_PROVIDER_NAMES = (` (L51)
+- var `VALID_PROVIDER_NAMES = (` (L55)
 - @brief Default auto-install state when the configuration stores no entry (SRS-420)."""
-- var `STATIC_CHECK_LANGUAGES = (` (L73)
+- var `STATIC_CHECK_LANGUAGES = (` (L77)
 - @brief Short English meaning rendered by the providers `Allowed Values` table (SRS-538)."""
-- var `STATIC_CHECK_MODULES = ("Command",)` (L97)
+- var `STATIC_CHECK_MODULES = ("Command",)` (L101)
 - @brief Canonical static-check language keys usable as `static-check` map keys (SRS-249, SRS-540)."""
-### fn `def static_check_dir_scan_default(module: Any, cmd: Any = None) -> bool` (L106-121)
+### fn `def static_check_dir_scan_default(module: Any, cmd: Any = None) -> bool` (L110-125)
 - @brief Command `cmd` binaries supporting recursive directory-scan execution (SRS-584)."""
 - @brief Resolve the default directory-scan mode of one static-check entry.
 - @details Capability table: a `Command` entry is capable exactly when `cmd` is `cargo`, `cppcheck`, `eslint`, `ruff`, or `pyright`; every other module token and non-string tokens are never capable (SRS-584). Complexity: O(1). No side effects.
@@ -2133,21 +2137,30 @@ from typing import Any
 - @return {bool} True exactly for SRS-584 directory-scan-capable entries, False otherwise.
 - @satisfies SRS-584, SRS-585
 
-### class `class SchemaNode` `@dataclass(frozen=True)` (L408-439)
+- var `DEFAULT_STATIC_CHECK_CONFIG_FILENAME = "static-check-default-config.json"` (L126)
+### fn `def load_default_static_check_config(` (L137-138)
+- @brief File name of the packaged JSON resource holding the default static-check configuration.
+- @details Distributed under `src/usereq/resources/` and shipped as package data (SRS-272,
+SRS-274). `load_default_static_check_config` resolves the file lexically beside this
+module and parses it once at application bootstrap to initialize `DEFAULT_STATIC_CHECK`
+(SRS-728, SRS-729).
+- @satisfies SRS-728, SRS-729
+
+### class `class SchemaNode` `@dataclass(frozen=True)` (L216-247)
 - @brief Typed schema node describing one configuration token or collection element.
 - @details Nodes form an ordered tree rooted at `CONFIG_SECTION`. A node carries the exact canonical token, the node kind, a concise English description, the textual type label and constraints used by `--info`, the typed default (or `NO_DEFAULT`), enumeration metadata, and the child collection definitions used by validation and rendering (SRS-521, SRS-522, SRS-538).
-- fn `def has_default(self) -> bool` (L435-439)
+- fn `def has_default(self) -> bool` (L243-247)
   - @brief Return True when the node declares a typed default value (SRS-536).
 
-### fn `def _entry_fields() -> tuple[SchemaNode, ...]` `priv` (L440-489)
+### fn `def _entry_fields() -> tuple[SchemaNode, ...]` `priv` (L248-297)
 - @brief Build the fixed field set of one static-check dictionary entry (SRS-540).
 - @return {tuple[SchemaNode, ...]} Ordered `module`, `cmd`, `params`, and `scan-by-dir` field nodes.
 
-- var `CONFIG_SECTION = SchemaNode(` (L510)
+- var `CONFIG_SECTION = SchemaNode(` (L318)
 - @brief Array of static-check entries stored under one canonical language key (SRS-540)."""
-- var `ROOT_LABEL = "Application_Configuration"` (L587)
+- var `ROOT_LABEL = "Application_Configuration"` (L395)
 - @brief Root schema section holding every persisted configuration parameter (SRS-521)."""
-### fn `def find_field(node: SchemaNode, token: str) -> SchemaNode | None` (L594-608)
+### fn `def find_field(node: SchemaNode, token: str) -> SchemaNode | None` (L402-416)
 - @brief Canonical persisted configuration keys in schema order (SRS-288, SRS-521)."""
 - @brief Look up one ordered child field of a section or dictionary node.
 - @details Matching is case-sensitive and byte-exact so path resolution never depends on displayed labels or decorative text (SRS-520, SRS-522).
@@ -2155,7 +2168,7 @@ from typing import Any
 - @param token {str} Exact canonical field token to resolve.
 - @return {Optional[SchemaNode]} Matching field node, or None when the token is unknown.
 
-### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L609-618)
+### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L417-426)
 - @brief Join canonical path tokens with the colon separator.
 - @details Empty tokens are rejected by the resolver, so joining never produces an ambiguous empty path segment (SRS-520).
 - @param tokens {tuple[str, ...]} Ordered canonical path tokens without the virtual root.
@@ -2164,27 +2177,29 @@ from typing import Any
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
 |---|---|---|---|---|
-|`KIND_SECTION`|var|pub|18||
-|`KIND_STRING`|var|pub|21||
-|`KIND_BOOLEAN`|var|pub|24||
-|`KIND_ARRAY`|var|pub|27||
-|`KIND_MAP`|var|pub|30||
-|`KIND_DICTIONARY`|var|pub|33||
-|`DEFAULT_DOCS_DIR`|var|pub|39||
-|`DEFAULT_TESTS_DIR`|var|pub|42||
-|`DEFAULT_SRC_DIRS`|var|pub|45||
-|`DEFAULT_AUTO_INSTALL`|var|pub|48||
-|`VALID_PROVIDER_NAMES`|var|pub|51||
-|`STATIC_CHECK_LANGUAGES`|var|pub|73||
-|`STATIC_CHECK_MODULES`|var|pub|97||
-|`static_check_dir_scan_default`|fn|pub|106-121|def static_check_dir_scan_default(module: Any, cmd: Any =...|
-|`SchemaNode`|class|pub|408-439|class SchemaNode|
-|`SchemaNode.has_default`|fn|pub|435-439|def has_default(self) -> bool|
-|`_entry_fields`|fn|priv|440-489|def _entry_fields() -> tuple[SchemaNode, ...]|
-|`CONFIG_SECTION`|var|pub|510||
-|`ROOT_LABEL`|var|pub|587||
-|`find_field`|fn|pub|594-608|def find_field(node: SchemaNode, token: str) -> SchemaNod...|
-|`canonical_path`|fn|pub|609-618|def canonical_path(tokens: tuple[str, ...]) -> str|
+|`KIND_SECTION`|var|pub|22||
+|`KIND_STRING`|var|pub|25||
+|`KIND_BOOLEAN`|var|pub|28||
+|`KIND_ARRAY`|var|pub|31||
+|`KIND_MAP`|var|pub|34||
+|`KIND_DICTIONARY`|var|pub|37||
+|`DEFAULT_DOCS_DIR`|var|pub|43||
+|`DEFAULT_TESTS_DIR`|var|pub|46||
+|`DEFAULT_SRC_DIRS`|var|pub|49||
+|`DEFAULT_AUTO_INSTALL`|var|pub|52||
+|`VALID_PROVIDER_NAMES`|var|pub|55||
+|`STATIC_CHECK_LANGUAGES`|var|pub|77||
+|`STATIC_CHECK_MODULES`|var|pub|101||
+|`static_check_dir_scan_default`|fn|pub|110-125|def static_check_dir_scan_default(module: Any, cmd: Any =...|
+|`DEFAULT_STATIC_CHECK_CONFIG_FILENAME`|var|pub|126||
+|`load_default_static_check_config`|fn|pub|137-138|def load_default_static_check_config(|
+|`SchemaNode`|class|pub|216-247|class SchemaNode|
+|`SchemaNode.has_default`|fn|pub|243-247|def has_default(self) -> bool|
+|`_entry_fields`|fn|priv|248-297|def _entry_fields() -> tuple[SchemaNode, ...]|
+|`CONFIG_SECTION`|var|pub|318||
+|`ROOT_LABEL`|var|pub|395||
+|`find_field`|fn|pub|402-416|def find_field(node: SchemaNode, token: str) -> SchemaNod...|
+|`canonical_path`|fn|pub|417-426|def canonical_path(tokens: tuple[str, ...]) -> str|
 
 
 ---

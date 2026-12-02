@@ -290,7 +290,7 @@ No explicit performance optimizations identified.
 - **SRS-572**: MUST implement the following behavior: The release workflow MUST obtain every release asset exclusively from the tagged commit `dist/` directory and MUST NOT execute any build, dependency-sync, test, or pre-release verification stage.
 
 ### 3.5.1 Package Distribution and Resource Inclusion
-- **SRS-272**: MUST implement the following behavior: The `[tool.setuptools.package-data]` section in `pyproject.toml` MUST enumerate only `resources/guidelines/*`, `resources/prompts/*`, `resources/templates/*`, and `resources/prompts-version.txt`.
+- **SRS-272**: MUST implement the following behavior: The `[tool.setuptools.package-data]` section in `pyproject.toml` MUST enumerate only `resources/guidelines/*`, `resources/prompts/*`, `resources/templates/*`, `resources/prompts-version.txt`, and `resources/static-check-default-config.json`.
 - **SRS-273**: MUST implement the following behavior: The `[tool.setuptools.package-data]` section in `pyproject.toml` MUST NOT list glob patterns that reference non-existent directories under `src/usereq/resources/`.
 - **SRS-274**: MUST implement the following behavior: The built distribution (sdist and wheel) MUST include every file under `src/usereq/resources/`, ensuring congruent behavior between local development execution, `uv`-installed package execution, and `uvx` live execution.
 - **SRS-435**: MUST implement the following behavior: `pyproject.toml` `[project].name` MUST be `cli-usereq`, matching the registered PyPI trusted-publisher project name for repository `Ogekuri/CLI-useReq` and workflow `release-pypi.yml`.
@@ -469,6 +469,9 @@ No explicit performance optimizations identified.
 - **SRS-584**: MUST resolve each static-check entry's directory-scan capability: a `Command` entry MUST be capable exactly when `cmd` is `cargo`, `cppcheck`, `eslint`, `ruff`, or `pyright`; every other entry MUST NOT be capable.
 - **SRS-585**: MUST persist optional boolean `"scan-by-dir"` per static-check entry; an absent value MUST resolve to true exactly for SRS-584-capable entries and to false otherwise.
 - **SRS-586**: MUST reject `"scan-by-dir": true` on an SRS-584-incapable entry with an English error and no configuration mutation.
+- **SRS-728**: MUST distribute the SRS-424 default static-check configuration as the JSON file `static-check-default-config.json` under `src/usereq/resources/`, shipped as package data per SRS-272 and SRS-274.
+- **SRS-729**: MUST load `static-check-default-config.json` at application bootstrap as the sole source of the SRS-424 default static-check configuration; source code MUST NOT declare any default static-check entry table.
+- **SRS-730**: MUST fail the bootstrap with an English error when `static-check-default-config.json` is missing, unreadable, not a JSON object, keyed outside the SRS-249 canonical language names, or holding a per-language value that is not a non-empty array of entry objects.
 
 ### 5.4 Static Analysis Execution Commands
 - **SRS-253**: MUST support `files-static-check FILE [FILE ...]` as a subcommand per SRS-408 requiring `--prj-base`; for each FILE it MUST resolve the absolute path, detect the language, load the language array from `"static-check"`, and execute all configured entries sequentially with the SRS-673 command-report mode active and a dispatch context containing the mandatory `--prj-base` value.
@@ -548,6 +551,7 @@ No explicit performance optimizations identified.
 - **SRS-340**: MUST include unit tests in `tests/test_dependency_manifests.py` verifying that `ruff` and `pyright` are absent from `pyproject.toml` `[project].dependencies` and present in `[dependency-groups].dev`.
 - **SRS-676**: MUST include unit tests in `tests/test_static_check.py` verifying the SRS-673 command-report blocks for per-file, directory, and config-file dispatch, the SRS-674 exit codes, and the SRS-668 rejection of removed `test-static-check` checker tokens.
 - **SRS-429**: MUST include unit tests in `tests/test_static_check.py` verifying the SRS-424 default static-check resolution and the SRS-427/SRS-428 configured-but-unavailable skip and continuation behavior.
+- **SRS-731**: MUST include unit tests in `tests/test_static_check_default_config.py` verifying that the packaged `static-check-default-config.json` exists, that the bootstrap-loaded SRS-424 default map equals the file payload, and that every SRS-730 invalid-file condition raises an English bootstrap error.
 - **SRS-635**: MUST include unit tests in `tests/test_static_check.py` verifying Command `cargo` crate-level command composition, subprocess working-directory selection, exclusion-flag omission, capability defaults, and the SRS-631 Rust default resolution.
 - **SRS-645**: MUST include unit tests in `tests/test_static_check.py` verifying that per-file and directory `Command` dispatch resolve availability through the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback and execute the resolved binary path.
 - **SRS-656**: MUST include unit tests in `tests/test_static_check.py` verifying the SRS-649 capability resolution, SRS-650/SRS-652 config-file dispatch composition and working directory, SRS-651 dispatch exclusivity, SRS-653 missing-config-file warning with per-file fallback, SRS-654 fallback parameters, and the SRS-619 TypeScript default.

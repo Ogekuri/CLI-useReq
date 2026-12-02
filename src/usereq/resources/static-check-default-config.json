@@ -1,0 +1,363 @@
+{
+  "C": [
+    {
+      "module": "Command",
+      "cmd": "cppcheck",
+      "params": [
+        "--error-exitcode=1",
+        "--enable=warning,style,performance,portability",
+        "--std=c11",
+        "--quiet",
+        "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
+        "--template-location='{file}:{line}:{column}: note: {info}'"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "clang-format",
+      "params": [
+        "--dry-run",
+        "--Werror",
+        "--fno-color-diagnostics",
+        "--ferror-limit=0",
+        "--fail-on-incomplete-format"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "flawfinder",
+      "params": [
+        "--minlevel=3",
+        "--error-level=3",
+        "--singleline",
+        "--columns",
+        "--quiet",
+        "--dataonly",
+        "--omittime"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "clang-tidy",
+      "params": [
+        "--checks=-*,clang-analyzer-*,cert-*",
+        "--quiet",
+        "--use-color=false"
+      ]
+    }
+  ],
+  "C++": [
+    {
+      "module": "Command",
+      "cmd": "cppcheck",
+      "params": [
+        "--error-exitcode=1",
+        "--enable=warning,style,performance,portability",
+        "--std=c++20",
+        "--quiet",
+        "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
+        "--template-location='{file}:{line}:{column}: note: {info}'"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "clang-format",
+      "params": [
+        "--dry-run",
+        "--Werror",
+        "--fno-color-diagnostics",
+        "--ferror-limit=0",
+        "--fail-on-incomplete-format"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "flawfinder",
+      "params": [
+        "--minlevel=3",
+        "--error-level=3",
+        "--singleline",
+        "--columns",
+        "--quiet",
+        "--dataonly",
+        "--omittime"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "clang-tidy",
+      "params": [
+        "--checks=-*,clang-analyzer-*,cert-*",
+        "--quiet",
+        "--use-color=false"
+      ]
+    }
+  ],
+  "JavaScript": [
+    {
+      "module": "Command",
+      "cmd": "node",
+      "params": [
+        "--check"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "eslint",
+      "params": [
+        "--format",
+        "stylish",
+        "--no-color"
+      ]
+    }
+  ],
+  "Python": [
+    {
+      "module": "Command",
+      "cmd": "pyright",
+      "params": [
+        "--outputjson"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "ruff",
+      "params": [
+        "check",
+        "--output-format",
+        "concise",
+        "--no-fix"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "bandit",
+      "params": [
+        "-q",
+        "-r",
+        "-f",
+        "custom",
+        "--msg-template",
+        "'{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'"
+      ]
+    }
+  ],
+  "Rust": [
+    {
+      "module": "Command",
+      "cmd": "cargo",
+      "params": [
+        "clippy",
+        "--quiet",
+        "--color",
+        "never",
+        "--message-format=short",
+        "--",
+        "-D",
+        "warnings"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "cargo",
+      "params": [
+        "geiger",
+        "--locked",
+        "--quiet",
+        "--output-format",
+        "GitHubMarkdown",
+        "--color",
+        "never"
+      ]
+    }
+  ],
+  "TypeScript": [
+    {
+      "module": "Command",
+      "cmd": "eslint",
+      "params": [
+        "--format",
+        "stylish",
+        "--no-color"
+      ]
+    },
+    {
+      "module": "Command",
+      "cmd": "tsc",
+      "params": [
+        "--noEmit",
+        "--pretty",
+        "false"
+      ]
+    }
+  ],
+  "C#": [
+    {
+      "module": "Command",
+      "cmd": "dotnet",
+      "params": [
+        "build",
+        "--no-restore",
+        "--nologo",
+        "--verbosity",
+        "quiet",
+        "--tl:off",
+        "-p:RunAnalyzers=true",
+        "-p:GenerateFullPaths=true",
+        "-clp:NoSummary"
+      ]
+    }
+  ],
+  "Java": [
+    {
+      "module": "Command",
+      "cmd": "pmd",
+      "params": [
+        "check",
+        "--format",
+        "text",
+        "--no-progress",
+        "--rulesets",
+        "rulesets/java/quickstart.xml",
+        "--dir"
+      ]
+    }
+  ],
+  "Go": [
+    {
+      "module": "Command",
+      "cmd": "staticcheck",
+      "params": [
+        "-f",
+        "text"
+      ]
+    }
+  ],
+  "Ruby": [
+    {
+      "module": "Command",
+      "cmd": "rubocop",
+      "params": [
+        "--format",
+        "simple",
+        "--no-color"
+      ]
+    }
+  ],
+  "PHP": [
+    {
+      "module": "Command",
+      "cmd": "phpstan",
+      "params": [
+        "analyse",
+        "--level=5",
+        "--error-format=raw",
+        "--no-progress",
+        "--no-ansi"
+      ]
+    }
+  ],
+  "Swift": [
+    {
+      "module": "Command",
+      "cmd": "swiftlint",
+      "params": [
+        "lint",
+        "--quiet",
+        "--reporter",
+        "xcode"
+      ]
+    }
+  ],
+  "Kotlin": [
+    {
+      "module": "Command",
+      "cmd": "detekt",
+      "params": [
+        "--input"
+      ]
+    }
+  ],
+  "Scala": [
+    {
+      "module": "Command",
+      "cmd": "scala-cli",
+      "params": [
+        "compile",
+        "--server=false",
+        "-O",
+        "-deprecation",
+        "-O",
+        "-unchecked",
+        "-O",
+        "-color",
+        "-O",
+        "never"
+      ]
+    }
+  ],
+  "Lua": [
+    {
+      "module": "Command",
+      "cmd": "luacheck",
+      "params": [
+        "--formatter",
+        "plain",
+        "--no-color",
+        "--codes",
+        "--no-cache"
+      ]
+    }
+  ],
+  "Shell": [
+    {
+      "module": "Command",
+      "cmd": "shellcheck",
+      "params": [
+        "--format=gcc",
+        "--color=never"
+      ]
+    }
+  ],
+  "Perl": [
+    {
+      "module": "Command",
+      "cmd": "perlcritic",
+      "params": [
+        "--verbose",
+        "'%f:%l:%c: severity=%s [%p] %m\\n'"
+      ]
+    }
+  ],
+  "Haskell": [
+    {
+      "module": "Command",
+      "cmd": "hlint",
+      "params": [
+        "--no-summary"
+      ]
+    }
+  ],
+  "Zig": [
+    {
+      "module": "Command",
+      "cmd": "zig",
+      "params": [
+        "ast-check"
+      ]
+    }
+  ],
+  "Elixir": [
+    {
+      "module": "Command",
+      "cmd": "mix",
+      "params": [
+        "credo",
+        "suggest",
+        "--strict",
+        "--format",
+        "flycheck"
+      ]
+    }
+  ]
+}

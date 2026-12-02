@@ -5,14 +5,18 @@
 parameter tokens, node kinds, defaults, constraints, and canonical paths. The path resolver,
 typed value parser, tree renderer, and help generator of `usereq.config_cli` consume this
 schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain duplicated
-parameter lists (SRS-521, SRS-542).
+parameter lists (SRS-521, SRS-542). The default `static-check` map is not declared in code:
+it is loaded once at application bootstrap from the packaged resource
+`static-check-default-config.json` beside this module (SRS-728, SRS-729).
 @author useReq
 @version 0.75.3
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 KIND_SECTION = "section"
@@ -119,289 +123,93 @@ def static_check_dir_scan_default(module: Any, cmd: Any = None) -> bool:
         return False
     return isinstance(cmd, str) and cmd.strip().lower() in STATIC_CHECK_DIR_SCAN_COMMANDS
 
-DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
-    "C": [
-        {
-            "module": "Command",
-            "cmd": "cppcheck",
-            "params": [
-                "--error-exitcode=1",
-                "--enable=warning,style,performance,portability",
-                "--std=c11",
-                "--quiet",
-                "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
-                "--template-location='{file}:{line}:{column}: note: {info}'",
-            ],
-        },
-        {
-            "module": "Command",
-            "cmd": "clang-format",
-            "params": [
-                "--dry-run",
-                "--Werror",
-                "--fno-color-diagnostics",
-                "--ferror-limit=0",
-                "--fail-on-incomplete-format",
-            ],
-        },
-        {
-            "module": "Command",
-            "cmd": "flawfinder",
-            "params": [
-                "--minlevel=3",
-                "--error-level=3",
-                "--singleline",
-                "--columns",
-                "--quiet",
-                "--dataonly",
-                "--omittime",
-            ],
-        },
-        {
-            "module": "Command",
-            "cmd": "clang-tidy",
-            "params": [
-                "--checks=-*,clang-analyzer-*,cert-*",
-                "--quiet",
-                "--use-color=false",
-            ],
-        },
-    ],
-    "C++": [
-        {
-            "module": "Command",
-            "cmd": "cppcheck",
-            "params": [
-                "--error-exitcode=1",
-                "--enable=warning,style,performance,portability",
-                "--std=c++20",
-                "--quiet",
-                "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
-                "--template-location='{file}:{line}:{column}: note: {info}'",
-            ],
-        },
-        {
-            "module": "Command",
-            "cmd": "clang-format",
-            "params": [
-                "--dry-run",
-                "--Werror",
-                "--fno-color-diagnostics",
-                "--ferror-limit=0",
-                "--fail-on-incomplete-format",
-            ],
-        },
-        {
-            "module": "Command",
-            "cmd": "flawfinder",
-            "params": [
-                "--minlevel=3",
-                "--error-level=3",
-                "--singleline",
-                "--columns",
-                "--quiet",
-                "--dataonly",
-                "--omittime",
-            ],
-        },
-        {
-            "module": "Command",
-            "cmd": "clang-tidy",
-            "params": [
-                "--checks=-*,clang-analyzer-*,cert-*",
-                "--quiet",
-                "--use-color=false",
-            ],
-        },
-    ],
-    "JavaScript": [
-        {"module": "Command", "cmd": "node", "params": ["--check"]},
-        {
-            "module": "Command",
-            "cmd": "eslint",
-            "params": ["--format", "stylish", "--no-color"],
-        },
-    ],
-    "Python": [
-        {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
-        {
-            "module": "Command",
-            "cmd": "ruff",
-            "params": ["check", "--output-format", "concise", "--no-fix"],
-        },
-        {
-            "module": "Command",
-            "cmd": "bandit",
-            "params": [
-                "-q",
-                "-r",
-                "-f",
-                "custom",
-                "--msg-template",
-                "'{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'",
-            ],
-        },
-    ],
-    "Rust": [
-        {
-            "module": "Command",
-            "cmd": "cargo",
-            "params": [
-                "clippy",
-                "--quiet",
-                "--color",
-                "never",
-                "--message-format=short",
-                "--",
-                "-D",
-                "warnings",
-            ],
-        },
-        {
-            "module": "Command",
-            "cmd": "cargo",
-            "params": [
-                "geiger",
-                "--locked",
-                "--quiet",
-                "--output-format",
-                "GitHubMarkdown",
-                "--color",
-                "never",
-            ],
-        },
-    ],
-    "TypeScript": [
-        {
-            "module": "Command",
-            "cmd": "eslint",
-            "params": ["--format", "stylish", "--no-color"],
-        },
-        {"module": "Command", "cmd": "tsc", "params": ["--noEmit", "--pretty", "false"]},
-    ],
-    "C#": [
-        {
-            "module": "Command",
-            "cmd": "dotnet",
-            "params": [
-                "build",
-                "--no-restore",
-                "--nologo",
-                "--verbosity",
-                "quiet",
-                "--tl:off",
-                "-p:RunAnalyzers=true",
-                "-p:GenerateFullPaths=true",
-                "-clp:NoSummary",
-            ],
-        },
-    ],
-    "Java": [
-        {
-            "module": "Command",
-            "cmd": "pmd",
-            "params": [
-                "check",
-                "--format",
-                "text",
-                "--no-progress",
-                "--rulesets",
-                "rulesets/java/quickstart.xml",
-                "--dir",
-            ],
-        },
-    ],
-    "Go": [
-        {"module": "Command", "cmd": "staticcheck", "params": ["-f", "text"]},
-    ],
-    "Ruby": [
-        {
-            "module": "Command",
-            "cmd": "rubocop",
-            "params": ["--format", "simple", "--no-color"],
-        },
-    ],
-    "PHP": [
-        {
-            "module": "Command",
-            "cmd": "phpstan",
-            "params": [
-                "analyse",
-                "--level=5",
-                "--error-format=raw",
-                "--no-progress",
-                "--no-ansi",
-            ],
-        },
-    ],
-    "Swift": [
-        {
-            "module": "Command",
-            "cmd": "swiftlint",
-            "params": ["lint", "--quiet", "--reporter", "xcode"],
-        },
-    ],
-    "Kotlin": [
-        {"module": "Command", "cmd": "detekt", "params": ["--input"]},
-    ],
-    "Scala": [
-        {
-            "module": "Command",
-            "cmd": "scala-cli",
-            "params": [
-                "compile",
-                "--server=false",
-                "-O",
-                "-deprecation",
-                "-O",
-                "-unchecked",
-                "-O",
-                "-color",
-                "-O",
-                "never",
-            ],
-        },
-    ],
-    "Lua": [
-        {
-            "module": "Command",
-            "cmd": "luacheck",
-            "params": ["--formatter", "plain", "--no-color", "--codes", "--no-cache"],
-        },
-    ],
-    "Shell": [
-        {
-            "module": "Command",
-            "cmd": "shellcheck",
-            "params": ["--format=gcc", "--color=never"],
-        },
-    ],
-    "Perl": [
-        {
-            "module": "Command",
-            "cmd": "perlcritic",
-            "params": ["--verbose", "'%f:%l:%c: severity=%s [%p] %m\\n'"],
-        },
-    ],
-    "Haskell": [
-        {"module": "Command", "cmd": "hlint", "params": ["--no-summary"]},
-    ],
-    "Zig": [
-        {"module": "Command", "cmd": "zig", "params": ["ast-check"]},
-    ],
-    "Elixir": [
-        {
-            "module": "Command",
-            "cmd": "mix",
-            "params": ["credo", "suggest", "--strict", "--format", "flycheck"],
-        },
-    ],
-}
-"""! @brief Default static-check configuration applied when the configuration stores no
-`"static-check"` entry; a present entry, including an empty object, suppresses these
-defaults (SRS-424, SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, SRS-631, SRS-714
-through SRS-727). Every default
-entry is a `Command` entry resolved on the user `PATH` (SRS-244, SRS-338, SRS-675)."""
+DEFAULT_STATIC_CHECK_CONFIG_FILENAME = "static-check-default-config.json"
+"""!
+@brief File name of the packaged JSON resource holding the default static-check configuration.
+@details Distributed under `src/usereq/resources/` and shipped as package data (SRS-272,
+  SRS-274). `load_default_static_check_config` resolves the file lexically beside this
+  module and parses it once at application bootstrap to initialize `DEFAULT_STATIC_CHECK`
+  (SRS-728, SRS-729).
+@satisfies SRS-728, SRS-729
+"""
+
+
+def load_default_static_check_config(
+    config_path: Path | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """!
+    @brief Load the default static-check configuration from the packaged JSON resource.
+    @details Resolves `<package-dir>/resources/static-check-default-config.json`, parses the
+      UTF-8 payload with `json.loads`, and enforces the SRS-730 structure contract: a
+      top-level JSON object whose keys are canonical language names in
+      `STATIC_CHECK_LANGUAGES` (SRS-249) and whose values are non-empty arrays of entry
+      objects. Invoked exactly once at module import (application bootstrap) to initialize
+      `DEFAULT_STATIC_CHECK`; retains no cache or module state beyond the returned mapping.
+      Complexity: O(K * E) over K language keys and E total entries. Side effects: none
+      (read-only file access).
+    @param config_path {Optional[Path]} Explicit resource-file override used by unit tests
+      to isolate the filesystem; `None` resolves the packaged
+      `resources/static-check-default-config.json` beside this module (bootstrap path).
+    @return {dict[str, list[dict[str, Any]]]} Default static-check configuration mapping
+      each canonical language name to its ordered list of `Command` entry objects.
+    @exception {RuntimeError} English diagnostic when the resource file is missing or
+      unreadable, contains invalid JSON, uses a key outside `STATIC_CHECK_LANGUAGES`, or
+      maps a language to a value that is not a non-empty array of entry objects (SRS-730).
+    @exception {TypeError} English diagnostic when the parsed payload is not a JSON object
+      (SRS-730).
+    @satisfies SRS-728, SRS-729, SRS-730
+    """
+    if config_path is None:
+        config_path = (
+            Path(__file__).resolve().parent
+            / "resources"
+            / DEFAULT_STATIC_CHECK_CONFIG_FILENAME
+        )
+    try:
+        payload = json.loads(config_path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise RuntimeError(
+            f"Error: cannot read static-check default configuration file "
+            f"{config_path}: {exc}"
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(
+            f"Error: invalid JSON in static-check default configuration file "
+            f"{config_path}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise TypeError(
+            f"Error: static-check default configuration file {config_path} must contain "
+            "a JSON object keyed by canonical language name"
+        )
+    for language, entries in payload.items():
+        if not isinstance(language, str) or language not in STATIC_CHECK_LANGUAGES:
+            raise RuntimeError(
+                f"Error: static-check default configuration file {config_path} uses "
+                f"non-canonical static-check language key {language!r}"
+            )
+        if (
+            not isinstance(entries, list)
+            or not entries
+            or not all(isinstance(entry, dict) for entry in entries)
+        ):
+            raise RuntimeError(
+                f"Error: static-check default configuration file {config_path} must map "
+                f"static-check language {language!r} to a non-empty array of entry objects"
+            )
+    return payload
+
+
+DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = load_default_static_check_config()
+"""!
+@brief Default static-check configuration applied when the configuration stores no
+`"static-check"` entry; loaded at bootstrap from the packaged
+`static-check-default-config.json` resource (SRS-728, SRS-729); a present entry, including
+an empty object, suppresses these defaults (SRS-424, SRS-425, SRS-426, SRS-618, SRS-619,
+SRS-620, SRS-631, SRS-714 through SRS-727). Every default entry is a `Command` entry
+resolved on the user `PATH` (SRS-244, SRS-338, SRS-675).
+@satisfies SRS-424, SRS-728, SRS-729, SRS-730
+"""
 
 
 @dataclass(frozen=True)
