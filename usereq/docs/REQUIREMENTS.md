@@ -143,8 +143,8 @@ No explicit performance optimizations identified.
 - **SRS-686**: MUST include unit tests in `tests/test_cli.py` verifying the SRS-679 trigger, the SRS-680 and SRS-681 key handling, the SRS-682 write-before-removal order, and the SRS-683 and SRS-684 failure and no-op behavior.
 - **SRS-687**: MUST document in `README.md` the `~/.config/cli-usereq/config.json` user-global configuration file and the one-time `<prj-base>/.req/config.json` migration.
 - **SRS-407**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-408**: MUST implement the following behavior: The CLI MUST accept exactly these ten analysis subcommand tokens without the `--` prefix: `files-tokens`, `files-summarize`, `files-compress`, `files-find`, `tokens`, `summarize`, `compress`, `find`, `files-static-check`, `static-check`.
-- **SRS-409**: MUST NOT parse the legacy `--`-prefixed forms of the SRS-408 subcommands (`--files-tokens`, `--files-summarize`, `--files-compress`, `--files-find`, `--tokens`, `--summarize`, `--compress`, `--find`, `--files-static-check`, `--static-check`).
+- **SRS-408**: MUST implement the following behavior: The CLI MUST accept exactly these eleven analysis subcommand tokens without the `--` prefix: `files-tokens`, `files-summarize`, `files-compress`, `files-find`, `tokens`, `summarize`, `compress`, `find`, `files-static-check`, `static-check`, `references`.
+- **SRS-409**: MUST NOT parse the legacy `--`-prefixed forms of the SRS-408 subcommands (`--files-tokens`, `--files-summarize`, `--files-compress`, `--files-find`, `--tokens`, `--summarize`, `--compress`, `--find`, `--files-static-check`, `--static-check`, `--references`).
 - **SRS-410**: MUST NOT require `--git-base` for any SRS-408 subcommand; `--prj-base` MUST be mandatory exactly for the SRS-408 subcommands listed in SRS-396, and its absence MUST trigger the SRS-395 error behavior.
 - **SRS-411**: MUST implement the following behavior: The CLI help output MUST document every SRS-408 subcommand together with exactly the mandatory base arguments required by SRS-396 and SRS-397.
 - **SRS-657**: MUST implement `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, `set-tests-dir TESTS_DIR`, `test-static-check [ARG...]`, `git-check`, `docs-check`, `git-wt-name`, `git-wt-create WT_NAME`, and `git-wt-delete WT_NAME` exclusively as bare subcommand tokens without the `--` prefix.
@@ -343,6 +343,12 @@ No explicit performance optimizations identified.
 - **SRS-581**: MUST implement the following behavior: When `summarize` selects zero supported source files, it MUST print the canonical empty-references system-directive payload to stdout and MUST exit with code 0.
 - **SRS-582**: MUST implement the following behavior: The SRS-581 payload MUST emit the literal lines `<system_directive>`, `[STATUS]: NO_SOURCE_CODE_DETECTED`, `[FILE_CONTENT]: EMPTY_REFERENCES`, `[CONTEXT_UPDATE]`, `[AGENT_INSTRUCTIONS]`, and `</system_directive>` with no source-file mapping output.
 - **SRS-609**: MUST emit `files-find` and `find` construct code blocks by copying matched source lines as-is, preserving comments, docstrings, and whitespace without comment stripping.
+- **SRS-705**: MUST support `references` as a bare analysis subcommand that requires `--prj-base`, executes the `summarize` command pipeline, and captures its stdout output.
+- **SRS-706**: MUST write the captured `summarize` output as the exact content of the `REFERENCES.md` file resolved under `--prj-base` using the configured `docs-dir` value, overwriting any existing file.
+- **SRS-707**: MUST print exactly `success` to stdout and exit with code 0 after `REFERENCES.md` is written successfully.
+- **SRS-708**: MUST apply SRS-581 zero-selection semantics in `references`: write the SRS-582 empty-references payload to `REFERENCES.md` and still print `success` with exit code 0.
+- **SRS-709**: MUST print an English stderr diagnostic and exit with a non-zero code without printing `success` when the configured `docs-dir` is invalid or the `REFERENCES.md` write fails.
+- **SRS-710**: MUST reference the `references` subcommand in `README.md` and in the packaged `references.md` prompt resource as a command that overwrites `REFERENCES.md` itself without stdout redirection.
 
 ### 3.11 Doxygen Parsing and Field Emission
 - **SRS-213**: MUST implement the following behavior: The parser MUST recognize these Doxygen tags: @brief, @details, @param, @param[in], @param[out], @param[in,out], @return, @retval, @exception, @throws, @warning, @deprecated, @note, @see, @sa, @satisfies, @pre, @post.
@@ -425,6 +431,8 @@ No explicit performance optimizations identified.
 - **SRS-565**: MUST include unit tests in `tests/test_build_script.py` verifying SRS-548 dist/ cleanup, SRS-566 git availability, SRS-567 and SRS-569 intermediate removal, SRS-568 git-tracked preservation warnings, and SRS-570 summary and exit-code semantics.
 - **SRS-573**: MUST include unit tests in `tests/test_release_workflow.py` verifying SRS-572 optional pre-built `dist/` consumption and absence of build, dependency-sync, test, and pre-release verification stages.
 - **SRS-583**: MUST include unit tests in `tests/test_files_commands.py` verifying that `summarize` prints the SRS-582 empty-reference payload and exits with code 0 when no supported source file exists.
+- **SRS-711**: MUST include unit tests in `tests/test_files_commands.py` verifying that `references` writes the captured `summarize` output to the configured `REFERENCES.md` and prints exactly `success` with exit code 0.
+- **SRS-712**: MUST include unit tests in `tests/test_files_commands.py` verifying that `references` writes the SRS-582 empty-references payload and prints `success` when no supported source file is selected, and that a missing `--prj-base` triggers SRS-395.
 - **SRS-598**: MUST include unit tests in `tests/test_config_cli.py` verifying that `--write-config` adds only missing canonical defaults, preserves stored values, bootstraps an absent configuration file, rejects multi-command combinations, and reports failures on stderr with exit code 1.
 - **SRS-612**: MUST include unit tests verifying that `compress` and `files-compress` output prefixes match the original source line numbers of extracted functions.
 - **SRS-613**: MUST include unit tests verifying that `files-find` and `find` output line numbers match original source positions and construct code equals the as-is source lines including comments.
@@ -560,7 +568,7 @@ No explicit performance optimizations identified.
 - **SRS-393**: MUST accept `--git-base PATH` as the sole command-line source of the git repository base used for git operations.
 - **SRS-394**: MUST NOT persist `--prj-base` or `--git-base` in `~/.config/cli-usereq/config.json` and MUST NOT load them from it.
 - **SRS-395**: MUST print an English error to stderr and exit with code 1 when a dispatched command requires `--prj-base` or `--git-base` and that argument is absent.
-- **SRS-396**: MUST require `--prj-base` for the `summarize`, `compress`, `tokens`, `find`, `static-check`, `files-static-check`, `docs-check`, `set-docs-dir`, `set-src-dir`, and `set-tests-dir` commands.
+- **SRS-396**: MUST require `--prj-base` for the `summarize`, `references`, `compress`, `tokens`, `find`, `static-check`, `files-static-check`, `docs-check`, `set-docs-dir`, `set-src-dir`, and `set-tests-dir` commands.
 - **SRS-397**: MUST require `--git-base` for `git-check`, `git-wt-name`, `git-wt-create`, and `git-wt-delete`.
 - **SRS-310**: MUST implement the following behavior: When the global configuration file is loaded, ALL key-value parameters MUST be loaded and available to CLI command functions.
 

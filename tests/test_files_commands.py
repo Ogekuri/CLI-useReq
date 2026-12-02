@@ -1,7 +1,8 @@
 """Tests for the files-tokens, files-summarize, files-compress, files-find,
-files-static-check, summarize, compress, tokens, and find CLI subcommands.
+files-static-check, summarize, compress, tokens, find, and references CLI
+subcommands.
 
-Covers: CMD-001 through CMD-017.
+covers: CMD-001 through CMD-017 and SRS-705..SRS-712.
 """
 
 import contextlib
@@ -1426,6 +1427,146 @@ class TestTokensCommand:
         assert "skip.md" not in captured.out
 
 
+class TestReferencesCommand:
+    """SRS-705..SRS-712: references command tests.
+
+    Level 1 (CLI dispatch): exercises `main(["references", ...])` end to end
+    against an isolated git repository fixture and an isolated user-global
+    configuration file. Deterministic: no network, no clock, no shared state.
+    """
+
+    @staticmethod
+    def _write_config(src_dir: str, docs_dir: str = "docs") -> None:
+        """Persist the isolated user-global configuration used by the command.
+
+        @param src_dir Project-relative src-dir entry stored under "src-dir".
+        @param docs_dir Project-relative docs-dir entry stored under "docs-dir".
+        """
+        req_dir = cli_module.get_global_config_path().parent
+        req_dir.mkdir(parents=True, exist_ok=True)
+        config = {"docs-dir": docs_dir, "tests-dir": "tests/", "src-dir": [src_dir]}
+        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+
+    def test_references_requires_prj_base(self, capsys):
+        """SRS-395/SRS-705: references must require --prj-base.
+
+        expected_output: exit code 1, an English stderr diagnostic carrying
+        "--prj-base", and no stdout payload.
+        """
+        rc = main(["references"])
+        assert rc == 1
+        captured = capsys.readouterr()
+        assert "--prj-base" in captured.err
+        assert captured.out == ""
+
+    def test_references_writes_summarize_output_and_prints_success(
+        self, capsys, repo_temp_dir, monkeypatch
+    ):
+        """SRS-706/SRS-707/SRS-711: REFERENCES.md equals the captured summarize stdout.
+
+        expected_output: exit code 0, stdout equal to "success\n", and a
+        REFERENCES.md file whose bytes equal the stdout payload produced by the
+        summarize command on the same selection.
+        """
+        src = repo_temp_dir / "ref_src"
+        src.mkdir()
+        (src / "main.py").write_text("def hello():\n    return 1\n")
+        docs = repo_temp_dir / "docs"
+        docs.mkdir()
+        self._write_config("ref_src")
+        monkeypatch.chdir(repo_temp_dir)
+
+        summarize_buffer = io.StringIO()
+        with contextlib.redirect_stdout(summarize_buffer):
+            summarize_rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
+        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+
+        assert summarize_rc == 0
+        assert rc == 0
+        captured = capsys.readouterr()
+        assert captured.out == "success\n"
+        written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
+        assert written == summarize_buffer.getvalue()
+        assert "# Files Structure" in written
+        assert "ref_src/main.py" in written
+
+    def test_references_empty_selection_writes_empty_directive(
+        self, capsys, repo_temp_dir, monkeypatch
+    ):
+        """SRS-708/SRS-712: zero-source selection writes the empty-references payload.
+
+        expected_output: exit code 0, stdout equal to "success\n", and
+        REFERENCES.md equal to EMPTY_REFERENCES_DIRECTIVE with one trailing
+        newline.
+        """
+        src = repo_temp_dir / "empty_src"
+        src.mkdir()
+        (src / "notes.txt").write_text("documentation only\n", encoding="utf-8")
+        docs = repo_temp_dir / "docs"
+        docs.mkdir()
+        self._write_config("empty_src")
+        monkeypatch.chdir(repo_temp_dir)
+
+        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+
+        assert rc == 0
+        captured = capsys.readouterr()
+        assert captured.out == "success\n"
+        written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
+        assert written == cli_module.EMPTY_REFERENCES_DIRECTIVE + "\n"
+
+    def test_references_overwrites_existing_references_file(
+        self, capsys, repo_temp_dir, monkeypatch
+    ):
+        """SRS-706: an existing REFERENCES.md is replaced by the captured output.
+
+        expected_output: exit code 0 and REFERENCES.md content no longer equal
+        to the pre-existing stale payload.
+        """
+        src = repo_temp_dir / "ow_src"
+        src.mkdir()
+        (src / "main.py").write_text("def value():\n    return 2\n")
+        docs = repo_temp_dir / "docs"
+        docs.mkdir()
+        stale = "stale content\n"
+        (docs / "REFERENCES.md").write_text(stale, encoding="utf-8")
+        self._write_config("ow_src")
+        monkeypatch.chdir(repo_temp_dir)
+
+        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+
+        assert rc == 0
+        captured = capsys.readouterr()
+        assert captured.out == "success\n"
+        written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
+        assert written != stale
+        assert "ow_src/main.py" in written
+
+    def test_references_invalid_docs_dir_fails_without_success(
+        self, capsys, repo_temp_dir, monkeypatch
+    ):
+        """SRS-709: a docs-dir resolving to a file fails without printing success.
+
+        expected_output: exit code 5, an English stderr diagnostic, no
+        "success" stdout payload, and an untouched target file.
+        """
+        src = repo_temp_dir / "fail_src"
+        src.mkdir()
+        (src / "main.py").write_text("def broken():\n    return 3\n")
+        docs_file = repo_temp_dir / "docs_file"
+        docs_file.write_text("not a directory\n", encoding="utf-8")
+        self._write_config("fail_src", docs_dir="docs_file")
+        monkeypatch.chdir(repo_temp_dir)
+
+        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+
+        assert rc == 5
+        captured = capsys.readouterr()
+        assert "success" not in captured.out
+        assert "Error" in captured.err
+        assert docs_file.read_text(encoding="utf-8") == "not a directory\n"
+
+
 class TestFindCommandVerbose:
     """CMD-029: Verbose-gated progress output for files-find and find."""
 
@@ -2203,6 +2344,7 @@ class TestLegacyAnalysisFlagsRejected:
             ["--compress"],
             ["--find", "FUNCTION", "x"],
             ["--static-check"],
+            ["--references"],
         ],
     )
     def test_legacy_flag_is_rejected_by_parser(self, legacy_argv, capsys):

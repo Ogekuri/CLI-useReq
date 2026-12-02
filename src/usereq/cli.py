@@ -9,7 +9,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import io
 import json
 import os
 import platform
@@ -442,7 +444,7 @@ def build_parser() -> argparse.ArgumentParser:
         "[--enable-static-check SPEC] [--disable-static-check SPEC] "
         "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
         "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,tokens,summarize,compress,find,"
-        "files-static-check,static-check,install,audit,uninstall,show} ..."
+        "files-static-check,static-check,references,install,audit,uninstall,show} ..."
     )
     parser = argparse.ArgumentParser(
         description="Initialize a project with useReq resources.",
@@ -457,8 +459,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Absolute project base directory containing the configured docs-dir, "
             "src-dir, and tests-dir. Required for docs-check, set-*-dir, and "
-            "the project-scan analysis subcommands (tokens, summarize, compress, "
-            "find, static-check, files-static-check); optional for install."
+            "the project-scan analysis subcommands (tokens, summarize, references, "
+            "compress, find, static-check, files-static-check); optional for install."
         ),
     )
     parser.add_argument(
@@ -673,8 +675,8 @@ def build_parser() -> argparse.ArgumentParser:
             "subcommands (set-docs-dir, set-src-dir, set-tests-dir, "
             "test-static-check, git-check, docs-check, git-wt-name, "
             "git-wt-create, git-wt-delete) and project-scan analysis "
-            "subcommands (tokens, summarize, compress, find, static-check, "
-            "files-static-check) run with the global base arguments accepted "
+            "subcommands (tokens, summarize, references, compress, find, "
+            "static-check, files-static-check) run with the global base arguments accepted "
             "before and after the subcommand token; --prj-base and --git-base "
             "are mandatory where required by each subcommand. "
             "Legacy --prefixed forms are not accepted."
@@ -683,7 +685,7 @@ def build_parser() -> argparse.ArgumentParser:
             "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,"
             "git-check,docs-check,git-wt-name,git-wt-create,git-wt-delete,"
             "files-tokens,files-summarize,files-compress,files-find,tokens,"
-            "summarize,compress,find,files-static-check,static-check,"
+            "summarize,compress,find,files-static-check,static-check,references,"
             "install,audit,uninstall,show}"
         ),
     )
@@ -849,6 +851,16 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Generate LLM reference markdown for all source files in the configured "
             "src-dir directories."
+        ),
+    )
+
+    sub = subparsers.add_parser(
+        "references",
+        parents=[base_options],
+        usage="req references --prj-base PRJ_BASE",
+        help=(
+            "Execute summarize and overwrite REFERENCES.md in the configured "
+            "docs-dir with its captured output (requires --prj-base)."
         ),
     )
 
@@ -4331,6 +4343,47 @@ def run_summarize(args: Namespace) -> None:
     print(f"{files_structure}\n\n{md}")
 
 
+def run_references(args: Namespace) -> None:
+    """!
+    @brief Execute references: run summarize and overwrite REFERENCES.md with its output.
+    @details Resolves the mandatory ``--prj-base`` project base, executes the ``summarize``
+    pipeline through :func:`run_summarize` while capturing its stdout payload, then resolves
+    the ``docs-dir`` value from the user-global configuration under the project base and
+    overwrites ``<docs-dir>/REFERENCES.md`` with the exact captured payload before printing
+    the literal ``success`` line (SRS-705, SRS-706, SRS-707). A zero-source selection follows
+    SRS-581 semantics: the captured payload is the canonical empty-references directive and is
+    still written to ``REFERENCES.md`` and still reported as ``success`` (SRS-708). An invalid
+    ``docs-dir`` or a failing file write raises ``ReqError`` so stdout never carries
+    ``success`` for a failed operation (SRS-709). Complexity: O(F) file analysis over F
+    selected files plus O(P) payload write. Side effects: ``REFERENCES.md`` file write and
+    one stdout line.
+    @param args {Namespace} Parsed CLI namespace carrying the mandatory ``--prj-base`` value.
+    @return {None} Function return value.
+    @throws {ReqError} Raised when ``--prj-base`` is absent or nonexistent, a configured
+      directory value is invalid, ``docs-dir`` is missing or is not a directory, or the
+      ``REFERENCES.md`` write fails.
+    @satisfies SRS-705, SRS-706, SRS-707, SRS-708, SRS-709
+    """
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        run_summarize(args)
+    payload = buffer.getvalue()
+
+    project_base = _resolve_project_base(args)
+    config = load_config()
+    docs_dir_value = config["docs-dir"]
+    ensure_doc_directory(str(docs_dir_value), project_base)
+    normalized_docs_dir = make_relative_if_contains_project(
+        str(docs_dir_value), project_base
+    )
+    references_path = project_base / normalized_docs_dir / "REFERENCES.md"
+    try:
+        references_path.write_text(payload, encoding="utf-8")
+    except OSError as e:
+        raise ReqError(f"Error: failed to write REFERENCES.md: {e}", 1)
+    print("success")
+
+
 def run_compress_cmd(args: Namespace) -> None:
     """!
     @brief Execute compress: compress project source files.
@@ -5042,6 +5095,8 @@ def main(argv: list[str] | None = None) -> int:
                 return run_files_static_check_cmd(args.files_static_check, args)
             elif command == "summarize":
                 run_summarize(args)
+            elif command == "references":
+                run_references(args)
             elif command == "compress":
                 run_compress_cmd(args)
             elif command == "tokens":

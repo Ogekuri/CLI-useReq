@@ -121,7 +121,7 @@ After successful pre-flight resolution, create internally a *check-list* for the
    - For each existing file in `{{PRJ_BASE}}/%%DOC_PATH%%` named `REQUIREMENTS.md`, `REFERENCES.md`, or `WORKFLOW.md`, you MUST read its full contents into agent context. Reuse content verified for the active binding; read any missing portions from the file.
 
 3. Update `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` references file
-   -  Create/update the references file with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} references >"{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md"`
+   -  Create/update the references file with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} references`; the command executes `summarize`, overwrites `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` with the captured output, and prints `success` on completion. Do NOT redirect the command stdout into `REFERENCES.md`.
 4. **CRITICAL**: Stage & commit
    - Show a summary of changes with `git diff` and `git diff --stat`.
    - Stage changes explicitly (prefer targeted add; avoid `git add -A` if it may include unintended files): `git add <file...>` (ensure to include only `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md`).
