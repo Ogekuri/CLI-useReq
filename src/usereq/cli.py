@@ -441,7 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
         "[--enable PROVIDER] [--disable PROVIDER] [--enable-auto-install] [--disable-auto-install] "
         "[--enable-static-check SPEC] [--disable-static-check SPEC] "
         "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
-        "git-wt-delete,files-tokens,files-references,files-compress,files-find,tokens,references,compress,find,"
+        "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,tokens,summarize,compress,find,"
         "files-static-check,static-check,install,audit,uninstall,show} ..."
     )
     parser = argparse.ArgumentParser(
@@ -457,7 +457,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Absolute project base directory containing the configured docs-dir, "
             "src-dir, and tests-dir. Required for docs-check, set-*-dir, and "
-            "the project-scan analysis subcommands (tokens, references, compress, "
+            "the project-scan analysis subcommands (tokens, summarize, compress, "
             "find, static-check, files-static-check); optional for install."
         ),
     )
@@ -673,7 +673,7 @@ def build_parser() -> argparse.ArgumentParser:
             "subcommands (set-docs-dir, set-src-dir, set-tests-dir, "
             "test-static-check, git-check, docs-check, git-wt-name, "
             "git-wt-create, git-wt-delete) and project-scan analysis "
-            "subcommands (tokens, references, compress, find, static-check, "
+            "subcommands (tokens, summarize, compress, find, static-check, "
             "files-static-check) run with the global base arguments accepted "
             "before and after the subcommand token; --prj-base and --git-base "
             "are mandatory where required by each subcommand. "
@@ -682,8 +682,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar=(
             "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,"
             "git-check,docs-check,git-wt-name,git-wt-create,git-wt-delete,"
-            "files-tokens,files-references,files-compress,files-find,tokens,"
-            "references,compress,find,files-static-check,static-check,"
+            "files-tokens,files-summarize,files-compress,files-find,tokens,"
+            "summarize,compress,find,files-static-check,static-check,"
             "install,audit,uninstall,show}"
         ),
     )
@@ -801,12 +801,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("files_tokens", nargs="+", metavar="FILE")
 
     sub = subparsers.add_parser(
-        "files-references",
+        "files-summarize",
         parents=[base_options],
-        usage="req files-references FILE [FILE ...]",
+        usage="req files-summarize FILE [FILE ...]",
         help="Generate LLM reference markdown for the given files.",
     )
-    sub.add_argument("files_references", nargs="+", metavar="FILE")
+    sub.add_argument("files_summarize", nargs="+", metavar="FILE")
 
     sub = subparsers.add_parser(
         "files-compress",
@@ -843,9 +843,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub = subparsers.add_parser(
-        "references",
+        "summarize",
         parents=[base_options],
-        usage="req references --prj-base PRJ_BASE",
+        usage="req summarize --prj-base PRJ_BASE",
         help=(
             "Generate LLM reference markdown for all source files in the configured "
             "src-dir directories."
@@ -4241,10 +4241,10 @@ def run_files_tokens(files: list[str]) -> None:
     print(format_pack_summary(results))
 
 
-def run_files_references(files: list[str]) -> None:
+def run_files_summarize(files: list[str]) -> None:
     """!
-    @brief Execute files-references: generate markdown for arbitrary files.
-    @details Implements the run_files_references function behavior with deterministic control flow.
+    @brief Execute files-summarize: generate markdown for arbitrary files.
+    @details Implements the run_files_summarize function behavior with deterministic control flow.
     @param files Input parameter `files`.
     @return {None} Function return value.
     @satisfies SRS-234, SRS-408
@@ -4305,9 +4305,9 @@ def run_files_find(args_list: list[str]) -> None:
     print(output)
 
 
-def run_references(args: Namespace) -> None:
+def run_summarize(args: Namespace) -> None:
     """!
-    @brief Execute references: generate markdown for project source files.
+    @brief Execute summarize: generate markdown for project source files.
     @details Resolves the mandatory ``--prj-base`` project base and the configured ``src-dir``
     entries, selects supported source files from the git index, and prints the files-structure
     section followed by generated references markdown. When the selection is empty, prints the
@@ -5032,16 +5032,16 @@ def main(argv: list[str] | None = None) -> int:
         if command is not None:
             if command == "files-tokens":
                 run_files_tokens(args.files_tokens)
-            elif command == "files-references":
-                run_files_references(args.files_references)
+            elif command == "files-summarize":
+                run_files_summarize(args.files_summarize)
             elif command == "files-compress":
                 run_files_compress(args.files_compress)
             elif command == "files-find":
                 run_files_find(args.files_find)
             elif command == "files-static-check":
                 return run_files_static_check_cmd(args.files_static_check, args)
-            elif command == "references":
-                run_references(args)
+            elif command == "summarize":
+                run_summarize(args)
             elif command == "compress":
                 run_compress_cmd(args)
             elif command == "tokens":

@@ -15,8 +15,8 @@ from usereq import cli
 class TestOnlineUpdateCheck(unittest.TestCase):
     """Verifies that command execution triggers online update checks."""
 
-    def test_files_references_triggers_online_update_check(self) -> None:
-        """Analysis subcommand files-references must invoke release-check once."""
+    def test_files_summarize_triggers_online_update_check(self) -> None:
+        """Analysis subcommand files-summarize must invoke release-check once."""
         fixture = Path(__file__).resolve().parent / "fixtures" / "fixture_python.py"
         repo_base = Path(__file__).resolve().parents[1]
 
@@ -24,7 +24,7 @@ class TestOnlineUpdateCheck(unittest.TestCase):
             with patch("sys.stdout"):
                 exit_code = cli.main(
                     [
-                        "files-references",
+                        "files-summarize",
                         "--prj-base",
                         str(repo_base),
                         "--git-base",
@@ -51,7 +51,7 @@ class TestOnlineUpdateCheck(unittest.TestCase):
         with patch("usereq.cli.maybe_notify_newer_version", autospec=True) as notify_mock:
             with patch("usereq.cli.parse_args", side_effect=RuntimeError("parse failure")):
                 with patch("sys.stdout"), patch("sys.stderr"):
-                    exit_code = cli.main(["--files-references", "missing.py"])
+                    exit_code = cli.main(["--files-summarize", "missing.py"])
 
         self.assertEqual(exit_code, 1)
         notify_mock.assert_called_once_with(timeout_seconds=2.0)

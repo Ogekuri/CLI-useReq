@@ -143,8 +143,8 @@ No explicit performance optimizations identified.
 - **SRS-686**: MUST include unit tests in `tests/test_cli.py` verifying the SRS-679 trigger, the SRS-680 and SRS-681 key handling, the SRS-682 write-before-removal order, and the SRS-683 and SRS-684 failure and no-op behavior.
 - **SRS-687**: MUST document in `README.md` the `~/.config/cli-usereq/config.json` user-global configuration file and the one-time `<prj-base>/.req/config.json` migration.
 - **SRS-407**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-408**: MUST implement the following behavior: The CLI MUST accept exactly these ten analysis subcommand tokens without the `--` prefix: `files-tokens`, `files-references`, `files-compress`, `files-find`, `tokens`, `references`, `compress`, `find`, `files-static-check`, `static-check`.
-- **SRS-409**: MUST NOT parse the legacy `--`-prefixed forms of the SRS-408 subcommands (`--files-tokens`, `--files-references`, `--files-compress`, `--files-find`, `--tokens`, `--references`, `--compress`, `--find`, `--files-static-check`, `--static-check`).
+- **SRS-408**: MUST implement the following behavior: The CLI MUST accept exactly these ten analysis subcommand tokens without the `--` prefix: `files-tokens`, `files-summarize`, `files-compress`, `files-find`, `tokens`, `summarize`, `compress`, `find`, `files-static-check`, `static-check`.
+- **SRS-409**: MUST NOT parse the legacy `--`-prefixed forms of the SRS-408 subcommands (`--files-tokens`, `--files-summarize`, `--files-compress`, `--files-find`, `--tokens`, `--summarize`, `--compress`, `--find`, `--files-static-check`, `--static-check`).
 - **SRS-410**: MUST NOT require `--git-base` for any SRS-408 subcommand; `--prj-base` MUST be mandatory exactly for the SRS-408 subcommands listed in SRS-396, and its absence MUST trigger the SRS-395 error behavior.
 - **SRS-411**: MUST implement the following behavior: The CLI help output MUST document every SRS-408 subcommand together with exactly the mandatory base arguments required by SRS-396 and SRS-397.
 - **SRS-657**: MUST implement `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, `set-tests-dir TESTS_DIR`, `test-static-check [ARG...]`, `git-check`, `docs-check`, `git-wt-name`, `git-wt-create WT_NAME`, and `git-wt-delete WT_NAME` exclusively as bare subcommand tokens without the `--` prefix.
@@ -336,11 +336,11 @@ No explicit performance optimizations identified.
 - **SRS-608**: MUST keep the `files-compress` and `compress` compression pipeline removing comments, docstrings, blank lines, and extra whitespace from emitted code blocks.
 
 ### 3.10 Construct Extraction and Command Operations
-- **SRS-177**: MUST implement the following behavior: The `references` command MUST select candidate files from `git ls-files` output under `src-dir` values loaded from `~/.config/cli-usereq/config.json`, then keep only supported extensions from SRS-131.
+- **SRS-177**: MUST implement the following behavior: The `summarize` command MUST select candidate files from `git ls-files` output under `src-dir` values loaded from `~/.config/cli-usereq/config.json`, then keep only supported extensions from SRS-131.
 - **SRS-179**: MUST implement the following behavior: The `compress` command MUST select candidate files from `git ls-files` output under `src-dir` values loaded from `~/.config/cli-usereq/config.json`, then keep only supported extensions from SRS-131.
-- **SRS-180**: MUST implement the following behavior: For `references`, `compress`, `find`, and `static-check`, `EXCLUDED_DIRS` MUST contain only directory names that are not already excluded by `.gitignore`.
-- **SRS-181**: MUST implement the following behavior: Source-file selection for `references` and `compress` MUST be derived from `git ls-files` relative paths and MUST NOT rely on recursive filesystem walking.
-- **SRS-581**: MUST implement the following behavior: When `references` selects zero supported source files, it MUST print the canonical empty-references system-directive payload to stdout and MUST exit with code 0.
+- **SRS-180**: MUST implement the following behavior: For `summarize`, `compress`, `find`, and `static-check`, `EXCLUDED_DIRS` MUST contain only directory names that are not already excluded by `.gitignore`.
+- **SRS-181**: MUST implement the following behavior: Source-file selection for `summarize` and `compress` MUST be derived from `git ls-files` relative paths and MUST NOT rely on recursive filesystem walking.
+- **SRS-581**: MUST implement the following behavior: When `summarize` selects zero supported source files, it MUST print the canonical empty-references system-directive payload to stdout and MUST exit with code 0.
 - **SRS-582**: MUST implement the following behavior: The SRS-581 payload MUST emit the literal lines `<system_directive>`, `[STATUS]: NO_SOURCE_CODE_DETECTED`, `[FILE_CONTENT]: EMPTY_REFERENCES`, `[CONTEXT_UPDATE]`, `[AGENT_INSTRUCTIONS]`, and `</system_directive>` with no source-file mapping output.
 - **SRS-609**: MUST emit `files-find` and `find` construct code blocks by copying matched source lines as-is, preserving comments, docstrings, and whitespace without comment stripping.
 
@@ -385,8 +385,8 @@ No explicit performance optimizations identified.
 ### 4.1 Test and Verification Requirements
 - **SRS-231**: MUST implement the following behavior: Every file in `tests/fixtures/` MUST include one file-level Doxygen block with `@file`, `@brief`, and `@details`, and MUST retain at least five construct-level blocks with `@brief`, `@details`, `@param`, and `@return`.
 - **SRS-233**: MUST implement the following behavior: The project MUST include `tests/fixtures/`-based Doxygen tests that, for each fixture file, extract all the constructions present compatible with SRS-187, validate the Doxygen fields expected for each construct, and verify that the comment association→built is correct for both pre-built comments and post-built comments when allowed by the language syntax.
-- **SRS-234**: MUST verify in `tests/test_files_commands.py` that `files-references` outputs Doxygen field bullets with original tags from SRS-213 (`@brief` ... `@post`) and never emits converted labels like `Brief:`.
-- **SRS-235**: MUST verify in `tests/test_files_commands.py` that `references` outputs Doxygen field bullets with original tags from SRS-213 (`@brief` ... `@post`) and never emits converted labels like `Brief:`.
+- **SRS-234**: MUST verify in `tests/test_files_commands.py` that `files-summarize` outputs Doxygen field bullets with original tags from SRS-213 (`@brief` ... `@post`) and never emits converted labels like `Brief:`.
+- **SRS-235**: MUST verify in `tests/test_files_commands.py` that `summarize` outputs Doxygen field bullets with original tags from SRS-213 (`@brief` ... `@post`) and never emits converted labels like `Brief:`.
 - **SRS-236**: MUST verify command-level `files-find` outputs Doxygen field bullets using original tags from SRS-213 (`@brief` ... `@post`) with SRS-220 placement and SRS-221 order, never converted labels.
 - **SRS-237**: MUST verify command-level `find` outputs Doxygen field bullets using original tags from SRS-213 (`@brief` ... `@post`) with SRS-220 placement, SRS-221 order, and no converted labels.
 - **SRS-405**: MUST include unit tests in `tests/test_cli.py` verifying that commands requiring `--prj-base` or `--git-base` exit with code 1 when the required argument is absent.
@@ -424,7 +424,7 @@ No explicit performance optimizations identified.
 - **SRS-558**: MUST include unit tests in `tests/test_pre_release_check.py` verifying SRS-556 `dist/` independence and SRS-476/SRS-482 temporary build directory lifecycle.
 - **SRS-565**: MUST include unit tests in `tests/test_build_script.py` verifying SRS-548 dist/ cleanup, SRS-566 git availability, SRS-567 and SRS-569 intermediate removal, SRS-568 git-tracked preservation warnings, and SRS-570 summary and exit-code semantics.
 - **SRS-573**: MUST include unit tests in `tests/test_release_workflow.py` verifying SRS-572 optional pre-built `dist/` consumption and absence of build, dependency-sync, test, and pre-release verification stages.
-- **SRS-583**: MUST include unit tests in `tests/test_files_commands.py` verifying that `references` prints the SRS-582 empty-reference payload and exits with code 0 when no supported source file exists.
+- **SRS-583**: MUST include unit tests in `tests/test_files_commands.py` verifying that `summarize` prints the SRS-582 empty-reference payload and exits with code 0 when no supported source file exists.
 - **SRS-598**: MUST include unit tests in `tests/test_config_cli.py` verifying that `--write-config` adds only missing canonical defaults, preserves stored values, bootstraps an absent configuration file, rejects multi-command combinations, and reports failures on stderr with exit code 1.
 - **SRS-612**: MUST include unit tests verifying that `compress` and `files-compress` output prefixes match the original source line numbers of extracted functions.
 - **SRS-613**: MUST include unit tests verifying that `files-find` and `find` output line numbers match original source positions and construct code equals the as-is source lines including comments.
@@ -560,7 +560,7 @@ No explicit performance optimizations identified.
 - **SRS-393**: MUST accept `--git-base PATH` as the sole command-line source of the git repository base used for git operations.
 - **SRS-394**: MUST NOT persist `--prj-base` or `--git-base` in `~/.config/cli-usereq/config.json` and MUST NOT load them from it.
 - **SRS-395**: MUST print an English error to stderr and exit with code 1 when a dispatched command requires `--prj-base` or `--git-base` and that argument is absent.
-- **SRS-396**: MUST require `--prj-base` for the `references`, `compress`, `tokens`, `find`, `static-check`, `files-static-check`, `docs-check`, `set-docs-dir`, `set-src-dir`, and `set-tests-dir` commands.
+- **SRS-396**: MUST require `--prj-base` for the `summarize`, `compress`, `tokens`, `find`, `static-check`, `files-static-check`, `docs-check`, `set-docs-dir`, `set-src-dir`, and `set-tests-dir` commands.
 - **SRS-397**: MUST require `--git-base` for `git-check`, `git-wt-name`, `git-wt-create`, and `git-wt-delete`.
 - **SRS-310**: MUST implement the following behavior: When the global configuration file is loaded, ALL key-value parameters MUST be loaded and available to CLI command functions.
 

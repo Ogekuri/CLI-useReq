@@ -1841,9 +1841,9 @@ class TestPrjBaseRequirements(HomeIsolatedTestCase):
             with self.assertRaises(SystemExit):
                 self.run_cli(["install", "--prj-base", str(project_dir)])
 
-    def test_references_requires_prj_base(self) -> None:
+    def test_summarize_requires_prj_base(self) -> None:
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-            rc = self.run_cli(["references"])
+            rc = self.run_cli(["summarize"])
         self.assertEqual(rc, 1)
         self.assertIn("--prj-base", mock_stderr.getvalue())
 
@@ -1867,12 +1867,12 @@ class TestPrjBaseRequirements(HomeIsolatedTestCase):
         """SRS-409/SRS-412: legacy --prefixed analysis command forms are rejected."""
         for legacy in (
             ["--files-tokens", "f.py"],
-            ["--files-references", "f.py"],
+            ["--files-summarize", "f.py"],
             ["--files-compress", "f.py"],
             ["--files-find", "FUNCTION", "x", "f.py"],
             ["--files-static-check", "f.py"],
             ["--tokens"],
-            ["--references"],
+            ["--summarize"],
             ["--compress"],
             ["--find", "FUNCTION", "x"],
             ["--static-check"],

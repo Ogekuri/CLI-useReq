@@ -1,5 +1,5 @@
-"""Tests for the files-tokens, files-references, files-compress, files-find,
-files-static-check, references, compress, tokens, and find CLI subcommands.
+"""Tests for the files-tokens, files-summarize, files-compress, files-find,
+files-static-check, summarize, compress, tokens, and find CLI subcommands.
 
 Covers: CMD-001 through CMD-017.
 """
@@ -420,7 +420,7 @@ def _assert_reference_doxygen_sequences(
     context_id: str,
 ) -> None:
     """! @brief Assert references output emits expected Doxygen lines in deterministic order.
-    @param output Full markdown payload from files-references or references.
+    @param output Full markdown payload from files-summarize or summarize.
     @param expected_sequences Ordered list of expected per-construct Doxygen bullet sequences.
     @param context_id Context marker for assertion diagnostics.
     """
@@ -783,10 +783,10 @@ class TestFilesTokensCommand:
         assert rc != 0
 
 
-class TestFilesReferencesCommand:
-    """CMD-004, CMD-005: files-references tests."""
+class TestFilesSummarizeCommand:
+    """CMD-004, CMD-005: files-summarize tests."""
 
-    def test_files_references_basic(self, capsys, monkeypatch):
+    def test_files_summarize_basic(self, capsys, monkeypatch):
         """CMD-004: Must output markdown."""
         monkeypatch.setattr(
             cli_module,
@@ -797,7 +797,7 @@ class TestFilesReferencesCommand:
             f.write("class Foo:\n    pass\n")
             path = f.name
         try:
-            rc = main(["files-references", path])
+            rc = main(["files-summarize", path])
             assert rc == 0
             captured = capsys.readouterr()
             expected_path = Path(
@@ -810,24 +810,24 @@ class TestFilesReferencesCommand:
         finally:
             os.unlink(path)
 
-    def test_files_references_no_base_required(self, capsys):
+    def test_files_summarize_no_base_required(self, capsys):
         """CMD-005: Must work without --prj-base."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
             f.write("x = 1\n")
             path = f.name
         try:
-            rc = main(["files-references", path])
+            rc = main(["files-summarize", path])
             assert rc == 0
         finally:
             os.unlink(path)
 
-    def test_files_references_verbose_outputs_progress(self, capsys):
+    def test_files_summarize_verbose_outputs_progress(self, capsys):
         """CMD-029: Progress messages must be printed only with --verbose."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
             f.write("x = 1\n")
             path = f.name
         try:
-            rc = main(["--verbose", "files-references", path])
+            rc = main(["--verbose", "files-summarize", path])
             assert rc == 0
             captured = capsys.readouterr()
             assert "OK" in captured.err
@@ -840,7 +840,7 @@ class TestFilesReferencesCommand:
         FIXTURE_FILES,
         ids=lambda path: path.name,
     )
-    def test_files_references_extracts_doxygen_fields_for_each_fixture(
+    def test_files_summarize_extracts_doxygen_fields_for_each_fixture(
         self,
         fixture_file,
         capsys,
@@ -848,7 +848,7 @@ class TestFilesReferencesCommand:
         """DOX-014: Every fixture must preserve total Doxygen field count in output."""
         source_counts = _count_effective_exportable_doxygen_tags(fixture_file)
 
-        rc = main(["files-references", str(fixture_file)])
+        rc = main(["files-summarize", str(fixture_file)])
         assert rc == 0
         captured = capsys.readouterr()
         output = captured.out
@@ -858,21 +858,21 @@ class TestFilesReferencesCommand:
         _assert_doxygen_reference_counts(
             source_counts=source_counts,
             output_counts=output_counts,
-            context_id=f"files-references::{fixture_file.name}",
+            context_id=f"files-summarize::{fixture_file.name}",
         )
         _assert_reference_doxygen_sequences(
             output=output,
             expected_sequences=_collect_expected_doxygen_sequences(fixture_file),
-            context_id=f"files-references::{fixture_file.name}",
+            context_id=f"files-summarize::{fixture_file.name}",
         )
 
         _assert_no_legacy_annotation_lines(output)
         _assert_doxygen_markdown_order(output)
 
-    def test_files_references_cli_log_emits_brief_and_param(self, capsys):
-        """DOX-014: files-references must emit semantic Doxygen field content for `log()`."""
+    def test_files_summarize_cli_log_emits_brief_and_param(self, capsys):
+        """DOX-014: files-summarize must emit semantic Doxygen field content for `log()`."""
         cli_file = Path(__file__).resolve().parents[1] / "src" / "usereq" / "cli.py"
-        rc = main(["files-references", str(cli_file)])
+        rc = main(["files-summarize", str(cli_file)])
         assert rc == 0
         captured = capsys.readouterr()
         output = captured.out
@@ -884,7 +884,7 @@ class TestFilesReferencesCommand:
         assert "- @brief Prints an informational message." in block
         assert "- @param msg The message string to print." in block
 
-    def test_files_references_without_doxygen_outputs_only_construct_reference(
+    def test_files_summarize_without_doxygen_outputs_only_construct_reference(
         self,
         capsys,
         repo_temp_dir,
@@ -896,7 +896,7 @@ class TestFilesReferencesCommand:
             encoding="utf-8",
         )
 
-        rc = main(["files-references", str(source_file)])
+        rc = main(["files-summarize", str(source_file)])
         assert rc == 0
         captured = capsys.readouterr()
         output = captured.out
@@ -906,16 +906,16 @@ class TestFilesReferencesCommand:
             assert f"- {label}" not in output
         _assert_no_legacy_annotation_lines(output)
 
-    def test_files_references_cmd_major_extracts_all_expected_doxygen_fields(
+    def test_files_summarize_cmd_major_extracts_all_expected_doxygen_fields(
         self,
         capsys,
         repo_temp_dir,
     ):
-        """DOX-014: files-references must extract brief/details/param/return/satisfies for cmd_major sample."""
+        """DOX-014: files-summarize must extract brief/details/param/return/satisfies for cmd_major sample."""
         source_file = repo_temp_dir / "cmd_major_sample.py"
         _write_cmd_major_sample(source_file)
 
-        rc = main(["files-references", str(source_file)])
+        rc = main(["files-summarize", str(source_file)])
         assert rc == 0
         captured = capsys.readouterr()
         block = _extract_reference_definition_block_by_signature(
@@ -924,7 +924,7 @@ class TestFilesReferencesCommand:
         )
         _assert_cmd_major_doxygen_fields(
             block,
-            context_id="files-references::cmd_major",
+            context_id="files-summarize::cmd_major",
         )
 
 
@@ -1069,17 +1069,17 @@ class TestCollectSourceFiles:
         assert len(files) == 2
 
 
-class TestReferencesCommand:
-    """CMD-008, CMD-009, CMD-014, CMD-015: references tests."""
+class TestSummarizeCommand:
+    """CMD-008, CMD-009, CMD-014, CMD-015: summarize tests."""
 
     def test_requires_prj_base(self, capsys, repo_temp_dir):
-        """CMD-008/SRS-410: references must require --prj-base."""
-        rc = main(["references"])
+        """CMD-008/SRS-410: summarize must require --prj-base."""
+        rc = main(["summarize"])
         assert rc == 1
         captured = capsys.readouterr()
         assert "--prj-base" in captured.err
 
-    def test_references_without_source_files_emits_empty_directive(
+    def test_summarize_without_source_files_emits_empty_directive(
         self, capsys, repo_temp_dir, monkeypatch
     ):
         """SRS-581/SRS-582/SRS-583: empty source selection prints the empty-references directive.
@@ -1096,7 +1096,7 @@ class TestReferencesCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
 
-        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+        rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
 
         assert rc == 0
         captured = capsys.readouterr()
@@ -1104,7 +1104,7 @@ class TestReferencesCommand:
         assert "# Files Structure" not in captured.out
         assert captured.err == ""
 
-    def test_references_with_here(self, capsys, repo_temp_dir, monkeypatch):
+    def test_summarize_with_here(self, capsys, repo_temp_dir, monkeypatch):
         """CMD-009: Must load src-dir from the global configuration."""
         src = repo_temp_dir / "cfg_lib"
         src.mkdir()
@@ -1114,14 +1114,14 @@ class TestReferencesCommand:
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_lib"]}
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
-        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+        rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0
         captured = capsys.readouterr()
         assert len(captured.out) > 0
         assert "cfg_lib/main.py" in captured.out
         assert str(repo_temp_dir) not in captured.out
 
-    def test_references_prepends_files_structure(
+    def test_summarize_prepends_files_structure(
         self, capsys, repo_temp_dir, monkeypatch
     ):
         """CMD-015: Must prepend a fenced markdown tree of scanned source files."""
@@ -1139,7 +1139,7 @@ class TestReferencesCommand:
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
-        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+        rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0
         captured = capsys.readouterr()
         assert captured.out.startswith("# Files Structure\n```")
@@ -1148,7 +1148,7 @@ class TestReferencesCommand:
         assert "skip.txt" not in captured.out
         assert "__pycache__/cached.py" not in captured.out
 
-    def test_references_from_config(self, capsys, repo_temp_dir, monkeypatch):
+    def test_summarize_from_config(self, capsys, repo_temp_dir, monkeypatch):
         """CMD-014: Must load src-dir from config.json under --prj-base."""
         src = repo_temp_dir / "lib"
         src.mkdir()
@@ -1158,7 +1158,7 @@ class TestReferencesCommand:
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["lib"]}
         (req_dir / "config.json").write_text(json.dumps(config))
         monkeypatch.chdir(repo_temp_dir)
-        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+        rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0
 
     @pytest.mark.parametrize(
@@ -1166,14 +1166,14 @@ class TestReferencesCommand:
         FIXTURE_FILES,
         ids=lambda path: path.name,
     )
-    def test_references_extracts_doxygen_fields_from_fixture_project(
+    def test_summarize_extracts_doxygen_fields_from_fixture_project(
         self,
         fixture_file: Path,
         capsys,
         repo_temp_dir,
         monkeypatch,
     ):
-        """DOX-015: references must preserve total Doxygen field count for each fixture."""
+        """DOX-015: summarize must preserve total Doxygen field count for each fixture."""
         src = repo_temp_dir / "src"
         src.mkdir()
 
@@ -1192,7 +1192,7 @@ class TestReferencesCommand:
         source_counts = _count_effective_exportable_doxygen_tags(copied_fixture)
 
         monkeypatch.chdir(repo_temp_dir)
-        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+        rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0
         captured = capsys.readouterr()
         output = captured.out
@@ -1203,24 +1203,24 @@ class TestReferencesCommand:
         _assert_doxygen_reference_counts(
             source_counts=source_counts,
             output_counts=output_counts,
-            context_id=f"references::{fixture_file.name}",
+            context_id=f"summarize::{fixture_file.name}",
         )
         _assert_reference_doxygen_sequences(
             output=output,
             expected_sequences=_collect_expected_doxygen_sequences(copied_fixture),
-            context_id=f"references::{fixture_file.name}",
+            context_id=f"summarize::{fixture_file.name}",
         )
 
         _assert_no_legacy_annotation_lines(output)
         _assert_doxygen_markdown_order(output)
 
-    def test_references_cli_log_emits_brief_and_param(
+    def test_summarize_cli_log_emits_brief_and_param(
         self,
         capsys,
         repo_temp_dir,
         monkeypatch,
     ):
-        """DOX-015: references must emit semantic Doxygen field content for `log()`."""
+        """DOX-015: summarize must emit semantic Doxygen field content for `log()`."""
         src = repo_temp_dir / "src"
         src.mkdir()
         cli_source = Path(__file__).resolve().parents[1] / "src" / "usereq" / "cli.py"
@@ -1237,7 +1237,7 @@ class TestReferencesCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
-        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+        rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0
         captured = capsys.readouterr()
         output = captured.out
@@ -1249,13 +1249,13 @@ class TestReferencesCommand:
         assert "- @brief Prints an informational message." in block
         assert "- @param msg The message string to print." in block
 
-    def test_references_cmd_major_extracts_all_expected_doxygen_fields(
+    def test_summarize_cmd_major_extracts_all_expected_doxygen_fields(
         self,
         capsys,
         repo_temp_dir,
         monkeypatch,
     ):
-        """DOX-015: references must extract brief/details/param/return/satisfies for cmd_major sample."""
+        """DOX-015: summarize must extract brief/details/param/return/satisfies for cmd_major sample."""
         src = repo_temp_dir / "src"
         src.mkdir()
         source_file = src / "cmd_major_sample.py"
@@ -1271,7 +1271,7 @@ class TestReferencesCommand:
         (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
-        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+        rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0
         captured = capsys.readouterr()
         block = _extract_reference_definition_block_by_signature(
@@ -1280,7 +1280,7 @@ class TestReferencesCommand:
         )
         _assert_cmd_major_doxygen_fields(
             block,
-            context_id="references::cmd_major",
+            context_id="summarize::cmd_major",
         )
 
 
@@ -1827,7 +1827,7 @@ class TestProjectExamplesDoxygenOccurrences:
     """DOX-018: Directory-wide Doxygen parity checks split by command semantics."""
 
     def test_project_examples_doxygen_occurrence_parity_two_phase_flow(self):
-        """DOX-018: Validate phase-specific parity for files-references and files-find."""
+        """DOX-018: Validate phase-specific parity for files-summarize and files-find."""
         files = _collect_project_examples_source_files()
         assert files, (
             "No parser-compatible source files found in tests/project_examples"
@@ -1848,9 +1848,9 @@ class TestProjectExamplesDoxygenOccurrences:
             _print_file_tag_counts("PHASE1-BASELINE", filepath, phase1_expected_counts)
 
             rc, references_stdout, _ = _run_cli_capture(
-                ["files-references", str(filepath)]
+                ["files-summarize", str(filepath)]
             )
-            assert rc == 0, f"phase1::{filepath.as_posix()}: files-references failed"
+            assert rc == 0, f"phase1::{filepath.as_posix()}: files-summarize failed"
             phase1_counts = _labels_to_tags_counts(
                 _count_output_doxygen_labels(references_stdout)
             )
@@ -1917,48 +1917,48 @@ class TestProjectExamplesDoxygenOccurrences:
         _collect_project_examples_source_files(),
         ids=lambda path: path.as_posix(),
     )
-    def test_project_examples_files_references_regex_multiline_per_file_counts(
+    def test_project_examples_files_summarize_regex_multiline_per_file_counts(
         self,
         filepath: Path,
     ):
-        """DOX-018: Per-file multiline-regex tag discovery must align with --files-references effective count parity."""
+        """DOX-018: Per-file multiline-regex tag discovery must align with --files-summarize effective count parity."""
         regex_counts = _count_source_doxygen_tags_with_regex(filepath)
         expected_counts = _count_effective_exportable_doxygen_tags(filepath)
         for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
             if int(expected_counts[tag]) > 0:
                 assert int(regex_counts[tag]) > 0, (
-                    f"files-references::{filepath.as_posix()}: "
+                    f"files-summarize::{filepath.as_posix()}: "
                     f"regex extraction did not discover effective tag {tag}"
                 )
 
-        rc, stdout, _ = _run_cli_capture(["files-references", str(filepath)])
-        assert rc == 0, f"files-references failed for {filepath.as_posix()}"
+        rc, stdout, _ = _run_cli_capture(["files-summarize", str(filepath)])
+        assert rc == 0, f"files-summarize failed for {filepath.as_posix()}"
         output_tag_counts = _labels_to_tags_counts(_count_output_doxygen_labels(stdout))
         _assert_tag_counts_match(
             expected=expected_counts,
             actual=output_tag_counts,
-            context_id=f"files-references-regex::{filepath.as_posix()}",
+            context_id=f"files-summarize-regex::{filepath.as_posix()}",
         )
 
 
-class TestProjectExamplesReferencesDoxygenParity:
-    """DOX-019: Per-file Doxygen parity for --references using project_examples."""
+class TestProjectExamplesSummarizeDoxygenParity:
+    """DOX-019: Per-file Doxygen parity for --summarize using project_examples."""
 
     @pytest.mark.parametrize(
         "filepath",
         _collect_project_examples_source_files(),
         ids=lambda path: path.as_posix(),
     )
-    def test_references_regex_multiline_per_file_counts(
+    def test_summarize_regex_multiline_per_file_counts(
         self,
         filepath: Path,
         repo_temp_dir,
         monkeypatch,
     ):
-        """DOX-019: --references must export all Doxygen fields from project_examples files."""
+        """DOX-019: --summarize must export all Doxygen fields from project_examples files."""
         if filepath.suffix not in SUPPORTED_EXTENSIONS:
             pytest.skip(
-                f"Extension {filepath.suffix} not in SUPPORTED_EXTENSIONS for --references"
+                f"Extension {filepath.suffix} not in SUPPORTED_EXTENSIONS for --summarize"
             )
         src = repo_temp_dir / "src"
         src.mkdir()
@@ -1979,20 +1979,20 @@ class TestProjectExamplesReferencesDoxygenParity:
         for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
             if int(expected_counts[tag]) > 0:
                 assert int(regex_counts[tag]) > 0, (
-                    f"references::{filepath.as_posix()}: "
+                    f"summarize::{filepath.as_posix()}: "
                     f"regex extraction did not discover effective tag {tag}"
                 )
 
         monkeypatch.chdir(repo_temp_dir)
         rc, stdout, _ = _run_cli_capture(
-            ["references", "--prj-base", str(repo_temp_dir)]
+            ["summarize", "--prj-base", str(repo_temp_dir)]
         )
-        assert rc == 0, f"references failed for {filepath.as_posix()}"
+        assert rc == 0, f"summarize failed for {filepath.as_posix()}"
         output_tag_counts = _labels_to_tags_counts(_count_output_doxygen_labels(stdout))
         _assert_tag_counts_match(
             expected=expected_counts,
             actual=output_tag_counts,
-            context_id=f"references-regex::{filepath.as_posix()}",
+            context_id=f"summarize-regex::{filepath.as_posix()}",
         )
 
 
@@ -2194,12 +2194,12 @@ class TestLegacyAnalysisFlagsRejected:
         "legacy_argv",
         [
             ["--files-tokens", "f.py"],
-            ["--files-references", "f.py"],
+            ["--files-summarize", "f.py"],
             ["--files-compress", "f.py"],
             ["--files-find", "FUNCTION", "x", "f.py"],
             ["--files-static-check", "f.py"],
             ["--tokens"],
-            ["--references"],
+            ["--summarize"],
             ["--compress"],
             ["--find", "FUNCTION", "x"],
             ["--static-check"],

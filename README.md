@@ -91,7 +91,7 @@ Skills are installed under your HOME (e.g. `~/.pi/agent/skills/` for the `pi` pr
 
 - **Astral `uv` tool is required** to run `scripts/req.sh` and is the recommended workflow for all project CLI executions. Install it from [https://docs.astral.sh/uv/getting-started/installation/](https://docs.astral.sh/uv/getting-started/installation/).
 - **Python 3.11+**.
-- **git** — required by project-scan commands (`references`, `compress`, `find`, `static-check`) and by the git-integration commands.
+- **git** — required by project-scan commands (`summarize`, `compress`, `find`, `static-check`) and by the git-integration commands.
 - **Primary validated environment: Linux** — automatic `--upgrade` and `--uninstall` execution is Linux-only; on other platforms the manual command is printed instead.
 - `uv.lock` is the canonical dependency lockfile for this repository; no root `requirements.txt` is maintained.
 - Optional external binaries for the default static-check configuration, resolved on your `PATH` (no static-analysis tool is bundled with the package): `cppcheck`, `clang-format`, `flawfinder`, and `clang-tidy` (C/C++), `node` (JavaScript), `eslint` and `tsc` (TypeScript), `pyright`, `ruff`, and `bandit` (Python), `cargo` (Rust). Missing binaries are skipped per check and never abort the run.
@@ -275,7 +275,7 @@ req audit    # audit static-check tool installation; --prj-base is optional
 
 `req` can be run from any directory. Two path arguments drive location resolution:
 
-- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `references`, `compress`, `find`, `static-check`, `files-static-check`); the `install` subcommand neither requires nor accepts it, while `audit` accepts it as optional context.
+- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `summarize`, `compress`, `find`, `static-check`, `files-static-check`); the `install` subcommand neither requires nor accepts it, while `audit` accepts it as optional context.
 - `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); not required by any analysis subcommand.
 - `--prj-base` and `--git-base` are never persisted in `~/.config/cli-usereq/config.json`.
 - The configuration commands `--print`, `--info`, `--print-raw`, `--get`, `--set`, and `--unset` require neither base argument; paths are resolved from the configuration schema, not from a project.
@@ -287,12 +287,12 @@ The analysis commands are bare subcommands (no `--` prefix); the project-scan on
 | Subcommand | Purpose |
 | --- | --- |
 | `files-tokens FILE [FILE ...]` | Count tokens and chars for the given files |
-| `files-references FILE [FILE ...]` | Generate LLM reference markdown for the given files |
+| `files-summarize FILE [FILE ...]` | Generate LLM reference markdown for the given files |
 | `files-compress FILE [FILE ...]` | Generate compressed output for the given files (lines prefixed with original `<n>:` line numbers) |
 | `files-find TAG PATTERN FILE [FILE ...]` | Find and extract specific constructs from the given files (as-is code, lines prefixed with original `<n>:` line numbers) |
 | `files-static-check --prj-base P FILE [FILE ...]` | Run static analysis on the given files |
 | `tokens --prj-base P` | Count tokens/chars for canonical docs (`REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`) in configured `docs-dir` |
-| `references --prj-base P` | Reference markdown for source files selected by `git ls-files --cached --others --exclude-standard` under configured `src-dir` |
+| `summarize --prj-base P` | Reference markdown for source files selected by `git ls-files --cached --others --exclude-standard` under configured `src-dir` |
 | `compress --prj-base P` | Compressed output for the same project selection (lines prefixed with original `<n>:` line numbers) |
 | `find --prj-base P TAG PATTERN` | Extract constructs from the same project selection (as-is code, lines prefixed with original `<n>:` line numbers) |
 | `static-check --prj-base P` | Static analysis on `src-dir` + `tests-dir` selections (excluding `fixtures/`) |

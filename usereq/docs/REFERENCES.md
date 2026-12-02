@@ -1159,9 +1159,9 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return {None} Function return value.
 - @satisfies SRS-408
 
-### fn `def run_files_references(files: list[str]) -> None` (L4244-4261)
-- @brief Execute files-references: generate markdown for arbitrary files.
-- @details Implements the run_files_references function behavior with deterministic control flow.
+### fn `def run_files_summarize(files: list[str]) -> None` (L4244-4261)
+- @brief Execute files-summarize: generate markdown for arbitrary files.
+- @details Implements the run_files_summarize function behavior with deterministic control flow.
 - @param files Input parameter `files`.
 - @return {None} Function return value.
 - @satisfies SRS-234, SRS-408
@@ -1180,8 +1180,8 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return {None} Function return value.
 - @satisfies SRS-236, SRS-408, SRS-605, SRS-609
 
-### fn `def run_references(args: Namespace) -> None` (L4308-4333)
-- @brief Execute references: generate markdown for project source files.
+### fn `def run_summarize(args: Namespace) -> None` (L4308-4333)
+- @brief Execute summarize: generate markdown for project source files.
 - @details Resolves the mandatory ``--prj-base`` project base and the configured ``src-dir`` entries, selects supported source files from the git index, and prints the files-structure section followed by generated references markdown. When the selection is empty, prints the canonical :data:`EMPTY_REFERENCES_DIRECTIVE` payload instead and returns successfully so documentation-only repositories produce a deterministic empty-references marker (SRS-581, SRS-582). Complexity: O(F) file analysis over F selected files. Side effects: stdout writes.
 - @param args {Namespace} Parsed CLI namespace carrying the mandatory ``--prj-base`` value.
 - @return {None} Function return value.
@@ -1432,10 +1432,10 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 |`run_git_wt_create`|fn|pub|4088-4147|def run_git_wt_create(args: Namespace) -> None|
 |`run_git_wt_delete`|fn|pub|4148-4219|def run_git_wt_delete(args: Namespace) -> None|
 |`run_files_tokens`|fn|pub|4220-4243|def run_files_tokens(files: list[str]) -> None|
-|`run_files_references`|fn|pub|4244-4261|def run_files_references(files: list[str]) -> None|
+|`run_files_summarize`|fn|pub|4244-4261|def run_files_summarize(files: list[str]) -> None|
 |`run_files_compress`|fn|pub|4262-4279|def run_files_compress(files: list[str]) -> None|
 |`run_files_find`|fn|pub|4280-4307|def run_files_find(args_list: list[str]) -> None|
-|`run_references`|fn|pub|4308-4333|def run_references(args: Namespace) -> None|
+|`run_summarize`|fn|pub|4308-4333|def run_summarize(args: Namespace) -> None|
 |`run_compress_cmd`|fn|pub|4334-4355|def run_compress_cmd(args: Namespace) -> None|
 |`run_find`|fn|pub|4356-4385|def run_find(args: Namespace) -> None|
 |`run_tokens`|fn|pub|4386-4415|def run_tokens(args: Namespace) -> None|

@@ -118,8 +118,8 @@ def build_parser() -> argparse.ArgumentParser:
         "[--enable-kiro] [--enable-opencode] [--prompts-use-agents] "
         "[--enable-prompts] [--enable-agents] [--disable-skills] "
         "[--legacy] [--preserve-models] [--add-guidelines | --upgrade-guidelines] "
-        "[--files-tokens FILE ...] [--files-references FILE ...] [--files-compress FILE ...] [--files-find TAG PATTERN FILE ...] "
-        "[--references] [--compress] [--find TAG PATTERN] [--enable-line-numbers] [--tokens] "
+        "[--files-tokens FILE ...] [--files-summarize FILE ...] [--files-compress FILE ...] [--files-find TAG PATTERN FILE ...] "
+        "[--summarize] [--compress] [--find TAG PATTERN] [--enable-line-numbers] [--tokens] "
         "[--test-static-check {dummy,pylance,ruff,command} [FILES...]] "
         f"({version})"
     )
@@ -261,7 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Count tokens and chars for the given files (standalone, no --base/--here required).",
     )
     parser.add_argument(
-        "--files-references",
+        "--files-summarize",
         nargs="+",
         metavar="FILE",
         help="Generate LLM reference markdown for the given files (standalone, no --base/--here required).",
@@ -279,7 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Find and extract specific constructs: --files-find TAG PATTERN FILE ... (standalone, no --base/--here required). Available tags:\n{_get_available_tags_help()}",
     )
     parser.add_argument(
-        "--references",
+        "--summarize",
         action="store_true",
         help="Generate LLM reference markdown for all source files in configured --src-dir directories (requires --base/--here).",
     )
@@ -354,7 +354,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="static_check",
         help=(
             "Run static analysis on all source files in configured --src-dir directories "
-            "(requires --base or --here). Uses the same file-collection logic as --references "
+            "(requires --base or --here). Uses the same file-collection logic as --summarize "
             "and --compress. Tools are loaded from the 'static-check' section of .req/config.json."
         ),
     )
@@ -2696,14 +2696,14 @@ def run(args: Namespace) -> None:
         print(line)
 
 
-# ── Excluded directories for --references and --compress ──────────────────
+# ── Excluded directories for --summarize and --compress ──────────────────
 
 EXCLUDED_DIRS = frozenset({
     ".git", ".vscode", "tmp", "temp", ".cache", ".pytest_cache",
     "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
     ".tox", ".mypy_cache", ".ruff_cache",
 })
-"""Directories excluded from source scanning in --references and --compress."""
+"""Directories excluded from source scanning in --summarize and --compress."""
 
 # ── Supported source file extensions ──────────────────────────────────────
 
@@ -2776,7 +2776,7 @@ def _build_ascii_tree(paths: list[str]) -> str:
 
 def _format_files_structure_markdown(files: list[str], project_base: Path) -> str:
     """! @brief Format markdown section containing the scanned files tree.
-    @param files Absolute file paths selected for --references processing.
+    @param files Absolute file paths selected for --summarize processing.
     @param project_base Project root used to normalize relative paths.
     @return Markdown section with heading and fenced tree.
     """
@@ -2791,12 +2791,12 @@ def _is_standalone_command(args: Namespace) -> bool:
     @param args Parsed CLI namespace.
     @return True when any file-scope standalone flag is present.
     @details Standalone commands require no `--base`/`--here`: `--files-tokens`,
-      `--files-references`, `--files-compress`, `--files-find`, `--test-static-check`,
+      `--files-summarize`, `--files-compress`, `--files-find`, `--test-static-check`,
       and `--files-static-check`. SRS-253 adds `--files-static-check` to this group.
     """
     return bool(
         getattr(args, "files_tokens", None)
-        or getattr(args, "files_references", None)
+        or getattr(args, "files_summarize", None)
         or getattr(args, "files_compress", None)
         or getattr(args, "files_find", None)
         or (getattr(args, "test_static_check", None) is not None)
@@ -2809,11 +2809,11 @@ def _is_project_scan_command(args: Namespace) -> bool:
     @brief Check if the parsed args contain a project-scan command.
     @param args Parsed CLI namespace.
     @return True when any project-scan flag is present (requires `--base`/`--here`).
-    @details Project-scan commands: `--references`, `--compress`, `--tokens`, `--find`,
+    @details Project-scan commands: `--summarize`, `--compress`, `--tokens`, `--find`,
       and `--static-check`. SRS-257 adds `--static-check` to this group.
     """
     return bool(
-        getattr(args, "references", False)
+        getattr(args, "summarize", False)
         or getattr(args, "compress", False)
         or getattr(args, "tokens", False)
         or getattr(args, "find", None)
@@ -2840,8 +2840,8 @@ def run_files_tokens(files: list[str]) -> None:
     print(format_pack_summary(results))
 
 
-def run_files_references(files: list[str]) -> None:
-    """! @brief Execute --files-references: generate markdown for arbitrary files.
+def run_files_summarize(files: list[str]) -> None:
+    """! @brief Execute --files-summarize: generate markdown for arbitrary files.
     """
     from .generate_markdown import generate_markdown
 
@@ -2896,8 +2896,8 @@ def run_files_find(args_list: list[str], enable_line_numbers: bool = False) -> N
     print(output)
 
 
-def run_references(args: Namespace) -> None:
-    """! @brief Execute --references: generate markdown for project source files.
+def run_summarize(args: Namespace) -> None:
+    """! @brief Execute --summarize: generate markdown for project source files.
     """
     from .generate_markdown import generate_markdown
 
@@ -3052,7 +3052,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     @param args Parsed CLI namespace; `--base`/`--here` required.
     @return Exit code: 0 if all checked files pass (or none are checked), 1 if any fail.
     @details
-      Uses the same file-collection logic as `--references` and `--compress` (SRS-177,
+      Uses the same file-collection logic as `--summarize` and `--compress` (SRS-177,
       SRS-179, SRS-180, SRS-181): collects files from configured `src-dir` directories,
       applies `EXCLUDED_DIRS` filtering and `SUPPORTED_EXTENSIONS` matching.
       For each collected file:
@@ -3100,7 +3100,7 @@ def _resolve_project_base(args: Namespace) -> Path:
     """
     if not getattr(args, "base", None) and not getattr(args, "here", False):
         raise ReqError(
-            "Error: --references, --compress, and --tokens require --base or --here.", 1
+            "Error: --summarize, --compress, and --tokens require --base or --here.", 1
         )
 
     if args.base:
@@ -3114,7 +3114,7 @@ def _resolve_project_base(args: Namespace) -> Path:
 
 
 def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]:
-    """! @brief Resolve project base and src-dirs for --references/--compress.
+    """! @brief Resolve project base and src-dirs for --summarize/--compress.
     """
     project_base = _resolve_project_base(args)
 
@@ -3185,8 +3185,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         if _is_standalone_command(args):
             if getattr(args, "files_tokens", None):
                 run_files_tokens(args.files_tokens)
-            elif getattr(args, "files_references", None):
-                run_files_references(args.files_references)
+            elif getattr(args, "files_summarize", None):
+                run_files_summarize(args.files_summarize)
             elif getattr(args, "files_compress", None):
                 run_files_compress(
                     args.files_compress,
@@ -3207,8 +3207,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0
         # Project scan commands (require --base/--here)
         if _is_project_scan_command(args):
-            if getattr(args, "references", False):
-                run_references(args)
+            if getattr(args, "summarize", False):
+                run_summarize(args)
             elif getattr(args, "compress", False):
                 run_compress_cmd(args)
             elif getattr(args, "tokens", False):
