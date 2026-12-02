@@ -1394,7 +1394,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         """!
         @brief SRS-620/SRS-673/SRS-699/SRS-700: the Python defaults run as PATH-resolved Command checkers with report blocks.
         expected_output: rc 0 and stdout blocks `# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson <file>`,
-          `# Static-Check(Command[ruff] (scan-by-file)): ruff check --output-format concise <file>`, and
+          `# Static-Check(Command[ruff] (scan-by-file)): ruff check --output-format json-lines --no-fix --no-fix-only <file>`, and
           `# Static-Check(Command[bandit] (scan-by-file)): bandit -f json --tests B602,B605,B606,B506 <file>`, each
           fence-free (empty checker output) and followed by `Result: OK` and one blank line (SRS-700, SRS-701).
         """
@@ -1414,7 +1414,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
         self.assertEqual(rc, 0)
         target = f.resolve()
-        ruff_cmd = "ruff check --output-format concise"
+        ruff_cmd = "ruff check --output-format json-lines --no-fix --no-fix-only"
         self.assertEqual(
             mock_out.getvalue(),
             f"# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson {target}\n"
@@ -2288,10 +2288,10 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
         self.assertEqual(mock_run.call_args.args[0], ["cargo", "geiger"])
         self.assertEqual(mock_run.call_args.kwargs.get("cwd"), target)
 
-    def test_pipe_operator_default_geiger_argv_executes_through_os_shell(self) -> None:
+    def test_pipe_operator_argv_executes_through_os_shell(self) -> None:
         """!
-        @brief SRS-631 geiger default argv with `|| true` executes through the OS shell
-          with cwd at the input file's parent directory (SRS-713, SRS-632).
+        @brief SRS-713 pipe-operator argv executes through the OS shell with cwd at the
+          input file's parent directory (SRS-632).
         @details expected_output: rc 0; subprocess.run receives the `/bin/sh -c` argument
           vector carrying the composed command line
           `cargo geiger --locked --quiet || true`, no `shell` keyword argument, and the
@@ -2325,9 +2325,10 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
         """!
         @brief SRS-424 default resolution includes the SRS-631 Rust cargo entries.
         @details expected_output: DEFAULT_STATIC_CHECK['Rust'] equals the clippy and geiger
-          Command cargo entries in insertion order, with the clippy entry using the
-          error-promoting `-- -D warnings` arguments and the geiger entry carrying the
-          SRS-631 forced-success `--locked --quiet || true` arguments.
+          Command cargo entries in insertion order, with the clippy entry quieting Cargo
+          progress output and ANSI colors before the error-promoting `-- -D warnings`
+          arguments and the geiger entry carrying the `--locked --quiet --output-format
+          Json --color never` arguments without any `|| true` masking token (SRS-631).
         """
         from usereq.cli import DEFAULT_STATIC_CHECK
 
@@ -2337,12 +2338,28 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                 {
                     "module": "Command",
                     "cmd": "cargo",
-                    "params": ["clippy", "--", "-D", "warnings"],
+                    "params": [
+                        "clippy",
+                        "--quiet",
+                        "--color",
+                        "never",
+                        "--",
+                        "-D",
+                        "warnings",
+                    ],
                 },
                 {
                     "module": "Command",
                     "cmd": "cargo",
-                    "params": ["geiger", "--locked", "--quiet", "||", "true"],
+                    "params": [
+                        "geiger",
+                        "--locked",
+                        "--quiet",
+                        "--output-format",
+                        "Json",
+                        "--color",
+                        "never",
+                    ],
                 },
             ],
         )
@@ -2370,7 +2387,7 @@ class TestShellPipeOperatorDetection(unittest.TestCase):
     def test_pipe_and_or_operator_tokens_request_shell_execution(self) -> None:
         """SRS-713: whole-token `|` and `||` request OS-shell execution.
 
-        expected_output: True for the SRS-631 geiger argv carrying `||` and for an argv
+        expected_output: True for the geiger argv carrying `||` and for an argv
         carrying the single-char pipe `|`.
         """
         # Assert: both operator tokens are detected as whole tokens.
@@ -3416,6 +3433,9 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                         "--error-exitcode=1",
                         "--enable=warning,style,performance,portability",
                         "--std=c11",
+                        "--quiet",
+                        "--template={file}:{line}:{column}: {severity}: {message} [{id}]",
+                        "--template-location={file}:{line}:{column}: note: {info}",
                     ],
                 },
                 {
@@ -3426,24 +3446,32 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "flawfinder",
-                    "params": ["--minlevel=3", "--error-level=3"],
+                    "params": ["--minlevel=3", "--error-level=3", "--csv"],
                 },
                 {
                     "module": "Command",
                     "cmd": "clang-tidy",
-                    "params": ["-checks=-*,clang-analyzer-*,cert-*"],
+                    "params": [
+                        "-checks=-*,clang-analyzer-*,cert-*",
+                        "--quiet",
+                        "--use-color=false",
+                    ],
                 },
             ],
         )
-        self.assertEqual(
-            sc["C++"][0]["params"][-1],
+        self.assertIn(
             "--std=c++20",
+            sc["C++"][0]["params"],
         )
         self.assertIn(
             {
                 "module": "Command",
                 "cmd": "clang-tidy",
-                "params": ["-checks=-*,clang-analyzer-*,cert-*"],
+                "params": [
+                    "-checks=-*,clang-analyzer-*,cert-*",
+                    "--quiet",
+                    "--use-color=false",
+                ],
             },
             sc["C++"],
         )
@@ -3451,7 +3479,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             sc["JavaScript"],
             [
                 {"module": "Command", "cmd": "node", "params": ["--check"]},
-                {"module": "Command", "cmd": "eslint"},
+                {
+                    "module": "Command",
+                    "cmd": "eslint",
+                    "params": ["--format", "stylish", "--no-color"],
+                },
             ],
         )
         self.assertEqual(
@@ -3461,7 +3493,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "ruff",
-                    "params": ["check", "--output-format", "concise"],
+                    "params": ["check", "--output-format", "json-lines", "--no-fix", "--no-fix-only"],
                 },
                 {
                     "module": "Command",
@@ -3473,8 +3505,16 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         self.assertEqual(
             sc["TypeScript"],
             [
-                {"module": "Command", "cmd": "eslint"},
-                {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]},
+                {
+                    "module": "Command",
+                    "cmd": "eslint",
+                    "params": ["--format", "stylish", "--no-color"],
+                },
+                {
+                    "module": "Command",
+                    "cmd": "tsc",
+                    "params": ["--noEmit", "--pretty", "false"],
+                },
             ],
         )
 
@@ -3509,7 +3549,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 {
                     "module": "Command",
                     "cmd": "ruff",
-                    "params": ["check", "--output-format", "concise"],
+                    "params": ["check", "--output-format", "json-lines", "--no-fix", "--no-fix-only"],
                 },
                 {
                     "module": "Command",

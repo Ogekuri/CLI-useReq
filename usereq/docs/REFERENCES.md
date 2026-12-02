@@ -2079,7 +2079,7 @@ details (SRS-522, SRS-525, SRS-540).
 
 ---
 
-# config_schema.py | Python | 417L | 21 symbols | 3 imports | 29 comments
+# config_schema.py | Python | 439L | 21 symbols | 3 imports | 29 comments
 > Path: `src/usereq/config_schema.py`
 - @brief Canonical configuration schema for the user-global useReq configuration file.
 - @details Single source of truth for the persisted configuration parameter set: section and
@@ -2133,21 +2133,21 @@ from typing import Any
 - @return {bool} True exactly for SRS-584 directory-scan-capable entries, False otherwise.
 - @satisfies SRS-584, SRS-585
 
-### class `class SchemaNode` `@dataclass(frozen=True)` (L208-239)
+### class `class SchemaNode` `@dataclass(frozen=True)` (L230-261)
 - @brief Typed schema node describing one configuration token or collection element.
 - @details Nodes form an ordered tree rooted at `CONFIG_SECTION`. A node carries the exact canonical token, the node kind, a concise English description, the textual type label and constraints used by `--info`, the typed default (or `NO_DEFAULT`), enumeration metadata, and the child collection definitions used by validation and rendering (SRS-521, SRS-522, SRS-538).
-- fn `def has_default(self) -> bool` (L235-239)
+- fn `def has_default(self) -> bool` (L257-261)
   - @brief Return True when the node declares a typed default value (SRS-536).
 
-### fn `def _entry_fields() -> tuple[SchemaNode, ...]` `priv` (L240-289)
+### fn `def _entry_fields() -> tuple[SchemaNode, ...]` `priv` (L262-311)
 - @brief Build the fixed field set of one static-check dictionary entry (SRS-540).
 - @return {tuple[SchemaNode, ...]} Ordered `module`, `cmd`, `params`, and `scan-by-dir` field nodes.
 
-- var `CONFIG_SECTION = SchemaNode(` (L310)
+- var `CONFIG_SECTION = SchemaNode(` (L332)
 - @brief Array of static-check entries stored under one canonical language key (SRS-540)."""
-- var `ROOT_LABEL = "Application_Configuration"` (L387)
+- var `ROOT_LABEL = "Application_Configuration"` (L409)
 - @brief Root schema section holding every persisted configuration parameter (SRS-521)."""
-### fn `def find_field(node: SchemaNode, token: str) -> SchemaNode | None` (L394-408)
+### fn `def find_field(node: SchemaNode, token: str) -> SchemaNode | None` (L416-430)
 - @brief Canonical persisted configuration keys in schema order (SRS-288, SRS-521)."""
 - @brief Look up one ordered child field of a section or dictionary node.
 - @details Matching is case-sensitive and byte-exact so path resolution never depends on displayed labels or decorative text (SRS-520, SRS-522).
@@ -2155,7 +2155,7 @@ from typing import Any
 - @param token {str} Exact canonical field token to resolve.
 - @return {Optional[SchemaNode]} Matching field node, or None when the token is unknown.
 
-### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L409-418)
+### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L431-440)
 - @brief Join canonical path tokens with the colon separator.
 - @details Empty tokens are rejected by the resolver, so joining never produces an ambiguous empty path segment (SRS-520).
 - @param tokens {tuple[str, ...]} Ordered canonical path tokens without the virtual root.
@@ -2178,13 +2178,13 @@ from typing import Any
 |`STATIC_CHECK_LANGUAGES`|var|pub|73||
 |`STATIC_CHECK_MODULES`|var|pub|97||
 |`static_check_dir_scan_default`|fn|pub|106-121|def static_check_dir_scan_default(module: Any, cmd: Any =...|
-|`SchemaNode`|class|pub|208-239|class SchemaNode|
-|`SchemaNode.has_default`|fn|pub|235-239|def has_default(self) -> bool|
-|`_entry_fields`|fn|priv|240-289|def _entry_fields() -> tuple[SchemaNode, ...]|
-|`CONFIG_SECTION`|var|pub|310||
-|`ROOT_LABEL`|var|pub|387||
-|`find_field`|fn|pub|394-408|def find_field(node: SchemaNode, token: str) -> SchemaNod...|
-|`canonical_path`|fn|pub|409-418|def canonical_path(tokens: tuple[str, ...]) -> str|
+|`SchemaNode`|class|pub|230-261|class SchemaNode|
+|`SchemaNode.has_default`|fn|pub|257-261|def has_default(self) -> bool|
+|`_entry_fields`|fn|priv|262-311|def _entry_fields() -> tuple[SchemaNode, ...]|
+|`CONFIG_SECTION`|var|pub|332||
+|`ROOT_LABEL`|var|pub|409||
+|`find_field`|fn|pub|416-430|def find_field(node: SchemaNode, token: str) -> SchemaNod...|
+|`canonical_path`|fn|pub|431-440|def canonical_path(tokens: tuple[str, ...]) -> str|
 
 
 ---
@@ -2842,8 +2842,8 @@ from .config_schema import static_check_dir_scan_default
 - @details When the composed checker argv contains any member token, `StaticCheckBase._execute`
 executes the space-joined command line through the OS shell interpreter
 (`/bin/sh -c <joined-command-line>`) so POSIX pipe semantics apply (SRS-713), e.g.
-`cargo geiger --locked --quiet || true` always yields exit code 0 regardless of the
-checker outcome. Matching is exact whole-token equality; operator substrings inside
+`cargo geiger --locked --quiet | jq .report` pipes the checker report through the
+`jq` filter. Matching is exact whole-token equality; operator substrings inside
 larger tokens are not operators.
 - @details Exact whole-token equality against `_SHELL_PIPE_OPERATOR_TOKENS`; operator substrings inside larger tokens do not match (SRS-713). Complexity: O(n) over the argv length. Side effects: none.
 - @param cmd {Sequence[str]} Composed subprocess argument vector.

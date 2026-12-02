@@ -128,18 +128,25 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
                 "--error-exitcode=1",
                 "--enable=warning,style,performance,portability",
                 "--std=c11",
+                "--quiet",
+                "--template={file}:{line}:{column}: {severity}: {message} [{id}]",
+                "--template-location={file}:{line}:{column}: note: {info}",
             ],
         },
         {"module": "Command", "cmd": "clang-format", "params": ["--dry-run", "--Werror"]},
         {
             "module": "Command",
             "cmd": "flawfinder",
-            "params": ["--minlevel=3", "--error-level=3"],
+            "params": ["--minlevel=3", "--error-level=3", "--csv"],
         },
         {
             "module": "Command",
             "cmd": "clang-tidy",
-            "params": ["-checks=-*,clang-analyzer-*,cert-*"],
+            "params": [
+                "-checks=-*,clang-analyzer-*,cert-*",
+                "--quiet",
+                "--use-color=false",
+            ],
         },
     ],
     "C++": [
@@ -150,30 +157,41 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
                 "--error-exitcode=1",
                 "--enable=warning,style,performance,portability",
                 "--std=c++20",
+                "--quiet",
+                "--template={file}:{line}:{column}: {severity}: {message} [{id}]",
+                "--template-location={file}:{line}:{column}: note: {info}",
             ],
         },
         {"module": "Command", "cmd": "clang-format", "params": ["--dry-run", "--Werror"]},
         {
             "module": "Command",
             "cmd": "flawfinder",
-            "params": ["--minlevel=3", "--error-level=3"],
+            "params": ["--minlevel=3", "--error-level=3", "--csv"],
         },
         {
             "module": "Command",
             "cmd": "clang-tidy",
-            "params": ["-checks=-*,clang-analyzer-*,cert-*"],
+            "params": [
+                "-checks=-*,clang-analyzer-*,cert-*",
+                "--quiet",
+                "--use-color=false",
+            ],
         },
     ],
     "JavaScript": [
         {"module": "Command", "cmd": "node", "params": ["--check"]},
-        {"module": "Command", "cmd": "eslint"},
+        {
+            "module": "Command",
+            "cmd": "eslint",
+            "params": ["--format", "stylish", "--no-color"],
+        },
     ],
     "Python": [
         {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
         {
             "module": "Command",
             "cmd": "ruff",
-            "params": ["check", "--output-format", "concise"],
+            "params": ["check", "--output-format", "json-lines", "--no-fix", "--no-fix-only"],
         },
         {
             "module": "Command",
@@ -185,17 +203,21 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
         {
             "module": "Command",
             "cmd": "cargo",
-            "params": ["clippy", "--", "-D", "warnings"],
+            "params": ["clippy", "--quiet", "--color", "never", "--", "-D", "warnings"],
         },
         {
             "module": "Command",
             "cmd": "cargo",
-            "params": ["geiger", "--locked", "--quiet", "||", "true"],
+            "params": ["geiger", "--locked", "--quiet", "--output-format", "Json", "--color", "never"],
         },
     ],
     "TypeScript": [
-        {"module": "Command", "cmd": "eslint"},
-        {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]},
+        {
+            "module": "Command",
+            "cmd": "eslint",
+            "params": ["--format", "stylish", "--no-color"],
+        },
+        {"module": "Command", "cmd": "tsc", "params": ["--noEmit", "--pretty", "false"]},
     ],
 }
 """! @brief Default static-check configuration applied when the configuration stores no

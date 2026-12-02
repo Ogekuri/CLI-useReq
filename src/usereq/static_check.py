@@ -195,8 +195,8 @@ _SHELL_PIPE_OPERATOR_TOKENS: frozenset[str] = frozenset({"|", "||"})
 @details When the composed checker argv contains any member token, `StaticCheckBase._execute`
   executes the space-joined command line through the OS shell interpreter
   (`/bin/sh -c <joined-command-line>`) so POSIX pipe semantics apply (SRS-713), e.g.
-  `cargo geiger --locked --quiet || true` always yields exit code 0 regardless of the
-  checker outcome. Matching is exact whole-token equality; operator substrings inside
+  `cargo geiger --locked --quiet | jq .report` pipes the checker report through the
+  `jq` filter. Matching is exact whole-token equality; operator substrings inside
   larger tokens are not operators.
 @see _contains_shell_pipe_operator, StaticCheckBase._execute
 @satisfies SRS-713

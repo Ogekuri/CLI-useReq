@@ -273,6 +273,20 @@ def parse_command_report_headers(output: str) -> list[list[str]]:
     return argvs
 
 
+def display_header_tokens(argv: list[str]) -> tuple[str, ...]:
+    """!
+    @brief Project one true argv through the lossy SRS-673 header display transformation.
+    @param argv {List[str]} True checker argument vector.
+    @return {Tuple[str, ...]} Token tuple obtained by space-joining the argv and
+      re-splitting on single spaces, mirroring `parse_command_report_headers`.
+    @details SRS-673 headers render the command line space-joined, so params containing
+      spaces (e.g. the SRS-425 cppcheck `--template=` literal) lose token boundaries in
+      the emitted report; expected multisets MUST apply the same transformation before
+      comparison with executed headers.
+    """
+    return tuple(" ".join(argv).split(" "))
+
+
 def parse_audit_rows(output: str) -> list[tuple[str, str, str]]:
     """!
     @brief Extract the audit-table data rows from captured `audit` stdout.
@@ -587,6 +601,8 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
           `[cmd, *params, *root]` invocation per scan root (SRS-588); per-file
           entries contribute one `[cmd, *params, *file-args, <file>]` invocation per
           language sample file (SRS-654, SRS-587).
+        @note Every argv tuple is projected through `display_header_tokens`, mirroring
+          the lossy SRS-673 header rendering applied to the executed side.
         """
         roots = [str(project / "src"), str(project / "tests")]
         modes = self.cmd_modes(project)
@@ -600,27 +616,31 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
                 if mode == "config-file":
                     spec = entry_config_file_scan_spec(entry)
                     assert spec is not None
-                    argv = (cmd, *params, *[str(arg) for arg in spec["config-args"]])
+                    argv = display_header_tokens(
+                        [cmd, *params, *[str(arg) for arg in spec["config-args"]]]
+                    )
                     counter[argv] = counter.get(argv, 0) + 1
                 elif mode == "directory":
                     if entry_multi_path_capable(entry):
                         # SRS-703: one multi-root invocation carries every scan root
                         # in configured root order (SRS-702 capability resolution).
-                        argv = (cmd, *params, *roots)
+                        argv = display_header_tokens([cmd, *params, *roots])
                         counter[argv] = counter.get(argv, 0) + 1
                         continue
                     if entry_single_dispatch(entry):
                         # SRS-633: crate-level target-less commands dispatch exactly
                         # once per run anchored at the first qualifying root (SRS-648).
-                        argv = (cmd, *params)
+                        argv = display_header_tokens([cmd, *params])
                         counter[argv] = counter.get(argv, 0) + 1
                         continue
                     for root in roots:
-                        argv = (cmd, *params, root)
+                        argv = display_header_tokens([cmd, *params, root])
                         counter[argv] = counter.get(argv, 0) + 1
                 else:
                     for filepath in language_source_files(project, language):
-                        argv = tuple(expected_per_file_argv(entry, filepath))
+                        argv = display_header_tokens(
+                            expected_per_file_argv(entry, filepath)
+                        )
                         counter[argv] = counter.get(argv, 0) + 1
         return expected
 
@@ -762,7 +782,9 @@ class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
                 # exact expected argv so same-cmd entries (e.g. the two Rust cargo
                 # entries) are individually evidenced.
                 for entry in entries:
-                    expected_argv = expected_per_file_argv(entry, filepath)
+                    expected_argv = list(
+                        display_header_tokens(expected_per_file_argv(entry, filepath))
+                    )
                     matching = [argv for argv in argvs if argv == expected_argv]
                     self.assertEqual(
                         len(matching),
@@ -790,7 +812,9 @@ class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
                 argvs = parse_command_report_headers(output)
                 filepath = str(project / "src" / f"sample{ext}")
                 for entry in entries:
-                    expected_argv = expected_per_file_argv(entry, filepath)
+                    expected_argv = list(
+                        display_header_tokens(expected_per_file_argv(entry, filepath))
+                    )
                     matching = [argv for argv in argvs if argv == expected_argv]
                     self.assertEqual(
                         len(matching),
