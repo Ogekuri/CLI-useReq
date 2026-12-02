@@ -170,7 +170,11 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
     ],
     "Python": [
         {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
-        {"module": "Command", "cmd": "ruff", "params": ["check"]},
+        {
+            "module": "Command",
+            "cmd": "ruff",
+            "params": ["check", "--output-format", "concise"],
+        },
         {
             "module": "Command",
             "cmd": "bandit",
@@ -183,7 +187,11 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = {
             "cmd": "cargo",
             "params": ["clippy", "--", "-D", "warnings"],
         },
-        {"module": "Command", "cmd": "cargo", "params": ["geiger"]},
+        {
+            "module": "Command",
+            "cmd": "cargo",
+            "params": ["geiger", "--locked", "--quiet", "||", "true"],
+        },
     ],
     "TypeScript": [
         {"module": "Command", "cmd": "eslint"},

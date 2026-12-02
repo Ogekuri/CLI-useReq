@@ -48,6 +48,7 @@ from usereq.static_check import (
     STATIC_CHECK_LANG_CANONICAL,
     StaticCheckBase,
     StaticCheckCommand,
+    _contains_shell_pipe_operator,
     _resolve_files,
     dispatch_static_check_for_file,
     parse_enable_static_check,
@@ -1393,7 +1394,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         """!
         @brief SRS-620/SRS-673/SRS-699/SRS-700: the Python defaults run as PATH-resolved Command checkers with report blocks.
         expected_output: rc 0 and stdout blocks `# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson <file>`,
-          `# Static-Check(Command[ruff] (scan-by-file)): ruff check <file>`, and
+          `# Static-Check(Command[ruff] (scan-by-file)): ruff check --output-format concise <file>`, and
           `# Static-Check(Command[bandit] (scan-by-file)): bandit -f json --tests B602,B605,B606,B506 <file>`, each
           fence-free (empty checker output) and followed by `Result: OK` and one blank line (SRS-700, SRS-701).
         """
@@ -1413,11 +1414,12 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
         self.assertEqual(rc, 0)
         target = f.resolve()
+        ruff_cmd = "ruff check --output-format concise"
         self.assertEqual(
             mock_out.getvalue(),
             f"# Static-Check(Command[pyright] (scan-by-file)): pyright --outputjson {target}\n"
             "Result: OK\n\n"
-            f"# Static-Check(Command[ruff] (scan-by-file)): ruff check {target}\n"
+            f"# Static-Check(Command[ruff] (scan-by-file)): {ruff_cmd} {target}\n"
             "Result: OK\n\n"
             f"# Static-Check(Command[bandit] (scan-by-file)): bandit -f json --tests B602,B605,B606,B506 {target}\n"
             "Result: OK\n\n",
@@ -2286,12 +2288,46 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
         self.assertEqual(mock_run.call_args.args[0], ["cargo", "geiger"])
         self.assertEqual(mock_run.call_args.kwargs.get("cwd"), target)
 
+    def test_pipe_operator_default_geiger_argv_executes_through_os_shell(self) -> None:
+        """!
+        @brief SRS-631 geiger default argv with `|| true` executes through the OS shell
+          with cwd at the input file's parent directory (SRS-713, SRS-632).
+        @details expected_output: rc 0; subprocess.run receives the `/bin/sh -c` argument
+          vector carrying the composed command line
+          `cargo geiger --locked --quiet || true`, no `shell` keyword argument, and the
+          crate parent working directory; no filepath token is appended.
+        """
+        crate = self.tmp / "crate"
+        f = _make_temp_file(crate, "main.rs", content="fn main() {}\n")
+        with (
+            patch("shutil.which", return_value="/usr/bin/cargo"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=self._passing_result(),
+            ) as mock_run,
+        ):
+            checker = StaticCheckCommand(
+                cmd="cargo",
+                inputs=[str(f)],
+                extra_args=["geiger", "--locked", "--quiet", "||", "true"],
+                fail_only=True,
+            )
+            rc = checker.run()
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args.args[0],
+            ["/bin/sh", "-c", "cargo geiger --locked --quiet || true"],
+        )
+        self.assertNotIn("shell", mock_run.call_args.kwargs)
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(crate))
+
     def test_rust_default_entries_resolve_cargo_clippy_and_geiger(self) -> None:
         """!
         @brief SRS-424 default resolution includes the SRS-631 Rust cargo entries.
         @details expected_output: DEFAULT_STATIC_CHECK['Rust'] equals the clippy and geiger
           Command cargo entries in insertion order, with the clippy entry using the
-          error-promoting `-- -D warnings` arguments.
+          error-promoting `-- -D warnings` arguments and the geiger entry carrying the
+          SRS-631 forced-success `--locked --quiet || true` arguments.
         """
         from usereq.cli import DEFAULT_STATIC_CHECK
 
@@ -2303,9 +2339,57 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                     "cmd": "cargo",
                     "params": ["clippy", "--", "-D", "warnings"],
                 },
-                {"module": "Command", "cmd": "cargo", "params": ["geiger"]},
+                {
+                    "module": "Command",
+                    "cmd": "cargo",
+                    "params": ["geiger", "--locked", "--quiet", "||", "true"],
+                },
             ],
         )
+
+
+class TestShellPipeOperatorDetection(unittest.TestCase):
+    """!
+    @brief Level 0 tests for `_contains_shell_pipe_operator` (SRS-713).
+    @details Pure helper with no internal dependencies and no external I/O; covers the
+      empty argv, an operator-free argv, both operator tokens, and the substring negative.
+    """
+
+    def test_empty_and_operator_free_argv_are_not_piped(self) -> None:
+        """SRS-713: argv without a whole-token `|`/`||` does not request shell execution.
+
+        expected_output: False for the empty argv and for argv carrying only checker
+        arguments.
+        """
+        # Assert: boundary and operator-free paths return False.
+        self.assertFalse(_contains_shell_pipe_operator([]))
+        self.assertFalse(
+            _contains_shell_pipe_operator(["cargo", "clippy", "--", "-D", "warnings"])
+        )
+
+    def test_pipe_and_or_operator_tokens_request_shell_execution(self) -> None:
+        """SRS-713: whole-token `|` and `||` request OS-shell execution.
+
+        expected_output: True for the SRS-631 geiger argv carrying `||` and for an argv
+        carrying the single-char pipe `|`.
+        """
+        # Assert: both operator tokens are detected as whole tokens.
+        self.assertTrue(
+            _contains_shell_pipe_operator(
+                ["cargo", "geiger", "--locked", "--quiet", "||", "true"]
+            )
+        )
+        self.assertTrue(
+            _contains_shell_pipe_operator(["cargo", "geiger", "|", "jq", "."])
+        )
+
+    def test_operator_substring_inside_larger_token_is_not_an_operator(self) -> None:
+        """SRS-713: operator substrings inside larger tokens are not operators.
+
+        expected_output: False when `||` appears only as a substring of a larger token.
+        """
+        # Assert: exact whole-token matching only.
+        self.assertFalse(_contains_shell_pipe_operator(["--flag=a||b"]))
 
 
 # ---------------------------------------------------------------------------
@@ -3374,7 +3458,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             sc["Python"],
             [
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
-                {"module": "Command", "cmd": "ruff", "params": ["check"]},
+                {
+                    "module": "Command",
+                    "cmd": "ruff",
+                    "params": ["check", "--output-format", "concise"],
+                },
                 {
                     "module": "Command",
                     "cmd": "bandit",
@@ -3418,7 +3506,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             cli.load_static_check_from_config()["Python"],
             [
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
-                {"module": "Command", "cmd": "ruff", "params": ["check"]},
+                {
+                    "module": "Command",
+                    "cmd": "ruff",
+                    "params": ["check", "--output-format", "concise"],
+                },
                 {
                     "module": "Command",
                     "cmd": "bandit",

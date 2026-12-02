@@ -188,6 +188,36 @@ _MULTI_PATH_COMMANDS: frozenset[str] = frozenset({"cppcheck", "eslint", "pyright
 @see SRS-588, SRS-702, SRS-703
 """
 
+#: Shell pipe operator argv tokens that switch a Command entry to OS-shell execution.
+_SHELL_PIPE_OPERATOR_TOKENS: frozenset[str] = frozenset({"|", "||"})
+"""!
+@brief Shell pipe operator argv tokens that force OS-shell execution of a Command entry.
+@details When the composed checker argv contains any member token, `StaticCheckBase._execute`
+  executes the space-joined command line through the OS shell interpreter
+  (`/bin/sh -c <joined-command-line>`) so POSIX pipe semantics apply (SRS-713), e.g.
+  `cargo geiger --locked --quiet || true` always yields exit code 0 regardless of the
+  checker outcome. Matching is exact whole-token equality; operator substrings inside
+  larger tokens are not operators.
+@see _contains_shell_pipe_operator, StaticCheckBase._execute
+@satisfies SRS-713
+"""
+
+
+def _contains_shell_pipe_operator(cmd: Sequence[str]) -> bool:
+    """!
+    @brief Report whether a composed checker argv contains a shell pipe operator token.
+    @param cmd {Sequence[str]} Composed subprocess argument vector.
+    @return {bool} True exactly when at least one argv token equals `|` or `||`; False
+      otherwise, including the empty argv.
+    @details Exact whole-token equality against `_SHELL_PIPE_OPERATOR_TOKENS`; operator
+      substrings inside larger tokens do not match (SRS-713). Complexity: O(n) over the
+      argv length. Side effects: none.
+    @see _SHELL_PIPE_OPERATOR_TOKENS, StaticCheckBase._execute
+    @satisfies SRS-713
+    """
+    return any(token in _SHELL_PIPE_OPERATOR_TOKENS for token in cmd)
+
+
 #: Per-file dispatch scan-type token rendered in the SRS-673 command-report header.
 SCAN_TYPE_PER_FILE: str = "scan-by-file"
 """!
@@ -1151,9 +1181,12 @@ class StaticCheckBase(abc.ABC):
           verbose and fail-only modes.
         @return {int} Checker exit code; 1 when the checker executable is missing.
         @details
-          Runs `subprocess.run(cmd, check=False, capture_output=True, text=True, cwd=cwd)`
-          exactly once; a `FileNotFoundError` maps to exit code 1 with English evidence
-          naming the missing executable. Evidence is the concatenation of stdout and stderr,
+          Runs one subprocess per invocation with `check=False`, `capture_output=True`,
+          `text=True`, and `cwd=cwd` (SRS-713): an argv containing a `|` or `||` pipe
+          operator token executes as the space-joined command line through the OS shell
+          interpreter `/bin/sh -c`; every other argv executes as the direct argument
+          vector. A `FileNotFoundError` maps to exit code 1 with English evidence naming
+          the missing executable. Evidence is the concatenation of stdout and stderr,
           right-stripped. Rendering per mode: verbose emits the header, `Result: OK` with one
           trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank
           line; fail-only emits nothing on pass and the failure block otherwise (SRS-244);
@@ -1164,17 +1197,32 @@ class StaticCheckBase(abc.ABC):
           (SRS-701).
           Complexity: O(1) per invocation plus subprocess time.
           Side effects: stdout emission; one OS process.
-        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701
+        @warning Pipe-operator argv executes through the OS shell; configured entries are
+          trusted user input joined without additional quoting (SRS-713). Shell execution
+          is POSIX-only: hosts without `/bin/sh` yield rc 1 missing-executable evidence.
+        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701, SRS-713
         """
         evidence: str
         try:
-            result = subprocess.run(
-                list(cmd),
-                check=False,
-                capture_output=True,
-                text=True,
-                cwd=cwd,
-            )
+            if _contains_shell_pipe_operator(cmd):
+                # SRS-713: pipe-operator argv executes through the OS shell interpreter
+                # (`/bin/sh -c`) so POSIX pipe semantics apply to the composed command
+                # line (e.g. `... || true`); argv form avoids the `shell=` API.
+                result = subprocess.run(
+                    ["/bin/sh", "-c", " ".join(cmd)],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    cwd=cwd,
+                )
+            else:
+                result = subprocess.run(
+                    list(cmd),
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    cwd=cwd,
+                )
         except FileNotFoundError:
             rc = 1
             evidence = f"  checker executable not available: {cmd[0]}"

@@ -2628,7 +2628,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         C++, JavaScript, Python, Rust, and TypeScript regardless of local binary
         availability, each rendered as the complete `cmd`-with-`params` command per
         the updated SRS-627 rendering, including the Python `pyright --outputjson`
-        and `ruff check` rows.
+        and `ruff check --output-format concise` rows.
         """
         # Act: run the audit on an isolated HOME without a configuration file.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
@@ -2650,10 +2650,10 @@ class TestAuditCommand(HomeIsolatedTestCase):
             ["JavaScript", "node --check"],
             ["JavaScript", "eslint"],
             ["Python", "pyright --outputjson"],
-            ["Python", "ruff check"],
+            ["Python", "ruff check --output-format concise"],
             ["Python", "bandit -f json --tests B602,B605,B606,B506"],
             ["Rust", "cargo clippy -- -D warnings"],
-            ["Rust", "cargo geiger"],
+            ["Rust", "cargo geiger --locked --quiet || true"],
             ["TypeScript", "eslint"],
             ["TypeScript", "tsc --noEmit"],
         ):
@@ -2664,7 +2664,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
 
         expected_output: with stub `pyright` and `ruff` executables prepended to PATH and
         no persisted configuration, the default Python rows `pyright --outputjson` and
-        `ruff check` report `yes` while the exit code stays 0.
+        `ruff check --output-format concise` report `yes` while the exit code stays 0.
         """
         # Arrange: stub executables named like the default Python checkers.
         pyright = self.make_executable("pyright")
@@ -2682,7 +2682,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
         self.assertIn(["Python", "pyright --outputjson", "yes"], rows)
-        self.assertIn(["Python", "ruff check", "yes"], rows)
+        self.assertIn(["Python", "ruff check --output-format concise", "yes"], rows)
 
     def test_audit_reports_command_binary_presence(self) -> None:
         """SRS-624/SRS-627/SRS-628: Command entries resolve through PATH; exit 0 kept.
