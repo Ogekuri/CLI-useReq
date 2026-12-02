@@ -1,11 +1,11 @@
 """Unit tests for online update-check dispatch in CLI command flows."""
 
-import io
 import http.client
+import io
 import json
 import tempfile
-import urllib.error
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -20,38 +20,33 @@ class TestOnlineUpdateCheck(unittest.TestCase):
         fixture = Path(__file__).resolve().parent / "fixtures" / "fixture_python.py"
         repo_base = Path(__file__).resolve().parents[1]
 
-        with patch("usereq.cli.maybe_notify_newer_version", autospec=True) as notify_mock:
-            with patch("sys.stdout"):
-                exit_code = cli.main(
-                    [
-                        "files-summarize",
-                        "--prj-base",
-                        str(repo_base),
-                        "--git-base",
-                        str(repo_base),
-                        str(fixture),
-                    ]
-                )
+        with patch("usereq.cli.maybe_notify_newer_version", autospec=True) as notify_mock, patch("sys.stdout"):
+            exit_code = cli.main(
+                [
+                    "files-summarize",
+                    "--prj-base",
+                    str(repo_base),
+                    "--git-base",
+                    str(repo_base),
+                    str(fixture),
+                ]
+            )
 
         self.assertEqual(exit_code, 0)
         notify_mock.assert_called_once_with(timeout_seconds=2.0)
 
     def test_version_triggers_online_update_check(self) -> None:
         """Version-only command must still execute startup release-check."""
-        with patch("usereq.cli.maybe_notify_newer_version", autospec=True) as notify_mock:
-            with patch("usereq.cli.fetch_github_latest_version", return_value=None):
-                with patch("sys.stdout"):
-                    exit_code = cli.main(["--version"])
+        with patch("usereq.cli.maybe_notify_newer_version", autospec=True) as notify_mock, patch("usereq.cli.fetch_github_latest_version", return_value=None), patch("sys.stdout"):
+            exit_code = cli.main(["--version"])
 
         self.assertEqual(exit_code, 0)
         notify_mock.assert_called_once_with(timeout_seconds=2.0)
 
     def test_update_check_runs_before_argument_parsing(self) -> None:
         """Release-check must run before parse_args is executed."""
-        with patch("usereq.cli.maybe_notify_newer_version", autospec=True) as notify_mock:
-            with patch("usereq.cli.parse_args", side_effect=RuntimeError("parse failure")):
-                with patch("sys.stdout"), patch("sys.stderr"):
-                    exit_code = cli.main(["--files-summarize", "missing.py"])
+        with patch("usereq.cli.maybe_notify_newer_version", autospec=True) as notify_mock, patch("usereq.cli.parse_args", side_effect=RuntimeError("parse failure")), patch("sys.stdout"), patch("sys.stderr"):
+            exit_code = cli.main(["--files-summarize", "missing.py"])
 
         self.assertEqual(exit_code, 1)
         notify_mock.assert_called_once_with(timeout_seconds=2.0)
@@ -76,17 +71,14 @@ class TestOnlineUpdateCheck(unittest.TestCase):
             urlopen_cm.__enter__.return_value = response_mock
             urlopen_cm.__exit__.return_value = None
 
-            with patch("usereq.cli.time.time", return_value=now_timestamp):
-                with patch(
+            with patch("usereq.cli.time.time", return_value=now_timestamp), patch(
                     "usereq.cli.get_release_check_idle_file_path",
                     return_value=idle_path,
-                ):
-                    with patch(
-                        "usereq.cli.urllib.request.urlopen",
-                        return_value=urlopen_cm,
-                    ) as urlopen_mock:
-                        with patch("sys.stdout"):
-                            exit_code = cli.main(["--version"])
+                ), patch(
+"usereq.cli.urllib.request.urlopen",
+return_value=urlopen_cm,
+) as urlopen_mock, patch("sys.stdout"):
+                exit_code = cli.main(["--version"])
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(urlopen_mock.call_count, 2)
@@ -114,24 +106,19 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=1700000000):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.resolve_pypi_latest_version_url",
-                            return_value=(
-                                "https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
-                            ),
-                        ):
-                            with patch(
-                                "usereq.cli.urllib.request.urlopen",
-                                return_value=urlopen_cm,
-                            ):
-                                with patch("sys.stderr") as fake_stderr:
-                                    cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=1700000000), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.resolve_pypi_latest_version_url",
+return_value=(
+"https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
+),
+), patch(
+"usereq.cli.urllib.request.urlopen",
+return_value=urlopen_cm,
+), patch("sys.stderr") as fake_stderr:
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
 
         written = "".join(call.args[0] for call in fake_stderr.write.call_args_list)
         self.assertIn(cli.ANSI_BRIGHT_GREEN, written)
@@ -151,24 +138,19 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.resolve_pypi_latest_version_url",
-                            return_value=(
-                                "https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
-                            ),
-                        ):
-                            with patch(
-                                "usereq.cli.urllib.request.urlopen",
-                                side_effect=http_error,
-                            ):
-                                with patch("sys.stderr") as fake_stderr:
-                                    cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.resolve_pypi_latest_version_url",
+return_value=(
+"https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
+),
+), patch(
+"usereq.cli.urllib.request.urlopen",
+side_effect=http_error,
+), patch("sys.stderr") as fake_stderr:
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
             payload = json.loads(idle_path.read_text(encoding="utf-8"))
 
         written = "".join(call.args[0] for call in fake_stderr.write.call_args_list)
@@ -188,24 +170,19 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.resolve_pypi_latest_version_url",
-                            return_value=(
-                                "https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
-                            ),
-                        ):
-                            with patch(
-                                "usereq.cli.urllib.request.urlopen",
-                                side_effect=network_error,
-                            ):
-                                with patch("sys.stderr") as fake_stderr:
-                                    cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.resolve_pypi_latest_version_url",
+return_value=(
+"https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
+),
+), patch(
+"usereq.cli.urllib.request.urlopen",
+side_effect=network_error,
+), patch("sys.stderr") as fake_stderr:
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
             payload = json.loads(idle_path.read_text(encoding="utf-8"))
 
         written = "".join(call.args[0] for call in fake_stderr.write.call_args_list)
@@ -225,17 +202,14 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=1700000000):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.urllib.request.urlopen",
-                            return_value=urlopen_cm,
-                        ) as urlopen_mock:
-                            cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=1700000000), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.urllib.request.urlopen",
+return_value=urlopen_cm,
+) as urlopen_mock:
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
 
         urlopen_call = urlopen_mock.call_args
         request_object = urlopen_call.args[0]
@@ -257,14 +231,11 @@ class TestOnlineUpdateCheck(unittest.TestCase):
             }
             idle_path.write_text(json.dumps(idle_state), encoding="utf-8")
 
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch("usereq.cli.urllib.request.urlopen") as urlopen_mock:
-                            cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch("usereq.cli.urllib.request.urlopen") as urlopen_mock:
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
 
         urlopen_mock.assert_not_called()
 
@@ -320,17 +291,14 @@ class TestOnlineUpdateCheck(unittest.TestCase):
             }
             idle_path.write_text(json.dumps(idle_state), encoding="utf-8")
 
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.urllib.request.urlopen",
-                            return_value=urlopen_cm,
-                        ) as urlopen_mock:
-                            cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.urllib.request.urlopen",
+return_value=urlopen_cm,
+) as urlopen_mock:
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
 
         urlopen_mock.assert_called_once()
 
@@ -345,23 +313,19 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.resolve_pypi_latest_version_url",
-                            return_value=(
-                                "https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
-                            ),
-                        ):
-                            with patch(
-                                "usereq.cli.urllib.request.urlopen",
-                                return_value=urlopen_cm,
-                            ):
-                                cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.resolve_pypi_latest_version_url",
+return_value=(
+"https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
+),
+), patch(
+"usereq.cli.urllib.request.urlopen",
+return_value=urlopen_cm,
+):
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
 
             payload = json.loads(idle_path.read_text(encoding="utf-8"))
 
@@ -392,24 +356,19 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.resolve_pypi_latest_version_url",
-                            return_value=(
-                                "https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
-                            ),
-                        ):
-                            with patch(
-                                "usereq.cli.urllib.request.urlopen",
-                                return_value=urlopen_cm,
-                            ):
-                                with patch("sys.stderr") as fake_stderr:
-                                    cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.resolve_pypi_latest_version_url",
+return_value=(
+"https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
+),
+), patch(
+"usereq.cli.urllib.request.urlopen",
+return_value=urlopen_cm,
+), patch("sys.stderr") as fake_stderr:
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
             payload = json.loads(idle_path.read_text(encoding="utf-8"))
 
         written = "".join(call.args[0] for call in fake_stderr.write.call_args_list)
@@ -436,23 +395,19 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.resolve_pypi_latest_version_url",
-                            return_value=(
-                                "https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
-                            ),
-                        ):
-                            with patch(
-                                "usereq.cli.urllib.request.urlopen",
-                                side_effect=http_error,
-                            ):
-                                cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.resolve_pypi_latest_version_url",
+return_value=(
+"https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
+),
+), patch(
+"usereq.cli.urllib.request.urlopen",
+side_effect=http_error,
+):
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
 
             payload = json.loads(idle_path.read_text(encoding="utf-8"))
 
@@ -479,23 +434,19 @@ class TestOnlineUpdateCheck(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             idle_path = Path(temp_dir) / "idle.json"
-            with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-                with patch("usereq.cli.time.time", return_value=now_timestamp):
-                    with patch(
-                        "usereq.cli.get_release_check_idle_file_path",
-                        return_value=idle_path,
-                    ):
-                        with patch(
-                            "usereq.cli.resolve_pypi_latest_version_url",
-                            return_value=(
-                                "https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
-                            ),
-                        ):
-                            with patch(
-                                "usereq.cli.urllib.request.urlopen",
-                                side_effect=http_error,
-                            ):
-                                cli.maybe_notify_newer_version(timeout_seconds=2.0)
+            with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.time.time", return_value=now_timestamp), patch(
+                    "usereq.cli.get_release_check_idle_file_path",
+                    return_value=idle_path,
+                ), patch(
+"usereq.cli.resolve_pypi_latest_version_url",
+return_value=(
+"https://api.github.com/repos/ExampleOrg/ExampleRepo/releases/latest"
+),
+), patch(
+"usereq.cli.urllib.request.urlopen",
+side_effect=http_error,
+):
+                cli.maybe_notify_newer_version(timeout_seconds=2.0)
 
             payload = json.loads(idle_path.read_text(encoding="utf-8"))
 
@@ -631,10 +582,9 @@ class TestOnlineUpdateCheck(unittest.TestCase):
         urlopen_cm.__exit__.return_value = None
 
         # Act
-        with patch("usereq.cli.load_package_version", return_value="0.0.1"):
-            with patch("usereq.cli.urllib.request.urlopen", return_value=urlopen_cm):
-                raw_tag = cli.fetch_github_latest_version(raw_tag=True)
-                normalized_tag = cli.fetch_github_latest_version(raw_tag=False)
+        with patch("usereq.cli.load_package_version", return_value="0.0.1"), patch("usereq.cli.urllib.request.urlopen", return_value=urlopen_cm):
+            raw_tag = cli.fetch_github_latest_version(raw_tag=True)
+            normalized_tag = cli.fetch_github_latest_version(raw_tag=False)
 
         # Assert
         self.assertEqual(raw_tag, "v9.9.9")
@@ -709,9 +659,8 @@ class TestOnlineUpdateCheck(unittest.TestCase):
         parser = cli.build_parser()
 
         # Act
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            with self.assertRaises(SystemExit):
-                parser.parse_args(["--help"])
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout, self.assertRaises(SystemExit):
+            parser.parse_args(["--help"])
 
         # Assert
         help_text = mock_stdout.getvalue()
@@ -788,9 +737,8 @@ class TestOnlineUpdateCheck(unittest.TestCase):
     def test_upgrade_command_fails_on_nonzero_exit(self) -> None:
         """Upgrade command must raise ReqError when uv exits with non-zero status."""
         result_mock = MagicMock(returncode=7)
-        with patch("usereq.cli.subprocess.run", return_value=result_mock):
-            with self.assertRaises(cli.ReqError) as context:
-                cli.run_upgrade()
+        with patch("usereq.cli.subprocess.run", return_value=result_mock), self.assertRaises(cli.ReqError) as context:
+            cli.run_upgrade()
         self.assertIn("auto-upgrade failed", context.exception.message)
         self.assertEqual(context.exception.code, 7)
 
@@ -950,12 +898,10 @@ class TestVersionOutput(unittest.TestCase):
                 return pypi_cm
             return github_cm
 
-        with patch("usereq.cli.load_package_version", return_value="1.2.3"):
-            with patch(
+        with patch("usereq.cli.load_package_version", return_value="1.2.3"), patch(
                 "usereq.cli.urllib.request.urlopen", side_effect=fake_urlopen
-            ):
-                with patch("sys.stdout", new_callable=io.StringIO) as fake_stdout:
-                    printed = cli.maybe_print_version(["--ver"])
+            ), patch("sys.stdout", new_callable=io.StringIO) as fake_stdout:
+            printed = cli.maybe_print_version(["--ver"])
 
         self.assertTrue(printed)
         output_lines = fake_stdout.getvalue().strip().splitlines()
@@ -970,14 +916,11 @@ class TestVersionOutput(unittest.TestCase):
 
     def test_version_output_prints_unknown_on_fetch_failure(self) -> None:
         """Unfetchable latest versions must degrade to the unknown label (SRS-442)."""
-        with patch("usereq.cli.load_package_version", return_value="1.2.3"):
-            with patch(
+        with patch("usereq.cli.load_package_version", return_value="1.2.3"), patch(
                 "usereq.cli.urllib.request.urlopen",
                 side_effect=urllib.error.URLError("offline"),
-            ):
-                with patch("sys.stdout", new_callable=io.StringIO) as fake_stdout:
-                    with patch("sys.stderr"):
-                        printed = cli.maybe_print_version(["--version"])
+            ), patch("sys.stdout", new_callable=io.StringIO) as fake_stdout, patch("sys.stderr"):
+            printed = cli.maybe_print_version(["--version"])
 
         self.assertTrue(printed)
         output_lines = fake_stdout.getvalue().strip().splitlines()
@@ -994,14 +937,12 @@ class TestVersionOutput(unittest.TestCase):
         """PyPI latest from the startup check must be reused without a second PyPI request."""
         github_cm = self._urlopen_response({"tag_name": "v3.4.5"})
 
-        with patch("usereq.cli.load_package_version", return_value="1.2.3"):
-            with patch(
+        with patch("usereq.cli.load_package_version", return_value="1.2.3"), patch(
                 "usereq.cli.urllib.request.urlopen", return_value=github_cm
-            ) as urlopen_mock:
-                with patch("sys.stdout", new_callable=io.StringIO) as fake_stdout:
-                    printed = cli.maybe_print_version(
-                        ["--ver"], pypi_latest="2.3.4"
-                    )
+            ) as urlopen_mock, patch("sys.stdout", new_callable=io.StringIO) as fake_stdout:
+            printed = cli.maybe_print_version(
+                ["--ver"], pypi_latest="2.3.4"
+            )
 
         self.assertTrue(printed)
         output_lines = fake_stdout.getvalue().strip().splitlines()

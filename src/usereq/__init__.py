@@ -10,7 +10,10 @@ import of `usereq.cli` during package initialization.
 from __future__ import annotations
 
 import importlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from . import cli
 
 from . import (
     compress,  # usereq.compress submodule

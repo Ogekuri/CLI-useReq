@@ -19,7 +19,7 @@
         └── token_counter.py
 ```
 
-# __init__.py | Python | 71L | 2 symbols | 5 imports | 5 comments
+# __init__.py | Python | 74L | 2 symbols | 6 imports | 5 comments
 > Path: `src/usereq/__init__.py`
 - @brief Initialization module for the `usereq` package.
 - @details Exposes package metadata and lazily-resolved CLI entrypoints while avoiding eager
@@ -31,14 +31,15 @@ import of `usereq.cli` during package initialization.
 ```
 from __future__ import annotations
 import importlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from . import cli
 from . import (
 from .cli import main as cli_main
 ```
 
 ## Definitions
 
-### fn `def main(argv: list[str] | None = None) -> int` (L28-43)
+### fn `def main(argv: list[str] | None = None) -> int` (L31-46)
 - @brief Semantic version string of the package."""
 - @brief Execute the package CLI entrypoint without eager module import side effects.
 - @details Lazily imports `usereq.cli.main` on call to avoid pre-loading `usereq.cli` during package initialization, preventing runpy module-execution RuntimeWarning for `python -m usereq.cli`.
@@ -46,7 +47,7 @@ from .cli import main as cli_main
 - @return {int} CLI process exit code produced by `usereq.cli.main`.
 - @satisfies SRS-056
 
-### fn `def __getattr__(name: str) -> Any` `priv` (L44-59)
+### fn `def __getattr__(name: str) -> Any` `priv` (L47-62)
 - @brief Lazily resolve deferred public package attributes.
 - @details Resolves `cli` on first access to preserve backward-compatible attribute access (`usereq.cli`) while keeping package initialization free from eager CLI import.
 - @param name {str} Requested attribute name.
@@ -57,8 +58,8 @@ from .cli import main as cli_main
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
 |---|---|---|---|---|
-|`main`|fn|pub|28-43|def main(argv: list[str] | None = None) -> int|
-|`__getattr__`|fn|priv|44-59|def __getattr__(name: str) -> Any|
+|`main`|fn|pub|31-46|def main(argv: list[str] | None = None) -> int|
+|`__getattr__`|fn|priv|47-62|def __getattr__(name: str) -> Any|
 
 
 ---

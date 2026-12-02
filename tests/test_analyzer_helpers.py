@@ -2,7 +2,9 @@
 
 
 from usereq.source_analyzer import (
-    SourceAnalyzer, LanguageSpec, build_language_specs,
+    LanguageSpec,
+    SourceAnalyzer,
+    build_language_specs,
 )
 
 

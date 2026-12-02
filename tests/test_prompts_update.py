@@ -11,9 +11,9 @@ or git index mutations occur.
 @satisfies SRS-599, SRS-600, SRS-601, SRS-602
 """
 
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPOSITORY_ROOT / "scripts" / "prompts-update.sh"

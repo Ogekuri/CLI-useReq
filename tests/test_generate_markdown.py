@@ -66,10 +66,9 @@ class TestGenerateMarkdown:
                                          delete=False) as f:
             f.write("x = 1\n")
             valid_path = f.name
-        unsup = tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
-                                            delete=False)
-        unsup.write("data")
-        unsup.close()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
+                                         delete=False) as unsup:
+            unsup.write("data")
         try:
             _ = generate_markdown([unsup.name, valid_path])
             captured = capsys.readouterr()
@@ -84,10 +83,9 @@ class TestGenerateMarkdown:
                                          delete=False) as f:
             f.write("x = 1\n")
             valid_path = f.name
-        unsup = tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
-                                            delete=False)
-        unsup.write("data")
-        unsup.close()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
+                                         delete=False) as unsup:
+            unsup.write("data")
         try:
             generate_markdown(
                 ["/nonexistent/file.py", unsup.name, valid_path], verbose=True
@@ -110,11 +108,10 @@ class TestGenerateMarkdown:
         files = []
         try:
             for i in range(2):
-                f = tempfile.NamedTemporaryFile(mode="w", suffix=".py",
-                                                delete=False)
-                f.write(f"def func{i}():\n    pass\n")
-                f.close()
-                files.append(f.name)
+                with tempfile.NamedTemporaryFile(mode="w", suffix=".py",
+                                                 delete=False) as f:
+                    f.write(f"def func{i}():\n    pass\n")
+                    files.append(f.name)
             md = generate_markdown(files)
             assert "---" in md
         finally:

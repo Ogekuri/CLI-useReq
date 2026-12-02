@@ -18,7 +18,6 @@ from usereq.source_analyzer import (
     format_markdown,
 )
 
-
 # ── Extension to language mapping ─────────────────────────────────────────
 
 EXTENSION_TO_LANGUAGE = {
@@ -674,7 +673,7 @@ class TestBuildLanguageSpecs:
         """Each spec must have at least one pattern."""
         specs = build_language_specs()
         seen = set()
-        for key, spec in specs.items():
+        for spec in specs.values():
             if id(spec) in seen:
                 continue
             seen.add(id(spec))
@@ -684,7 +683,7 @@ class TestBuildLanguageSpecs:
         """Each spec must have a single-line comment delimiter."""
         specs = build_language_specs()
         seen = set()
-        for key, spec in specs.items():
+        for spec in specs.values():
             if id(spec) in seen:
                 continue
             seen.add(id(spec))

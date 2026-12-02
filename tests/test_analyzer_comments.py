@@ -4,11 +4,10 @@ import pytest
 
 from tests.test_helpers import (
     ALL_LANGUAGES,
-    fixture_path,
     filter_elements,
+    fixture_path,
 )
 from usereq.source_analyzer import ElementType
-
 
 # Linguaggi con supporto commenti multi-line
 LANGUAGES_WITH_MULTILINE = [

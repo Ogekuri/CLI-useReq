@@ -4,7 +4,6 @@ import os
 import subprocess
 import sys
 
-
 ANALYZER_PATH = os.path.join(
     os.path.dirname(__file__), "..", "src", "usereq", "source_analyzer.py"
 )
@@ -14,7 +13,7 @@ def run_analyzer(*args, expect_success=True):
     """Esegue source_analyzer.py come subprocess e restituisce il risultato."""
     cmd = [sys.executable, ANALYZER_PATH] + list(args)
     result = subprocess.run(
-        cmd, capture_output=True, text=True, timeout=30
+        cmd, capture_output=True, check=False, text=True, timeout=30
     )
     if expect_success:
         assert result.returncode == 0, (

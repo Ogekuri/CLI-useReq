@@ -23,8 +23,8 @@ static-check installation audit), SRS-678..SRS-687 (user-global `cli-usereq`
 configuration path and legacy `.req/config.json` migration).
 """
 
-import json
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -73,21 +73,21 @@ EXPECTED_PROMPTS = sorted(
 
 def make_git_repo(path: Path) -> None:
     """Initialize a deterministic git repository for command-level tests."""
-    subprocess.run(["git", "init"], cwd=str(path), capture_output=True)
+    subprocess.run(["git", "init"], cwd=str(path), capture_output=True, check=False)
     subprocess.run(
         ["git", "config", "user.email", "tests@example.com"],
         cwd=str(path),
-        capture_output=True,
+        capture_output=True, check=False,
     )
     subprocess.run(
         ["git", "config", "user.name", "tests"],
         cwd=str(path),
-        capture_output=True,
+        capture_output=True, check=False,
     )
     subprocess.run(
         ["git", "commit", "--allow-empty", "-m", "init"],
         cwd=str(path),
-        capture_output=True,
+        capture_output=True, check=False,
     )
 
 
@@ -964,9 +964,8 @@ class TestUserLevelPathHelpers(unittest.TestCase):
             )
 
     def test_unknown_provider_raises(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):
-            with self.assertRaises(cli.ReqError):
-                cli.provider_skills_root("bogus")
+        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")), self.assertRaises(cli.ReqError):
+            cli.provider_skills_root("bogus")
 
 
 class TestGitCheckCommand(HomeIsolatedTestCase):
@@ -1200,12 +1199,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-roundtrip-wt"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1239,12 +1238,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                     str(self.TEST_DIR.parent / "usereq-partial-full"),
                 ],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-partial-full"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1317,12 +1316,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-venv-wt"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1351,12 +1350,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-noven-wt"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1388,12 +1387,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-nofb-wt"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1425,12 +1424,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-nm-wt"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1459,12 +1458,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-nonm-wt"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1496,12 +1495,12 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(wt_path)],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             subprocess.run(
                 ["git", "branch", "-D", "usereq-nonmgit-wt"],
                 cwd=str(self.TEST_DIR),
-                capture_output=True,
+                capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
 
@@ -1513,19 +1512,17 @@ class TestGitPathRemovedCommand(HomeIsolatedTestCase):
         """SRS-333/SRS-334: --git-path must be rejected by the parser."""
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
-            patch("sys.stderr", new_callable=io.StringIO),
+            patch("sys.stderr", new_callable=io.StringIO),self.assertRaises(SystemExit)
         ):
-            with self.assertRaises(SystemExit):
-                cli.main(["--git-path", "--git-base", str(tempfile.gettempdir())])
+            cli.main(["--git-path", "--git-base", str(tempfile.gettempdir())])
 
     def test_git_path_get_base_path_is_not_parsed(self) -> None:
         """SRS-347: --get-base-path is no longer parsed."""
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
-            patch("sys.stderr", new_callable=io.StringIO),
+            patch("sys.stderr", new_callable=io.StringIO),self.assertRaises(SystemExit)
         ):
-            with self.assertRaises(SystemExit):
-                cli.main(["--get-base-path"])
+            cli.main(["--get-base-path"])
 
 
 class TestStaticCheckConfig(HomeIsolatedTestCase):
@@ -1837,9 +1834,8 @@ class TestPrjBaseRequirements(HomeIsolatedTestCase):
         ):
             rc = self.run_cli(["install"])
         self.assertEqual(rc, 0)
-        with patch("sys.stderr", new_callable=io.StringIO):
-            with self.assertRaises(SystemExit):
-                self.run_cli(["install", "--prj-base", str(project_dir)])
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            self.run_cli(["install", "--prj-base", str(project_dir)])
 
     def test_summarize_requires_prj_base(self) -> None:
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
@@ -2707,9 +2703,8 @@ class TestAuditCommand(HomeIsolatedTestCase):
         # Act: run the audit with the stub bin directory prepended to PATH.
         with patch.dict(
             os.environ, {"PATH": f"{executable.parent}{os.pathsep}{path_env}"}
-        ):
-            with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-                rc = self.run_cli(["audit"])
+        ), patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["audit"])
         # Assert: yes for the present binary, no for the missing one, exit code 0.
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())

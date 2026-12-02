@@ -6,7 +6,6 @@ Covers: TOK-001 through TOK-006.
 import os
 import tempfile
 
-
 from usereq.token_counter import (
     TokenCounter,
     count_file_metrics,
@@ -97,11 +96,10 @@ class TestCountFilesMetrics:
         files = []
         try:
             for i in range(3):
-                f = tempfile.NamedTemporaryFile(mode="w", suffix=".py",
-                                                delete=False)
-                f.write(f"x = {i}\n")
-                f.close()
-                files.append(f.name)
+                with tempfile.NamedTemporaryFile(mode="w", suffix=".py",
+                                                 delete=False) as f:
+                    f.write(f"x = {i}\n")
+                    files.append(f.name)
             results = count_files_metrics(files)
             assert len(results) == 3
         finally:

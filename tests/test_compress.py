@@ -8,7 +8,7 @@ import tempfile
 
 import pytest
 
-from usereq.compress import compress_source, compress_file, detect_language
+from usereq.compress import compress_file, compress_source, detect_language
 from usereq.compress_files import compress_files
 
 
@@ -188,14 +188,12 @@ class TestCompressFiles:
 
     def test_skip_unsupported(self, capsys):
         """CMP-009: Unsupported extensions must be skipped."""
-        py_file = tempfile.NamedTemporaryFile(mode="w", suffix=".py",
-                                              delete=False)
-        py_file.write("x = 1\n")
-        py_file.close()
-        txt_file = tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
-                                               delete=False)
-        txt_file.write("data")
-        txt_file.close()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".py",
+                                         delete=False) as py_file:
+            py_file.write("x = 1\n")
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
+                                         delete=False) as txt_file:
+            txt_file.write("data")
         try:
             _ = compress_files([txt_file.name, py_file.name])
             captured = capsys.readouterr()
@@ -206,14 +204,12 @@ class TestCompressFiles:
 
     def test_progress_messages_with_verbose(self, capsys):
         """CMP-008, CMP-009, CMP-011: Progress messages must require verbose."""
-        py_file = tempfile.NamedTemporaryFile(mode="w", suffix=".py",
-                                              delete=False)
-        py_file.write("x = 1\n")
-        py_file.close()
-        txt_file = tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
-                                               delete=False)
-        txt_file.write("data")
-        txt_file.close()
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".py",
+                                         delete=False) as py_file:
+            py_file.write("x = 1\n")
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".xyz",
+                                         delete=False) as txt_file:
+            txt_file.write("data")
         try:
             compress_files(["/nonexistent.py", txt_file.name, py_file.name], verbose=True)
             captured = capsys.readouterr()
@@ -234,11 +230,10 @@ class TestCompressFiles:
         files = []
         try:
             for i in range(2):
-                f = tempfile.NamedTemporaryFile(mode="w", suffix=".py",
-                                                delete=False)
-                f.write(f"x{i} = {i}\n")
-                f.close()
-                files.append(f.name)
+                with tempfile.NamedTemporaryFile(mode="w", suffix=".py",
+                                                 delete=False) as f:
+                    f.write(f"x{i} = {i}\n")
+                    files.append(f.name)
             result = compress_files(files)
             assert result.count("@@@") == 2
             assert result.count("> Lines:") == 2

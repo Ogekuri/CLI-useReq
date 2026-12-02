@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+
 import pytest
 
 from usereq.source_analyzer import ElementType

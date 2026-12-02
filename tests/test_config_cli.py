@@ -19,10 +19,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from usereq import cli
-from usereq import config_cli
+from usereq import cli, config_cli
 from usereq.config_cli import RenderNode, format_table, render_text
-
 
 TREE_MARKERS = ("├── ", "└── ")
 PREFIX_SEGMENTS = ("│   ", "    ")
@@ -43,7 +41,7 @@ def split_prefix(line: str) -> tuple[list[str], str]:
     """! @brief Split leading four-character tree prefix segments from a line. """
     segments: list[str] = []
     rest = line
-    while rest.startswith("│   ") or rest.startswith("    "):
+    while rest.startswith(("│   ", "    ")):
         segments.append(rest[:4])
         rest = rest[4:]
     return segments, rest

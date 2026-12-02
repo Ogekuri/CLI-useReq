@@ -5,11 +5,12 @@
 @details Validates Doxygen field extraction across all supported tags with a deterministic matrix of 10 scenarios per tag (currently 170 extraction tests), including delimiter cleanup, multiline handling, whitespace normalization, and markdown formatting behavior.
 """
 
+import re
 from collections import Counter
 from pathlib import Path
-import re
 
 import pytest
+
 from usereq.doxygen_parser import (
     DOXYGEN_TAGS,
     _normalize_whitespace,

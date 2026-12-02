@@ -9,21 +9,20 @@ import contextlib
 import io
 import json
 import os
-import tempfile
-import shutil
 import re
-from typing import Dict, List
+import shutil
+import tempfile
+from pathlib import Path
 
 import pytest
 
 import usereq.cli as cli_module
 from usereq.cli import (
-    main,
     EXCLUDED_DIRS,
     SUPPORTED_EXTENSIONS,
     _collect_source_files,
+    main,
 )
-from pathlib import Path
 from usereq.doxygen_parser import parse_doxygen_comment
 from usereq.find_constructs import LANGUAGE_TAGS
 from usereq.generate_markdown import detect_language
@@ -81,11 +80,11 @@ DOXYGEN_TAG_TO_LABEL_IN_ORDER: list[tuple[str, str]] = [
     ("@pre", "@pre"),
     ("@post", "@post"),
 ]
-DOXYGEN_OUTPUT_LABEL_PATTERNS: Dict[str, re.Pattern[str]] = {
+DOXYGEN_OUTPUT_LABEL_PATTERNS: dict[str, re.Pattern[str]] = {
     label: re.compile(rf"(?m)^\s*-\s*{re.escape(label)}(?=\s|$)")
     for _, label in DOXYGEN_TAG_TO_LABEL_IN_ORDER
 }
-DOXYGEN_SOURCE_TAG_PATTERNS: Dict[str, re.Pattern[str]] = {
+DOXYGEN_SOURCE_TAG_PATTERNS: dict[str, re.Pattern[str]] = {
     "@brief": re.compile(r"(?<!\w)@brief\b"),
     "@details": re.compile(r"(?<!\w)@details\b"),
     "@param": re.compile(r"(?<!\w)@param(?!\s*\[)\b"),
@@ -113,7 +112,7 @@ DOXYGEN_SOURCE_MULTILINE_ENTRY_PATTERN = re.compile(
     r"param\s*\[\s*out\s*\]|param|return|retval|exception|throws|"
     r"warning|deprecated|note|see|sa|satisfies|pre|post)(?=\s|$))|\Z)"
 )
-PROJECT_EXAMPLES_DIR = Path(__file__).parent / "project_examples"
+PROJECT_EXAMPLES_DIR = Path(__file__).parent / "fixtures" / "project_examples"
 CMD_MAJOR_SAMPLE_SOURCE = """## @brief CLI entry-point for the `major` release subcommand.
 # @details Increments the major semver index (resets minor and patch to 0), merges and pushes
 # to both configured `develop` and `master` branches, regenerates changelog via a
@@ -128,13 +127,13 @@ def cmd_major(extra):
 """
 
 
-def _aggregate_reference_doxygen_fields(element) -> Dict[str, List[str]]:
+def _aggregate_reference_doxygen_fields(element) -> dict[str, list[str]]:
     """! @brief Aggregate Doxygen fields for references output from canonical construct association.
     @param element SourceAnalyzer element potentially containing doxygen_fields and body_comments.
     @return Deterministic tag->values mapping preserving discovery order.
     @details Uses `element.doxygen_fields` plus body comments starting in the first 3 construct lines to retain docstring-style Doxygen while preventing internal-body duplication.
     """
-    aggregate: Dict[str, List[str]] = {}
+    aggregate: dict[str, list[str]] = {}
 
     direct_fields = getattr(element, "doxygen_fields", None) or {}
     for tag, values in direct_fields.items():
@@ -157,7 +156,7 @@ def _aggregate_reference_doxygen_fields(element) -> Dict[str, List[str]]:
     return aggregate
 
 
-def _render_expected_doxygen_lines(doxygen_fields: Dict[str, List[str]]) -> list[str]:
+def _render_expected_doxygen_lines(doxygen_fields: dict[str, list[str]]) -> list[str]:
     """! @brief Render expected Doxygen markdown lines independently from production formatter."""
     lines: list[str] = []
     for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
@@ -193,7 +192,7 @@ def _collect_reference_rendered_elements(filepath: Path) -> list:
     )
     top_level = [e for e in definitions if getattr(e, "depth", 0) == 0]
 
-    children_map: Dict[int, List] = {}
+    children_map: dict[int, list] = {}
     for element in definitions:
         if getattr(element, "depth", 0) <= 0 or not getattr(
             element, "parent_name", None
@@ -217,7 +216,7 @@ def _collect_reference_rendered_elements(filepath: Path) -> list:
     return ordered_elements
 
 
-def _count_source_doxygen_tags(filepath: Path) -> Dict[str, int]:
+def _count_source_doxygen_tags(filepath: Path) -> dict[str, int]:
     """! @brief Count every parseable Doxygen field occurrence emitted from source constructs."""
     counts = {tag: 0 for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER}
     for element in _collect_reference_rendered_elements(filepath):
@@ -229,7 +228,7 @@ def _count_source_doxygen_tags(filepath: Path) -> Dict[str, int]:
     return counts
 
 
-def _count_file_level_doxygen_tags(filepath: Path) -> Dict[str, int]:
+def _count_file_level_doxygen_tags(filepath: Path) -> dict[str, int]:
     """! @brief Count Doxygen tag occurrences from the first file-level (`@file`) comment block."""
     language = detect_language(str(filepath))
     assert language is not None, f"Unsupported fixture extension: {filepath}"
@@ -263,14 +262,14 @@ def _count_file_level_doxygen_tags(filepath: Path) -> Dict[str, int]:
     return counts
 
 
-def _count_effective_exportable_doxygen_tags(filepath: Path) -> Dict[str, int]:
+def _count_effective_exportable_doxygen_tags(filepath: Path) -> dict[str, int]:
     """! @brief Count Doxygen tags expected in command output (construct-associated + file-level)."""
     counts = _count_source_doxygen_tags(filepath)
     file_level_counts = _count_file_level_doxygen_tags(filepath)
     return _merge_tag_counts(counts, file_level_counts)
 
 
-def _count_output_doxygen_labels(output: str) -> Dict[str, int]:
+def _count_output_doxygen_labels(output: str) -> dict[str, int]:
     """! @brief Count every supported Doxygen output label occurrence in references output."""
     return {
         label: len(pattern.findall(output))
@@ -291,7 +290,7 @@ def _run_cli_capture(args: list[str]) -> tuple[int, str, str]:
 
 
 def _collect_project_examples_source_files() -> list[Path]:
-    """! @brief Collect the full list of parser-compatible source files under tests/project_examples."""
+    """! @brief Collect the full list of parser-compatible source files under tests/fixtures/project_examples."""
     files = []
     for path in PROJECT_EXAMPLES_DIR.rglob("*"):
         if path.is_file() and detect_language(str(path)) is not None:
@@ -299,24 +298,24 @@ def _collect_project_examples_source_files() -> list[Path]:
     return sorted(files)
 
 
-def _init_zero_tag_counts() -> Dict[str, int]:
+def _init_zero_tag_counts() -> dict[str, int]:
     """! @brief Initialize zeroed counters for all supported source Doxygen tags."""
     return {tag: 0 for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER}
 
 
-def _count_source_doxygen_tags_with_regex(filepath: Path) -> Dict[str, int]:
+def _count_source_doxygen_tags_with_regex(filepath: Path) -> dict[str, int]:
     """! @brief Count source Doxygen tag occurrences in one file using multiline regex."""
     text = filepath.read_text(encoding="utf-8", errors="replace")
     counts = _init_zero_tag_counts()
     for match in DOXYGEN_SOURCE_MULTILINE_ENTRY_PATTERN.finditer(text):
         tag_stripped = re.sub(r"\\s+", "", match.group("tag").lower())
-        normalized_tag = "@{}".format(tag_stripped)
+        normalized_tag = f"@{tag_stripped}"
         if normalized_tag in counts:
             counts[normalized_tag] += 1
     return counts
 
 
-def _labels_to_tags_counts(label_counts: Dict[str, int]) -> Dict[str, int]:
+def _labels_to_tags_counts(label_counts: dict[str, int]) -> dict[str, int]:
     """! @brief Convert output-token counts to source-tag keys."""
     return {
         tag: int(label_counts.get(label, 0))
@@ -324,19 +323,19 @@ def _labels_to_tags_counts(label_counts: Dict[str, int]) -> Dict[str, int]:
     }
 
 
-def _merge_tag_counts(base: Dict[str, int], extra: Dict[str, int]) -> Dict[str, int]:
+def _merge_tag_counts(base: dict[str, int], extra: dict[str, int]) -> dict[str, int]:
     """! @brief Merge field counters by summation."""
     for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER:
         base[tag] += int(extra.get(tag, 0))
     return base
 
 
-def _sum_tag_counts(tag_counts: Dict[str, int]) -> int:
+def _sum_tag_counts(tag_counts: dict[str, int]) -> int:
     """! @brief Return total occurrences across all supported Doxygen tags."""
     return sum(int(tag_counts[tag]) for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER)
 
 
-def _format_tag_counts_line(tag_counts: Dict[str, int]) -> str:
+def _format_tag_counts_line(tag_counts: dict[str, int]) -> str:
     """! @brief Serialize all field counters in fixed deterministic order."""
     return ", ".join(
         f"{tag}={int(tag_counts[tag])}" for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER
@@ -344,7 +343,7 @@ def _format_tag_counts_line(tag_counts: Dict[str, int]) -> str:
 
 
 def _print_file_tag_counts(
-    phase: str, filepath: Path, tag_counts: Dict[str, int]
+    phase: str, filepath: Path, tag_counts: dict[str, int]
 ) -> None:
     """! @brief Print one per-file Doxygen field report line for debugging and auditability."""
     print(
@@ -353,7 +352,7 @@ def _print_file_tag_counts(
     )
 
 
-def _print_directory_tag_counts(phase: str, tag_counts: Dict[str, int]) -> None:
+def _print_directory_tag_counts(phase: str, tag_counts: dict[str, int]) -> None:
     """! @brief Print one full-directory Doxygen field report line for debugging and auditability."""
     print(
         f"[{phase}] DIRECTORY_TOTAL | "
@@ -362,8 +361,8 @@ def _print_directory_tag_counts(phase: str, tag_counts: Dict[str, int]) -> None:
 
 
 def _assert_tag_counts_match(
-    expected: Dict[str, int],
-    actual: Dict[str, int],
+    expected: dict[str, int],
+    actual: dict[str, int],
     context_id: str,
 ) -> None:
     """! @brief Assert exact parity for every tag and total with context-rich mismatch traces."""
@@ -379,8 +378,8 @@ def _assert_tag_counts_match(
 
 
 def _assert_doxygen_reference_counts(
-    source_counts: Dict[str, int],
-    output_counts: Dict[str, int],
+    source_counts: dict[str, int],
+    output_counts: dict[str, int],
     context_id: str,
 ) -> None:
     """! @brief Assert 1:1 parity between source Doxygen tags and emitted output tokens."""
@@ -456,7 +455,7 @@ def _extract_reference_definition_block_by_signature(
     match = re.search(
         rf"^### fn `def {signature_pattern}:?`.*?(?=^### |\n## Symbol Index|\Z)",
         output,
-        flags=re.M | re.S,
+        flags=re.MULTILINE | re.DOTALL,
     )
     assert match is not None, f"Missing references block for signature: {signature}"
     return match.group(0)
@@ -486,9 +485,9 @@ def _assert_doxygen_markdown_order(output: str) -> None:
 
 
 def _merge_doxygen_fields(
-    base_fields: Dict[str, List[str]],
-    extra_fields: Dict[str, List[str]],
-) -> Dict[str, List[str]]:
+    base_fields: dict[str, list[str]],
+    extra_fields: dict[str, list[str]],
+) -> dict[str, list[str]]:
     """! @brief Merge Doxygen fields preserving insertion order inside each tag."""
     for tag, values in extra_fields.items():
         if tag not in base_fields:
@@ -520,7 +519,7 @@ def _collect_expected_find_constructs(
         if not re.search(pattern, element.name):
             continue
 
-        aggregate_fields: Dict[str, List[str]] = {}
+        aggregate_fields: dict[str, list[str]] = {}
         if getattr(element, "doxygen_fields", None):
             _merge_doxygen_fields(aggregate_fields, element.doxygen_fields)
         for body_comment in getattr(element, "body_comments", []):
@@ -555,7 +554,7 @@ def _build_fixture_specific_pattern(filepath: Path, tag_filter: str) -> str:
     return rf"^(?:{'|'.join(escaped_names)})$"
 
 
-def _count_find_source_doxygen_tags(expected_constructs: list[dict]) -> Dict[str, int]:
+def _count_find_source_doxygen_tags(expected_constructs: list[dict]) -> dict[str, int]:
     """! @brief Count source Doxygen tags across expected find-construct payload."""
     counts = {tag: 0 for tag, _ in DOXYGEN_TAG_TO_LABEL_IN_ORDER}
     for expected in expected_constructs:
@@ -570,7 +569,7 @@ def _extract_construct_blocks(output: str) -> list[dict]:
     blocks: list[dict] = []
     pattern = re.compile(
         r"### ([A-Z_]+): `([^`]+)`\n(.*?)(?=\n### [A-Z_]+: `|\Z)",
-        re.S,
+        re.DOTALL,
     )
     for match in pattern.finditer(output):
         type_label = match.group(1)

@@ -54,7 +54,6 @@ from usereq.static_check import (
     run_static_check,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -545,11 +544,9 @@ class TestStaticCheckCommand(unittest.TestCase):
     def test_ok_branch(self) -> None:
         """Command OK branch: prints header and Result: OK."""
         f = _make_temp_file(self.tmp, "ok.py")
-        with patch("shutil.which", return_value="/usr/bin/mytool"):
-            with patch("subprocess.run", return_value=self._make_completed(0)):
-                with patch("builtins.print") as mock_print:
-                    checker = StaticCheckCommand(cmd="mytool", inputs=[str(f)])
-                    rc = checker.run()
+        with patch("shutil.which", return_value="/usr/bin/mytool"), patch("subprocess.run", return_value=self._make_completed(0)), patch("builtins.print") as mock_print:
+            checker = StaticCheckCommand(cmd="mytool", inputs=[str(f)])
+            rc = checker.run()
         self.assertEqual(rc, 0)
         calls = [str(c.args[0]) for c in mock_print.call_args_list]
         self.assertTrue(any("Static-Check(Command[mytool])" in s for s in calls))
@@ -559,13 +556,11 @@ class TestStaticCheckCommand(unittest.TestCase):
         """Command FAIL branch: prints Result: FAIL and Evidence."""
         f = _make_temp_file(self.tmp, "fail.py")
         evidence = "found issue in file"
-        with patch("shutil.which", return_value="/usr/bin/mytool"):
-            with patch(
-                "subprocess.run", return_value=self._make_completed(1, stdout=evidence)
-            ):
-                with patch("builtins.print") as mock_print:
-                    checker = StaticCheckCommand(cmd="mytool", inputs=[str(f)])
-                    rc = checker.run()
+        with patch("shutil.which", return_value="/usr/bin/mytool"), patch(
+            "subprocess.run", return_value=self._make_completed(1, stdout=evidence)
+        ), patch("builtins.print") as mock_print:
+            checker = StaticCheckCommand(cmd="mytool", inputs=[str(f)])
+            rc = checker.run()
         self.assertEqual(rc, 1)
         calls = [str(c.args[0]) for c in mock_print.call_args_list]
         self.assertIn("Result: FAIL", calls)
@@ -575,11 +570,9 @@ class TestStaticCheckCommand(unittest.TestCase):
     def test_command_not_on_path_at_runtime(self) -> None:
         """FileNotFoundError at subprocess.run emits FAIL evidence."""
         f = _make_temp_file(self.tmp, "runtime_fail.py")
-        with patch("shutil.which", return_value="/usr/bin/gone"):
-            with patch("subprocess.run", side_effect=FileNotFoundError):
-                with patch("builtins.print") as mock_print:
-                    checker = StaticCheckCommand(cmd="gone", inputs=[str(f)])
-                    rc = checker.run()
+        with patch("shutil.which", return_value="/usr/bin/gone"), patch("subprocess.run", side_effect=FileNotFoundError), patch("builtins.print") as mock_print:
+            checker = StaticCheckCommand(cmd="gone", inputs=[str(f)])
+            rc = checker.run()
         self.assertEqual(rc, 1)
         calls = [str(c.args[0]) for c in mock_print.call_args_list]
         self.assertIn("Result: FAIL", calls)
@@ -587,13 +580,12 @@ class TestStaticCheckCommand(unittest.TestCase):
     def test_invokes_cmd_with_filepath(self) -> None:
         """Subprocess call includes the cmd name and filepath."""
         f = _make_temp_file(self.tmp, "invoke_check.py")
-        with patch("shutil.which", return_value="/usr/bin/mytool"):
-            with patch(
-                "subprocess.run", return_value=self._make_completed(0)
-            ) as mock_run:
-                checker = StaticCheckCommand(cmd="mytool", inputs=[str(f)])
-                with patch("builtins.print"):
-                    checker.run()
+        with patch("shutil.which", return_value="/usr/bin/mytool"), patch(
+            "subprocess.run", return_value=self._make_completed(0)
+        ) as mock_run:
+            checker = StaticCheckCommand(cmd="mytool", inputs=[str(f)])
+            with patch("builtins.print"):
+                checker.run()
         cmd_used = mock_run.call_args[0][0]
         self.assertEqual(cmd_used[0], "mytool")
         self.assertIn(str(f.resolve()), cmd_used)
@@ -601,15 +593,14 @@ class TestStaticCheckCommand(unittest.TestCase):
     def test_extra_args_forwarded(self) -> None:
         """extra_args are forwarded before filepath in subprocess call."""
         f = _make_temp_file(self.tmp, "extra.py")
-        with patch("shutil.which", return_value="/usr/bin/mytool"):
-            with patch(
-                "subprocess.run", return_value=self._make_completed(0)
-            ) as mock_run:
-                checker = StaticCheckCommand(
-                    cmd="mytool", inputs=[str(f)], extra_args=["--flag"]
-                )
-                with patch("builtins.print"):
-                    checker.run()
+        with patch("shutil.which", return_value="/usr/bin/mytool"), patch(
+            "subprocess.run", return_value=self._make_completed(0)
+        ) as mock_run:
+            checker = StaticCheckCommand(
+                cmd="mytool", inputs=[str(f)], extra_args=["--flag"]
+            )
+            with patch("builtins.print"):
+                checker.run()
         cmd_used = mock_run.call_args[0][0]
         self.assertEqual(cmd_used, ["mytool", "--flag", str(f.resolve())])
 
@@ -667,10 +658,8 @@ class TestRunStaticCheck(unittest.TestCase):
         mock_result.returncode = 0
         mock_result.stdout = ""
         mock_result.stderr = ""
-        with patch("shutil.which", return_value="/usr/bin/mytool"):
-            with patch("subprocess.run", return_value=mock_result):
-                with patch("builtins.print"):
-                    rc = run_static_check(["command", "mytool", str(f)])
+        with patch("shutil.which", return_value="/usr/bin/mytool"), patch("subprocess.run", return_value=mock_result), patch("builtins.print"):
+            rc = run_static_check(["command", "mytool", str(f)])
         self.assertEqual(rc, 0)
 
     def test_double_star_glob_resolves_recursively(self) -> None:
@@ -765,9 +754,8 @@ class TestCLIIntegrationStaticCheck(unittest.TestCase):
         """cli.main(['test-static-check', 'badcmd']) returns non-zero."""
         from usereq import cli
 
-        with patch("builtins.print"):
-            with patch("sys.stderr", new_callable=StringIO):
-                rc = cli.main(["test-static-check", "badcmd"])
+        with patch("builtins.print"), patch("sys.stderr", new_callable=StringIO):
+            rc = cli.main(["test-static-check", "badcmd"])
         self.assertNotEqual(rc, 0)
 
     def test_main_static_check_is_standalone(self) -> None:
@@ -849,13 +837,11 @@ class TestFailOnlyMode(unittest.TestCase):
         """StaticCheckCommand with fail_only=True produces no output on pass (SRS-244)."""
         f = _make_temp_file(self.tmp, "ok.c", "int main(){return 0;}\n")
         out = StringIO()
-        with patch("shutil.which", return_value="/usr/bin/cppcheck"):
-            with patch("subprocess.run", return_value=self._make_proc_result(0)):
-                with patch("sys.stdout", out):
-                    checker = StaticCheckCommand(
-                        cmd="cppcheck", inputs=[str(f)], fail_only=True
-                    )
-                    rc = checker.run()
+        with patch("shutil.which", return_value="/usr/bin/cppcheck"), patch("subprocess.run", return_value=self._make_proc_result(0)), patch("sys.stdout", out):
+            checker = StaticCheckCommand(
+                cmd="cppcheck", inputs=[str(f)], fail_only=True
+            )
+            rc = checker.run()
         self.assertEqual(rc, 0)
         self.assertEqual(out.getvalue(), "")
 
@@ -863,15 +849,13 @@ class TestFailOnlyMode(unittest.TestCase):
         """StaticCheckCommand with fail_only=True still emits header+FAIL on failure (SRS-244)."""
         f = _make_temp_file(self.tmp, "bad.c", "int main(){return 0;}\n")
         out = StringIO()
-        with patch("shutil.which", return_value="/usr/bin/cppcheck"):
-            with patch(
-                "subprocess.run", return_value=self._make_proc_result(1, "syntax error")
-            ):
-                with patch("sys.stdout", out):
-                    checker = StaticCheckCommand(
-                        cmd="cppcheck", inputs=[str(f)], fail_only=True
-                    )
-                    rc = checker.run()
+        with patch("shutil.which", return_value="/usr/bin/cppcheck"), patch(
+            "subprocess.run", return_value=self._make_proc_result(1, "syntax error")
+        ), patch("sys.stdout", out):
+            checker = StaticCheckCommand(
+                cmd="cppcheck", inputs=[str(f)], fail_only=True
+            )
+            rc = checker.run()
         self.assertEqual(rc, 1)
         output = out.getvalue()
         self.assertIn("Static-Check(Command[cppcheck])", output)
@@ -958,7 +942,7 @@ class TestParseEnableStaticCheck(unittest.TestCase):
 
     def test_command_module_multiple_params(self) -> None:
         """Multiple params after cmd are stored as list."""
-        lang, cfg = parse_enable_static_check("C=Command,cppcheck,--a,--b,--c flag")
+        _lang, cfg = parse_enable_static_check("C=Command,cppcheck,--a,--b,--c flag")
         self.assertEqual(cfg["params"], ["--a", "--b", "--c flag"])
 
     def test_command_module_param_with_comma(self) -> None:
@@ -1224,22 +1208,18 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
         """Command module dispatches to StaticCheckCommand; returns 0 on success."""
         f = _make_temp_file(self.tmp, "d.c")
         cfg = {"module": "Command", "cmd": "cppcheck"}
-        with patch("shutil.which", return_value="/usr/bin/cppcheck"):
-            with patch("subprocess.run", return_value=self._make_proc_result(0)):
-                with patch("builtins.print"):
-                    rc = dispatch_static_check_for_file(str(f), cfg)
+        with patch("shutil.which", return_value="/usr/bin/cppcheck"), patch("subprocess.run", return_value=self._make_proc_result(0)), patch("builtins.print"):
+            rc = dispatch_static_check_for_file(str(f), cfg)
         self.assertEqual(rc, 0)
 
     def test_dispatch_command_with_params(self) -> None:
         """Command module forwards params to subprocess."""
         f = _make_temp_file(self.tmp, "e.c")
         cfg = {"module": "Command", "cmd": "cppcheck", "params": ["--enable=all"]}
-        with patch("shutil.which", return_value="/usr/bin/cppcheck"):
-            with patch(
-                "subprocess.run", return_value=self._make_proc_result(0)
-            ) as mock_run:
-                with patch("builtins.print"):
-                    dispatch_static_check_for_file(str(f), cfg)
+        with patch("shutil.which", return_value="/usr/bin/cppcheck"), patch(
+            "subprocess.run", return_value=self._make_proc_result(0)
+        ) as mock_run, patch("builtins.print"):
+            dispatch_static_check_for_file(str(f), cfg)
         cmd_args = mock_run.call_args[0][0]
         self.assertIn("--enable=all", cmd_args)
 
@@ -1279,10 +1259,8 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
 
         def _capture(cfg: dict, file_path: Path) -> tuple[int, str]:
             out = StringIO()
-            with patch("subprocess.run", return_value=self._make_proc_result(0)):
-                with patch("shutil.which", return_value="/usr/bin/cppcheck"):
-                    with patch("sys.stdout", out):
-                        rc_local = dispatch_static_check_for_file(str(file_path), cfg)
+            with patch("subprocess.run", return_value=self._make_proc_result(0)), patch("shutil.which", return_value="/usr/bin/cppcheck"), patch("sys.stdout", out):
+                rc_local = dispatch_static_check_for_file(str(file_path), cfg)
             return rc_local, out.getvalue()
 
         checks = [
@@ -1381,11 +1359,10 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
 
         self._write_config({"Python": [{"module": "Command", "cmd": "mytool"}]})
         f = _make_temp_file(self.tmp, "file.unknown_ext")
-        with patch("builtins.print"):
-            with patch("sys.stderr", new_callable=StringIO):
-                rc = cli.main(
-                    ["files-static-check", "--prj-base", str(self.tmp), str(f)]
-                )
+        with patch("builtins.print"), patch("sys.stderr", new_callable=StringIO):
+            rc = cli.main(
+                ["files-static-check", "--prj-base", str(self.tmp), str(f)]
+            )
         self.assertEqual(rc, 0)
 
     def test_files_static_check_no_config_warns_and_uses_defaults(self) -> None:
@@ -1570,12 +1547,10 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
         mock_result.returncode = 0
         mock_result.stdout = ""
         mock_result.stderr = ""
-        with patch("shutil.which", return_value="/usr/bin/node"):
-            with patch("subprocess.run", return_value=mock_result) as mock_run:
-                with patch("builtins.print"):
-                    rc = cli.main(
-                        ["files-static-check", "--prj-base", str(self.tmp), str(f)]
-                    )
+        with patch("shutil.which", return_value="/usr/bin/node"), patch("subprocess.run", return_value=mock_result) as mock_run, patch("builtins.print"):
+            rc = cli.main(
+                ["files-static-check", "--prj-base", str(self.tmp), str(f)]
+            )
         self.assertEqual(rc, 0)
         cmd_used = mock_run.call_args[0][0]
         self.assertEqual(cmd_used, ["node", "--check", str(f.resolve())])
@@ -1903,10 +1878,8 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         old_cwd = os.getcwd()
         try:
             os.chdir(str(self.tmp))
-            with patch("shutil.which", return_value="/usr/bin/node"):
-                with patch("subprocess.run", side_effect=_run_side_effect) as mock_run:
-                    with patch("builtins.print"):
-                        rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+            with patch("shutil.which", return_value="/usr/bin/node"), patch("subprocess.run", side_effect=_run_side_effect) as mock_run, patch("builtins.print"):
+                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         finally:
             os.chdir(old_cwd)
         self.assertEqual(rc, 0)
@@ -2375,22 +2348,21 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
     ) -> tuple[int, MagicMock, MagicMock, MagicMock]:
         from usereq import cli
 
-        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
-            with (
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_directories",
-                    return_value=0,
-                ) as mock_dir_multi,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_directory",
-                    return_value=0,
-                ) as mock_dir_single,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_file", return_value=0
-                ) as mock_file,
-                patch("builtins.print"),
-            ):
-                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", return_value=None), patch(
+                "usereq.static_check.dispatch_static_check_for_directories",
+                return_value=0,
+            ) as mock_dir_multi,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_directory",
+                return_value=0,
+            ) as mock_dir_single,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_file", return_value=0
+            ) as mock_file,
+            patch("builtins.print"),
+        ):
+            rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         return rc, mock_dir_multi, mock_dir_single, mock_file
 
     def test_multi_path_entry_dispatches_once_with_all_roots(self) -> None:
@@ -2510,20 +2482,19 @@ class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
                 },
             }
         )
-        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
-            with (
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_directory",
-                    return_value=0,
-                ) as mock_dir,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_file", return_value=0
-                ) as mock_file,
-                patch("builtins.print"),
-            ):
-                rc = cli.main(
-                    ["files-static-check", str(target), "--prj-base", str(self.tmp)]
-                )
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", return_value=None), patch(
+                "usereq.static_check.dispatch_static_check_for_directory",
+                return_value=0,
+            ) as mock_dir,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_file", return_value=0
+            ) as mock_file,
+            patch("builtins.print"),
+        ):
+            rc = cli.main(
+                ["files-static-check", str(target), "--prj-base", str(self.tmp)]
+            )
         self.assertEqual(rc, 0)
         self.assertEqual(mock_file.call_count, 1)
         self.assertEqual(mock_file.call_args_list[0].args[0], str(target.resolve()))
@@ -2564,7 +2535,7 @@ class TestConfigFileScanResolution(unittest.TestCase):
         assert spec is not None
         self.assertEqual(spec["config-file"], "tsconfig.json")
         self.assertEqual(tuple(spec["config-args"]), ("-p", "tsconfig.json"))
-        self.assertEqual(tuple(spec["file-args"])[0], "--ignoreConfig")
+        self.assertEqual(next(iter(spec["file-args"])), "--ignoreConfig")
 
     def test_non_capable_entries_resolve_no_spec(self) -> None:
         """!
@@ -2650,14 +2621,12 @@ class TestConfigFileScanCommand(unittest.TestCase):
             extra_args=["--noEmit"],
             project_base=self.tmp,
         )
-        with patch("shutil.which", return_value="/usr/bin/tsc"):
-            with patch(
-                "subprocess.run", return_value=self._make_proc_result(0)
-            ) as mock_run:
-                with patch("builtins.print") as mock_print:
-                    rc = checker.run_config_file(
-                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
-                    )
+        with patch("shutil.which", return_value="/usr/bin/tsc"), patch(
+            "subprocess.run", return_value=self._make_proc_result(0)
+        ) as mock_run, patch("builtins.print") as mock_print:
+            rc = checker.run_config_file(
+                str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+            )
         self.assertEqual(rc, 0)
         self.assertEqual(
             mock_run.call_args[0][0],
@@ -2685,15 +2654,13 @@ class TestConfigFileScanCommand(unittest.TestCase):
         checker = StaticCheckCommand(
             cmd="tsc", inputs=[], extra_args=["--noEmit"], project_base=self.tmp
         )
-        with patch("shutil.which", return_value="/usr/bin/tsc"):
-            with patch(
-                "subprocess.run",
-                return_value=self._make_proc_result(1, "error TS18003: no inputs"),
-            ):
-                with patch("builtins.print") as mock_print:
-                    rc = checker.run_config_file(
-                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
-                    )
+        with patch("shutil.which", return_value="/usr/bin/tsc"), patch(
+            "subprocess.run",
+            return_value=self._make_proc_result(1, "error TS18003: no inputs"),
+        ), patch("builtins.print") as mock_print:
+            rc = checker.run_config_file(
+                str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+            )
         self.assertEqual(rc, 1)
         lines = [call.args[0] for call in mock_print.call_args_list]
         self.assertEqual(lines[0], f"# Static-Check(Command[tsc]): {self.tmp / 'tsconfig.json'} [--noEmit]")
@@ -2714,12 +2681,10 @@ class TestConfigFileScanCommand(unittest.TestCase):
             fail_only=True,
             project_base=self.tmp,
         )
-        with patch("shutil.which", return_value="/usr/bin/tsc"):
-            with patch("subprocess.run", return_value=self._make_proc_result(0)):
-                with patch("builtins.print") as mock_print:
-                    rc = checker.run_config_file(
-                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
-                    )
+        with patch("shutil.which", return_value="/usr/bin/tsc"), patch("subprocess.run", return_value=self._make_proc_result(0)), patch("builtins.print") as mock_print:
+            rc = checker.run_config_file(
+                str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+            )
         self.assertEqual(rc, 0)
         mock_print.assert_not_called()
 
@@ -2731,12 +2696,10 @@ class TestConfigFileScanCommand(unittest.TestCase):
         from usereq.static_check import StaticCheckCommand
 
         checker = StaticCheckCommand(cmd="missing-tsc", inputs=[])
-        with patch("shutil.which", return_value=None):
-            with patch("subprocess.run") as mock_run:
-                with patch("builtins.print") as mock_print:
-                    rc = checker.run_config_file(
-                        str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
-                    )
+        with patch("shutil.which", return_value=None), patch("subprocess.run") as mock_run, patch("builtins.print") as mock_print:
+            rc = checker.run_config_file(
+                str(self.tmp / "tsconfig.json"), ["-p", "tsconfig.json"]
+            )
         self.assertEqual(rc, 0)
         mock_run.assert_not_called()
         mock_print.assert_not_called()
@@ -2749,12 +2712,10 @@ class TestConfigFileScanCommand(unittest.TestCase):
         """
         f = _make_temp_file(self.tmp, "app.ts", "export const x = 1;\n")
         cfg = {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}
-        with patch("shutil.which", return_value="/usr/bin/tsc"):
-            with patch(
-                "subprocess.run", return_value=self._make_proc_result(0)
-            ) as mock_run:
-                with patch("builtins.print"):
-                    rc = dispatch_static_check_for_file(str(f), cfg)
+        with patch("shutil.which", return_value="/usr/bin/tsc"), patch(
+            "subprocess.run", return_value=self._make_proc_result(0)
+        ) as mock_run, patch("builtins.print"):
+            rc = dispatch_static_check_for_file(str(f), cfg)
         self.assertEqual(rc, 0)
         self.assertEqual(
             mock_run.call_args[0][0],
@@ -2782,12 +2743,10 @@ class TestConfigFileScanCommand(unittest.TestCase):
         """
         f = _make_temp_file(self.tmp, "app.js", "console.log(1);\n")
         cfg = {"module": "Command", "cmd": "node", "params": ["--check"]}
-        with patch("shutil.which", return_value="/usr/bin/node"):
-            with patch(
-                "subprocess.run", return_value=self._make_proc_result(0)
-            ) as mock_run:
-                with patch("builtins.print"):
-                    rc = dispatch_static_check_for_file(str(f), cfg)
+        with patch("shutil.which", return_value="/usr/bin/node"), patch(
+            "subprocess.run", return_value=self._make_proc_result(0)
+        ) as mock_run, patch("builtins.print"):
+            rc = dispatch_static_check_for_file(str(f), cfg)
         self.assertEqual(rc, 0)
         self.assertEqual(
             mock_run.call_args[0][0], ["node", "--check", str(f.resolve())]
@@ -2857,23 +2816,22 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
         self._write_config(
             {"TypeScript": [{"module": "Command", "cmd": "tsc", "params": ["--noEmit"]}]}
         )
-        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
-            with (
-                patch(
-                    "usereq.static_check.dispatch_static_check_config_file",
-                    return_value=0,
-                ) as mock_cfg,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_directory",
-                    return_value=0,
-                ) as mock_dir,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_file",
-                    return_value=0,
-                ) as mock_file,
-                patch("builtins.print"),
-            ):
-                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", return_value=None), patch(
+                "usereq.static_check.dispatch_static_check_config_file",
+                return_value=0,
+            ) as mock_cfg,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_directory",
+                return_value=0,
+            ) as mock_dir,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_file",
+                return_value=0,
+            ) as mock_file,
+            patch("builtins.print"),
+        ):
+            rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         self.assertEqual(rc, 0)
         self.assertEqual(mock_cfg.call_count, 1)
         self.assertEqual(mock_cfg.call_args_list[0].args[0], {"module": "Command", "cmd": "tsc", "params": ["--noEmit"]})
@@ -2900,25 +2858,23 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
         def _capture_print(*args, **kwargs):
             if kwargs.get("file") is sys.stderr:
                 stderr_lines.append(str(args[0]))
-            return None
 
-        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
-            with (
-                patch(
-                    "usereq.static_check.dispatch_static_check_config_file",
-                    return_value=0,
-                ) as mock_cfg,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_directory",
-                    return_value=0,
-                ) as mock_dir,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_file",
-                    return_value=0,
-                ) as mock_file,
-                patch("builtins.print", side_effect=_capture_print),
-            ):
-                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", return_value=None), patch(
+                "usereq.static_check.dispatch_static_check_config_file",
+                return_value=0,
+            ) as mock_cfg,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_directory",
+                return_value=0,
+            ) as mock_dir,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_file",
+                return_value=0,
+            ) as mock_file,
+            patch("builtins.print", side_effect=_capture_print),
+        ):
+            rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         self.assertEqual(rc, 0)
         mock_cfg.assert_not_called()
         mock_dir.assert_not_called()
@@ -2957,23 +2913,22 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
             call_order.append("file")
             return 0
 
-        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
-            with (
-                patch(
-                    "usereq.static_check.dispatch_static_check_config_file",
-                    side_effect=_cfg_side_effect,
-                ),
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_directory",
-                    return_value=0,
-                ) as mock_dir,
-                patch(
-                    "usereq.static_check.dispatch_static_check_for_file",
-                    side_effect=_file_side_effect,
-                ),
-                patch("builtins.print"),
-            ):
-                rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", return_value=None), patch(
+                "usereq.static_check.dispatch_static_check_config_file",
+                side_effect=_cfg_side_effect,
+            ),
+            patch(
+                "usereq.static_check.dispatch_static_check_for_directory",
+                return_value=0,
+            ) as mock_dir,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_file",
+                side_effect=_file_side_effect,
+            ),
+            patch("builtins.print"),
+        ):
+            rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         self.assertEqual(rc, 0)
         self.assertGreater(len(call_order), 1)
         self.assertEqual(call_order[0], "config")
@@ -3014,9 +2969,8 @@ class TestEnableStaticCheckExecutableValidation(GlobalConfigIsolatedTestCase):
             "--enable-static-check",
             "C=Command,nonexistent_tool_xyz_12345",
         ]
-        with patch("usereq.cli.maybe_notify_newer_version", return_value=None):
-            with patch("sys.stderr", new_callable=StringIO) as mock_err:
-                rc = cli.main(argv)
+        with patch("usereq.cli.maybe_notify_newer_version", return_value=None), patch("sys.stderr", new_callable=StringIO) as mock_err:
+            rc = cli.main(argv)
         self.assertEqual(rc, 1)
         self.assertIn("not an executable program", mock_err.getvalue())
         self.assertFalse(self.config_path.exists())
@@ -3051,7 +3005,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
     def test_enable_static_check_saved_to_config_json(self) -> None:
         """save_config with static_check_config persists the Command pyright config for Python."""
-        from usereq.cli import save_config, load_static_check_from_config
+        from usereq.cli import load_static_check_from_config, save_config
 
         sc = {
             "Python": [
@@ -3066,7 +3020,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
     def test_enable_static_check_command_saves_cmd_and_params(self) -> None:
         """save_config persists Command module with cmd and params for C."""
-        from usereq.cli import save_config, load_static_check_from_config
+        from usereq.cli import load_static_check_from_config, save_config
 
         sc = {
             "C": [
@@ -3082,7 +3036,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
     def test_enable_static_check_multiple_langs(self) -> None:
         """save_config with multiple languages persists all entries."""
-        from usereq.cli import save_config, load_static_check_from_config
+        from usereq.cli import load_static_check_from_config, save_config
 
         sc = {
             "Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}],
@@ -3095,7 +3049,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
     def test_enable_static_check_preserves_multiple_entries_same_lang(self) -> None:
         """Collecting multiple specs with same language preserves insertion order (SRS-251)."""
-        from usereq.cli import save_config, load_static_check_from_config
+        from usereq.cli import load_static_check_from_config, save_config
         from usereq.static_check import parse_enable_static_check
 
         # Simulate collecting multiple --enable-static-check specs for the same language.
@@ -3121,6 +3075,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
     def test_no_static_check_config_omitted_from_json(self) -> None:
         """save_config without static_check_config omits 'static-check' key from JSON."""
         import json
+
         from usereq.cli import save_config
 
         save_config("docs", "tests", ["src"])
@@ -3130,9 +3085,9 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
     def test_load_static_check_returns_defaults_when_key_absent(self) -> None:
         """SRS-424: absent 'static-check' key resolves to the default configuration."""
         from usereq.cli import (
-            save_config,
-            load_static_check_from_config,
             DEFAULT_STATIC_CHECK,
+            load_static_check_from_config,
+            save_config,
         )
 
         save_config("docs", "tests", ["src"])
@@ -3141,7 +3096,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
     def test_load_static_check_returns_defaults_when_no_config_file(self) -> None:
         """SRS-424: missing config.json resolves to the default configuration."""
-        from usereq.cli import load_static_check_from_config, DEFAULT_STATIC_CHECK
+        from usereq.cli import DEFAULT_STATIC_CHECK, load_static_check_from_config
 
         # No config.json written in setUp for this test
         result = load_static_check_from_config()
@@ -3195,8 +3150,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         """Merging new entry identical to existing config entry is discarded (SRS-301)."""
         from usereq.cli import (
             _static_check_entry_identity,
-            save_config,
             load_static_check_from_config,
+            save_config,
         )
 
         existing_sc = {"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]}
@@ -3219,8 +3174,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         """Existing static-check entries are not removed when a new non-duplicate entry is added (SRS-301)."""
         from usereq.cli import (
             _static_check_entry_identity,
-            save_config,
             load_static_check_from_config,
+            save_config,
         )
 
         existing_sc = {
@@ -3246,8 +3201,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         """New Command entry with different params is appended even if same module exists (SRS-301)."""
         from usereq.cli import (
             _static_check_entry_identity,
-            save_config,
             load_static_check_from_config,
+            save_config,
         )
 
         existing_sc = {
@@ -3274,8 +3229,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         """Existing entry with extra metadata still blocks identical identity tuple (SRS-301)."""
         from usereq.cli import (
             _static_check_entry_identity,
-            save_config,
             load_static_check_from_config,
+            save_config,
         )
 
         existing_sc = {
@@ -3303,6 +3258,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
     def test_non_update_enable_static_check_preserves_existing_entries(self) -> None:
         """Non-update init appends non-duplicate entry and preserves existing ones (SRS-301 behavior)."""
         import json
+
         from usereq import cli
 
         existing_payload = {
@@ -3540,13 +3496,12 @@ class TestPreflightAvailability(unittest.TestCase):
     def test_command_missing_binary_fail_only_emits_nothing(self) -> None:
         """SRS-428: a skip emits no output also in fail_only mode."""
         f = _make_temp_file(self.tmp, "missing_cmd_fail_only.py")
-        with patch("shutil.which", return_value=None):
-            with patch("builtins.print") as mock_print:
-                rc = dispatch_static_check_for_file(
-                    str(f),
-                    {"module": "Command", "cmd": "no_such_binary_xyz"},
-                    fail_only=True,
-                )
+        with patch("shutil.which", return_value=None), patch("builtins.print") as mock_print:
+            rc = dispatch_static_check_for_file(
+                str(f),
+                {"module": "Command", "cmd": "no_such_binary_xyz"},
+                fail_only=True,
+            )
         self.assertEqual(rc, 0)
         mock_print.assert_not_called()
 
@@ -3637,14 +3592,13 @@ class TestPreflightAvailability(unittest.TestCase):
         completed.returncode = 0
         completed.stdout = ""
         completed.stderr = ""
-        with patch("shutil.which", return_value=None):
-            with patch("subprocess.run", return_value=completed) as mock_run:
-                rc = dispatch_static_check_for_file(
-                    str(f),
-                    {"module": "Command", "cmd": "local_tool_run"},
-                    fail_only=True,
-                    project_base=prj,
-                )
+        with patch("shutil.which", return_value=None), patch("subprocess.run", return_value=completed) as mock_run:
+            rc = dispatch_static_check_for_file(
+                str(f),
+                {"module": "Command", "cmd": "local_tool_run"},
+                fail_only=True,
+                project_base=prj,
+            )
         self.assertEqual(rc, 0)
         argv = mock_run.call_args.args[0]
         self.assertEqual(argv[0], resolved)
@@ -3659,14 +3613,13 @@ class TestPreflightAvailability(unittest.TestCase):
         completed.returncode = 0
         completed.stdout = ""
         completed.stderr = ""
-        with patch("shutil.which", return_value=None):
-            with patch("subprocess.run", return_value=completed) as mock_run:
-                rc = dispatch_static_check_for_directory(
-                    str(self.tmp),
-                    {"module": "Command", "cmd": "local_tool_dir", "scan-by-dir": True},
-                    fail_only=True,
-                    project_base=prj,
-                )
+        with patch("shutil.which", return_value=None), patch("subprocess.run", return_value=completed) as mock_run:
+            rc = dispatch_static_check_for_directory(
+                str(self.tmp),
+                {"module": "Command", "cmd": "local_tool_dir", "scan-by-dir": True},
+                fail_only=True,
+                project_base=prj,
+            )
         self.assertEqual(rc, 0)
         argv = mock_run.call_args.args[0]
         self.assertEqual(argv[0], resolved)
@@ -3676,14 +3629,12 @@ class TestPreflightAvailability(unittest.TestCase):
         f = _make_temp_file(self.tmp, "no_fallback.py")
         completed = MagicMock()
         completed.returncode = 0
-        with patch("shutil.which", return_value=None):
-            with patch("subprocess.run", return_value=completed) as mock_run:
-                with patch("builtins.print") as mock_print:
-                    rc = dispatch_static_check_for_file(
-                        str(f),
-                        {"module": "Command", "cmd": "no_such_local_xyz"},
-                        fail_only=True,
-                    )
+        with patch("shutil.which", return_value=None), patch("subprocess.run", return_value=completed) as mock_run, patch("builtins.print") as mock_print:
+            rc = dispatch_static_check_for_file(
+                str(f),
+                {"module": "Command", "cmd": "no_such_local_xyz"},
+                fail_only=True,
+            )
         self.assertEqual(rc, 0)
         mock_run.assert_not_called()
         mock_print.assert_not_called()

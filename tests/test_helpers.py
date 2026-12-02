@@ -5,7 +5,6 @@ from collections import Counter
 
 from usereq.source_analyzer import ElementType
 
-
 # ── Mapping estensione -> linguaggio ──────────────────────────────────────
 EXTENSION_TO_LANGUAGE = {
     ".py": "python",

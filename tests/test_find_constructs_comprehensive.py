@@ -8,7 +8,6 @@ the tag filter and regex pattern for each language-construct combination defined
 import re
 import sys
 from pathlib import Path
-from typing import Dict, Set
 
 import pytest
 
@@ -21,10 +20,9 @@ from usereq.find_constructs import (
 )
 from usereq.source_analyzer import SourceAnalyzer
 
-
 # ── Expected construct names per language fixture ────────────────────────────
 # Maps language -> construct_type -> set of expected construct names in fixture
-EXPECTED_CONSTRUCTS: Dict[str, Dict[str, Set[str]]] = {
+EXPECTED_CONSTRUCTS: dict[str, dict[str, set[str]]] = {
     "python": {
         "CLASS": {
             "Config",
@@ -372,7 +370,7 @@ class TestFindConstructsComprehensive:
             language,
         )
 
-        names_by_tag: Dict[str, Set[str]] = {}
+        names_by_tag: dict[str, set[str]] = {}
         for element in elements:
             element_name = getattr(element.element_type, "name", str(element.element_type))
             if element.name:

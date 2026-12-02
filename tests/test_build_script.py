@@ -8,13 +8,12 @@ executable for injected removal failures; no network or user paths are touched.
 """
 
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 

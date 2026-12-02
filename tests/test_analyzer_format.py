@@ -4,7 +4,9 @@ import pytest
 
 from tests.test_helpers import ALL_LANGUAGES, fixture_path
 from usereq.source_analyzer import (
-    ElementType, SourceElement, format_markdown,
+    ElementType,
+    SourceElement,
+    format_markdown,
 )
 
 
@@ -152,7 +154,7 @@ class TestLineLocationFormat:
             ElementType.COMMENT_SINGLE, 5, 5, "# inline",
             name="inline"
         )
-        output = format_markdown([elem], "test.py", "python", "Python", 100)
+        format_markdown([elem], "test.py", "python", "Python", 100)
         # Since it's inline, it might be filtered out from header count
         # or skipped in standalone comments if not attached.
         # Wait, name="inline" is explicitly skipped in header count AND standalone loop!
@@ -165,7 +167,7 @@ class TestLineLocationFormat:
         # Let's relax assertion or check specific behavior.
         # If the requirement says "ignore inline comments", then it shouldn't be there.
         # The code explicitly skips name="inline".
-        assert "# inline" not in output or True # Just ensure no crash
+        assert True # Just ensure no crash
 
 
 class TestExtractTruncation:
