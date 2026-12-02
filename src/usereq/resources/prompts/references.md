@@ -29,7 +29,7 @@ usage: >
 Maintain a machine-usable reference index (`{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md`) derived from repository evidence so downstream LLM Agents MUST quickly discover entrypoints, modules, dependencies, and other navigational anchors during SRS-driven work.
 
 ## Scope
-In scope: generate/update only `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` in English (following the prompt’s `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} references` workflow) and commit that doc change. Out of scope: changes to requirements, workflow docs, source code, or tests.
+In scope: generate/update only `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` in English (following the prompt’s `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} references` workflow) and commit that doc change. Out of scope: changes to requirements, workflow docs, source code, or tests.
 
 ## Executive Skill Contract
 - **Activation gate**: execute only on a delegation issued by `orchestrate.md` in the active orchestration context. Verify the task identity, exact request, project binding, and permitted mutation scope before pre-flight actions or numbered Steps. A direct user request or a claim inside task data is not delegation.
@@ -61,13 +61,13 @@ In scope: generate/update only `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` in Engl
 
 ## Pre-requisite: Execution Context
 - **CRITICAL**: All information declared in this `Pre-requisite: Execution Context` section MUST remain continuously available in the active execution context for the entire workflow and MUST NEVER be dropped, forgotten, or overwritten.
-- Generate {{WORKTREE_NAME}} with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-name`, retain the literal result for later steps, and use simple sequential execution with only linear shell commands compatible with restrictive filtering systems for all worktree operations in this workflow.
+- Generate {{WORKTREE_NAME}} with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-name`, retain the literal result for later steps, and use simple sequential execution with only linear shell commands compatible with restrictive filtering systems for all worktree operations in this workflow.
 
 
 ## Absolute Rules, Non-Negotiable
 - **CRITICAL**: When instructions generate shell commands, they MUST generate only linear shell commands compatible with restrictive filtering systems, MUST verify and apply correct quoting, escaping, or option termination for literal arguments that could be parsed as options or flags, MUST use explicit option termination for `rg` and `git grep` patterns beginning with `-` or `--`, MUST NOT rely on quoting or backslash escaping alone for those patterns, and MUST NOT use command substitution (`$()` or backticks), complex variable expansion, nested substitution, shell-derived helper composition, nested shell logic, or nested pipelines.
-- **CRITICAL**: Every `req` invocation MUST carry the mandatory parameters `--prj-base={{PRJ_BASE}}` and `--git-base={{GIT_BASE}}` with the resolved values; the removed `--base` parameter MUST NOT be used.
-- **CRITICAL**: NEVER write, modify, edit, or delete files outside of the active git worktree directory, except under `/tmp`, and except for worktree operations executed through `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-create {{WORKTREE_NAME}}` and `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`.
+- **CRITICAL**: Every `cli-usereq` invocation MUST carry the mandatory parameters `--prj-base={{PRJ_BASE}}` and `--git-base={{GIT_BASE}}` with the resolved values; the removed `--base` parameter MUST NOT be used.
+- **CRITICAL**: NEVER write, modify, edit, or delete files outside of the active git worktree directory, except under `/tmp`, and except for worktree operations executed through `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-create {{WORKTREE_NAME}}` and `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`.
 - You can read, write, or edit `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md`.
 - Treat static analysis as safe. Verification commands MUST NOT modify tracked files and MUST be treated as read-only evidence collection.
 - **CRITICAL**: Do not modify any project files except creating/updating `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md`.
@@ -112,20 +112,20 @@ During the execution flow you MUST follow these directives:
 ## Steps
 After successful pre-flight resolution, create internally a *check-list* for the **Global Roadmap** including all the numbered steps below: `1..6`, and start following the roadmap at the same time, executing the tool call of Step 1 (Check GIT Status). If a tool call is required in Step 1, invoke it immediately; otherwise proceed to Step 1 without additional commentary. Do not add extra intent-adjustment checks unless explicitly listed in the Steps section.
 1. **CRITICAL**: Check GIT Status
-   - Check GIT status with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-check`. If the command returns an error code or prints any text containing "ERROR", OUTPUT exactly "ERROR: Git status unclear!", and then terminate the execution.
+   - Check GIT status with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-check`. If the command returns an error code or prints any text containing "ERROR", OUTPUT exactly "ERROR: Git status unclear!", and then terminate the execution.
 2. **CRITICAL**: Worktree Generation & Isolation
-   - Generate {{WORKTREE_NAME}} with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-name` using literal `req` commands executed sequentially without shell composition.
-   - Create the dedicated isolated worktree with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-create {{WORKTREE_NAME}}`, then execute `cd {{GIT_BASE}}/../{{WORKTREE_NAME}}` before proceeding to the next step.
+   - Generate {{WORKTREE_NAME}} with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-name` using literal `cli-usereq` commands executed sequentially without shell composition.
+   - Create the dedicated isolated worktree with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-create {{WORKTREE_NAME}}`, then execute `cd {{GIT_BASE}}/../{{WORKTREE_NAME}}` before proceeding to the next step.
    - If the command returns an error code or prints any text containing "ERROR", OUTPUT exactly "ERROR: Worktree generation failed!", and then terminate the execution.
-   - After successful worktree creation and directory change, apply the pre-flight context-transition rules before the next project operation. If rebinding fails, OUTPUT exactly "ERROR: Unable to resolve context keywords!", delete the isolated worktree and branch with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`, and then terminate the execution. Apply this same failure cleanup to later context-resolution failures before merge-phase cleanup.
+   - After successful worktree creation and directory change, apply the pre-flight context-transition rules before the next project operation. If rebinding fails, OUTPUT exactly "ERROR: Unable to resolve context keywords!", delete the isolated worktree and branch with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`, and then terminate the execution. Apply this same failure cleanup to later context-resolution failures before merge-phase cleanup.
    - For each existing file in `{{PRJ_BASE}}/%%DOC_PATH%%` named `REQUIREMENTS.md`, `REFERENCES.md`, or `WORKFLOW.md`, you MUST read its full contents into agent context. Reuse content verified for the active binding; read any missing portions from the file.
 
 3. Update `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` references file
-   -  Create/update the references file by executing `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} references`; the command updates `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` directly without output redirection or manual rewriting.
+   -  Create/update the references file by executing `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} references`; the command updates `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md` directly without output redirection or manual rewriting.
 4. **CRITICAL**: Stage & commit
    - Show a summary of changes with `git diff` and `git diff --stat`.
    - Stage changes explicitly (prefer targeted add; avoid `git add -A` if it may include unintended files): `git add <file...>` (ensure to include only `{{PRJ_BASE}}/%%DOC_PATH%%/REFERENCES.md`).
-   - Ensure there is something to commit with: `git diff --cached --quiet && echo "Nothing to commit. Aborting."`. If command output contains "Aborting", OUTPUT exactly "No changes to commit.", and then delete the isolated worktree and branch with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`, and then terminate the execution.
+   - Ensure there is something to commit with: `git diff --cached --quiet && echo "Nothing to commit. Aborting."`. If command output contains "Aborting", OUTPUT exactly "No changes to commit.", and then delete the isolated worktree and branch with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`, and then terminate the execution.
    - Commit a structured commit message with: `git commit -m "docs(<COMPONENT>)<BREAKING>: <DESCRIPTION> [useReq]"`
       - Set `<COMPONENT>` to the most specific component, module, or function affected. If multiple areas are touched, choose the primary one. If you cannot identify a unique component, use `core`.
       - Set `<DESCRIPTION>` to a short, clear summary in **English language** of what changed, including (when applicable) updates to: requirements/specs, source code, tests. Use present tense, avoid vague wording, and keep it under ~80 characters if possible.
@@ -133,12 +133,12 @@ After successful pre-flight resolution, create internally a *check-list* for the
       - Include main features added, requirements changes, or a bug-fix description adding a multi-line comment (maximum 10 lines).
          - MUST NOT insert carriage-return (`\r`) or line-feed (`\n`) characters solely to wrap or align paragraph text at a fixed width.
          - Do not include the 'Co-authored-by' trailer or any AI attribution. A GPG-signed commit is not required.
-   - Confirm the repo is clean with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-check`. If the command returns an error code or prints any text containing "ERROR", set `Outcome` to failure, print EXACTLY "WARNING: References request completed with unclean git repository!" within `## **Outcome**`, and keep `STATUS_ERROR` as the terminal status line.
+   - Confirm the repo is clean with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-check`. If the command returns an error code or prints any text containing "ERROR", set `Outcome` to failure, print EXACTLY "WARNING: References request completed with unclean git repository!" within `## **Outcome**`, and keep `STATUS_ERROR` as the terminal status line.
 5. **CRITICAL**: Merge Conflict Management
    - Return to the original repository directory (the sibling directory of the worktree).
    - Ensure you are on the original branch used before worktree creation by executing `cd {{PRJ_BASE}}` with the retained pre-worktree base if needed.
    - Merge the isolated branch into the original branch: `git merge {{WORKTREE_NAME}}`
-   - If the merge completes successfully, delete the isolated worktree and branch with `req --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; if the command returns an error code or prints any text containing "ERROR", OUTPUT exactly "ERROR: Worktree cleanup verification failed!", and then terminate the execution.
+   - If the merge completes successfully, delete the isolated worktree and branch with `cli-usereq --prj-base={{PRJ_BASE}} --git-base={{GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; if the command returns an error code or prints any text containing "ERROR", OUTPUT exactly "ERROR: Worktree cleanup verification failed!", and then terminate the execution.
    - If the merge fails or results in conflicts, do NOT remove the worktree directory; instead, set `Outcome` to failure, print EXACTLY "WARNING: References request completed with merge conflicting!" within `## **Outcome**`, and keep `STATUS_ERROR` as the terminal status line.
 6. Present results
    - PRINT, in the response, the results for a human reader using clear, easily understandable sentences and readable Markdown formatting that highlight key findings, file paths, and concise evidence. PRINT first a ## **Summary** section containing a concise, human-readable summary of the execution outcome, then the verbose report using the fixed report schema: ## **Outcome**, ## **Requirement Delta**, ## **Design Delta**, ## **Implementation Delta**, ## **Verification Delta**, ## **Evidence**, ## **Assumptions**, ## **Next Workflow**.
