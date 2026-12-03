@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.8](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.8) - 2026-12-03
+## [0.76.9](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.9) - 2026-12-03
 ### ⛰️  Features
 - add references subcommand writing REFERENCES.md [useReq] *(references)*
   Add the bare references analysis subcommand (SRS-705): it executes the
@@ -14,6 +14,8 @@
   prompt resource with the new self-writing command behavior (SRS-710).
 
 ### 🐛  Bug Fixes
+- Align activation crate-level argv test with lossy SRS-673 headers [useReq] *(static-check)*
+  Commit 6facc52 added the SRS-631 cargo geiger 2>&1|awk pipeline whose awk params token contains spaces, while SRS-673 renders command-report headers space-joined so parse_command_report_headers cannot recover token boundaries. The SRS-696 test_crate_level_entries_omit_file_path assertion now projects expected argvs through display_header_tokens before comparison, matching every other executed-vs-expected check of the suite and restoring the pre-release-check unit-tests stage.
 - suppress bandit false positives via nosec line annotations [useReq] *(static-check)*
   The SRS-424 default bandit entry reported 984 findings over 927 lines in 30 src and test files, failing static-check with exit code 1. Append bandit '# nosec <ID>' suppression tags (space-separated IDs verified against bandit 1.9.4 line-based suppression) to every flagged line: pytest asserts (B101), argv-list git/uv/sh subprocess calls (B404/B603/B607), hardcoded-HTTPS PyPI/GitHub urlopen (B310), SchemaNode token= kwargs (B106), token-name comparisons (B105), Update/Delete CLI example strings resembling SQL (B608), and /tmp test paths (B108). No executable statement changed; pyright, ruff, and the full pytest suite stay green. Regenerated REFERENCES.md.
 - Resolve static-check violations and relocate parser corpus under fixtures [useReq] *(tests)*
@@ -41,6 +43,20 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- Add --reset-static-check command restoring packaged default static-check config [useReq] *(cli)*
+  Add the --reset-static-check LANG [LANG...] configuration command (SRS-741..SRS-744): each named language gets its packaged SRS-424 default static-check entries back, languages not named are preserved, and the static-check key is removed whenever the post-reset configuration holds only default-identical entries so the packaged defaults apply. Extend SRS-415/SRS-422 to the new command, add SRS-745 unit tests in tests/test_cli.py, and update REQUIREMENTS.md, WORKFLOW.md and REFERENCES.md.
+- Gate geiger default on error lines via 2>&1 awk pipeline [useReq] *(static-check)*
+  SRS-631: Rust default cargo geiger now runs the composed pipeline
+  'cargo geiger ... --color never 2>&1 | awk ...' failing only when an
+  output line carries a case-insensitive 'error' other than the
+  'error: found <n> warnings' summary line.
+  SRS-739: whole-token '2>&1' redirection operator argv now selects
+  /bin/sh -c execution like SRS-713 pipe operators; helper renamed to
+  _contains_shell_operator over _SHELL_OPERATOR_TOKENS.
+  SRS-740: unit tests for redirect/pipe shell selection and pipeline
+  exit-code semantics; README/audit default rows synchronized.
+- Update bundled prompts from v0.38.20 to v0.38.21 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.38.20 to v0.38.21.
 - suppress pre-flight static-check stdout via /dev/null [useReq] *(pre-release-check)*
   REQUIREMENTS.md: SRS-736 now mandates the exact pre-flight command line
   cli-usereq static-check --prj-base <PROJECT BASE> >/dev/null so the verbose
@@ -1988,7 +2004,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.8\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.8
+- \[0.76.9\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.9
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2065,4 +2081,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.8]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.8
+[0.76.9]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.9

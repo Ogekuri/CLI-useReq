@@ -1,6 +1,6 @@
 #!/bin/bash
 # -*- coding: utf-8 -*-
-# VERSION: 0.76.8
+# VERSION: 0.76.9
 # AUTHORS: Ogekuri
 # @file test-install.sh
 # @brief Rebuilds a disposable user-level installation with the repository
