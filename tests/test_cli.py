@@ -20,7 +20,8 @@ SRS-462..SRS-494 (show providers table, installation status, alphabetical
 order, skills path), SRS-495 (packaged templates directory), SRS-513..SRS-517
 (compact post-installation resource report), SRS-621..SRS-630, SRS-643/SRS-644 (audit
 static-check installation audit), SRS-678..SRS-687 (user-global `cli-usereq`
-configuration path and legacy `.req/config.json` migration).
+configuration path and legacy `.req/config.json` migration),
+SRS-746/SRS-747 (packaged Google Rust Style Guide distribution).
 """
 
 import io
@@ -766,6 +767,65 @@ class TestPackagedTemplatesDirectory(unittest.TestCase):
         with self.assertRaises(cli.ReqError) as ctx:
             cli.list_docs_templates()
         self.assertEqual(ctx.exception.code, 9)
+
+
+class TestPackagedGuidelinesDistribution(unittest.TestCase):
+    """SRS-746/SRS-747: the packaged guidelines distribute the Rust style guide.
+
+    @brief Level 0/1 tests for the packaged Google Rust Style Guide resource.
+    @details UUT set: the packaged `guidelines` payload of `cli.RESOURCE_ROOT`
+      (Level 0) and the distribution enumerators `cli.generate_guidelines_file_names()`
+      plus `cli.generate_guidelines_file_list()` (Level 1, composed over
+      `cli._non_symlink_regular_files`). Call graph: package data ->
+      `guidelines_dir()` -> `_non_symlink_regular_files()` -> enumerators.
+      External dependencies to isolate: none; every probe is a read-only
+      filesystem access to git-tracked repository resources, so the suite
+      stays deterministic and isolated without mocks.
+    """
+
+    RUST_STYLE_GUIDE_FILENAME = "Google_Rust_Style_Guide.md"
+    """Bare file name of the packaged Google Rust Style Guide (SRS-746)."""
+
+    def test_rust_style_guide_is_packaged(self) -> None:
+        """SRS-746: Google_Rust_Style_Guide.md ships as a packaged guideline.
+
+        @brief Verify the packaged guidelines directory holds the Rust guide.
+        @details arrange: guide path resolved from the running installation
+          root; act: probe entry kind, visibility, and content size; assert:
+          the guide exists as a non-hidden regular file with non-empty
+          content, proving SRS-274 package-data inclusion of SRS-746.
+        """
+        # Arrange
+        guide = cli.RESOURCE_ROOT / "guidelines" / self.RUST_STYLE_GUIDE_FILENAME
+        # Act
+        exists_regular = guide.is_file()
+        content_length = guide.stat().st_size if exists_regular else 0
+        # Assert
+        self.assertTrue(exists_regular)
+        self.assertFalse(guide.name.startswith("."))
+        self.assertGreater(content_length, 0)
+
+    def test_rust_style_guide_is_enumerated(self) -> None:
+        """SRS-747: the Rust guide enters the %%GUIDELINES_FILES%% pipeline.
+
+        @brief Verify the distribution enumeration includes the Rust guide.
+        @details arrange: packaged guide path; act: run
+          `generate_guidelines_file_names()` and
+          `generate_guidelines_file_list()`; assert: the bare name appears in
+          the deterministic non-symlink file-name list and the backticked
+          home-relative rendering computed through
+          `format_home_relative_path()` appears in the substitution payload,
+          keeping the assertion independent of the runner HOME location.
+        """
+        # Arrange
+        guide = cli.RESOURCE_ROOT / "guidelines" / self.RUST_STYLE_GUIDE_FILENAME
+        # Act
+        names = cli.generate_guidelines_file_names()
+        file_list = cli.generate_guidelines_file_list()
+        expected_entry = f"`{cli.format_home_relative_path(guide)}`"
+        # Assert
+        self.assertIn(self.RUST_STYLE_GUIDE_FILENAME, names)
+        self.assertIn(expected_entry, file_list)
 
 
 class TestUninstallCommand(HomeIsolatedTestCase):

@@ -303,6 +303,7 @@ No explicit performance optimizations identified.
 - **SRS-454**: MUST deploy exactly the console-script entry points `req` and `cli-usereq` declared in `pyproject.toml` `[project.scripts]`, both bound to `usereq.cli:main`.
 - **SRS-495**: MUST resolve the packaged document-template directory as `src/usereq/resources/templates` and MUST raise an English error when it is absent or contains no non-hidden files.
 - **SRS-497**: MUST bundle the guideline documents as package data under `src/usereq/resources/guidelines`, and the directory MUST contain at least one non-hidden guideline file.
+- **SRS-746**: MUST distribute the Google Rust Style Guide as the packaged guideline file `src/usereq/resources/guidelines/Google_Rust_Style_Guide.md`, included in built distributions per SRS-274.
 
 ### 3.5.2 Release Build Script and Repository Ignore Policy
 - **SRS-546**: MUST implement the following behavior: `scripts/build.sh` MUST resolve the repository root from its own filesystem location and MUST execute every build stage from that root independently of the caller working directory.
@@ -447,6 +448,7 @@ No explicit performance optimizations identified.
 - **SRS-677**: MUST include unit tests in `tests/test_cli.py` verifying that `audit` renders the SRS-675 default rows and resolves `pyright` and `ruff` installation through `PATH`.
 - **SRS-644**: MUST include unit tests in `tests/test_cli.py` verifying that the `Installed` cell resolves `yes` through the SRS-643 `--prj-base` local-bin fallback and `no` when neither `PATH` nor the local bin resolves.
 - **SRS-639**: MUST include unit tests verifying every CLI-generated table renders the rounded corner borders of SRS-636 and the double-line header separator of SRS-637.
+- **SRS-747**: MUST include unit tests in `tests/test_cli.py` verifying that the packaged guidelines directory contains `Google_Rust_Style_Guide.md` as a non-hidden regular file enumerated by the `%%GUIDELINES_FILES%%` substitution.
 
 ## 5. Static Code Analysis Requirements
 
