@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.5](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.5) - 2026-12-02
+## [0.76.6](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.6) - 2026-12-03
 ### ⛰️  Features
 - add references subcommand writing REFERENCES.md [useReq] *(references)*
   Add the bare references analysis subcommand (SRS-705): it executes the
@@ -14,6 +14,22 @@
   prompt resource with the new self-writing command behavior (SRS-710).
 
 ### 🐛  Bug Fixes
+- suppress bandit false positives via nosec line annotations [useReq] *(static-check)*
+  The SRS-424 default bandit entry reported 984 findings over 927 lines in 30 src and test files, failing static-check with exit code 1. Append bandit '# nosec <ID>' suppression tags (space-separated IDs verified against bandit 1.9.4 line-based suppression) to every flagged line: pytest asserts (B101), argv-list git/uv/sh subprocess calls (B404/B603/B607), hardcoded-HTTPS PyPI/GitHub urlopen (B310), SchemaNode token= kwargs (B106), token-name comparisons (B105), Update/Delete CLI example strings resembling SQL (B608), and /tmp test paths (B108). No executable statement changed; pyright, ruff, and the full pytest suite stay green. Regenerated REFERENCES.md.
+- Resolve static-check violations and relocate parser corpus under fixtures [useReq] *(tests)*
+  src/usereq/__init__.py: declare the deferred 'cli' attribute under TYPE_CHECKING
+  so pyright accepts 'cli' in __all__ while the runtime lazy import via
+  module __getattr__ stays unchanged (SRS-056).
+  Relocate the parser fixture corpus tests/project_examples to
+  tests/fixtures/project_examples (byte-identical git mv) so the
+  requirements-defined <tests-dir>/fixtures static-check exclusion applies;
+  update PROJECT_EXAMPLES_DIR in tests/test_files_commands.py.
+  Clean ruff violations in tests/test_*.py: explicit subprocess check=False,
+  merged nested with-contexts, NamedTemporaryFile context managers, sorted
+  imports, modern typing annotations, executable-bit fixes, and misc
+  behavior-preserving lints.
+  Verification: req-static-check passes (pyright 0 errors/0 warnings, bandit
+  clean, ruff clean); uv run pytest: 2142 passed, 156 subtests passed.
 - resolve ruff default-rule lint findings across usereq modules [useReq] *(core)*
   Static-check with the distributed ruff 0.17.6 default rule set reported
   157 violations in src/usereq, failing `req --prj-base . static-check`
@@ -25,6 +41,63 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- BREAKING CHANGE: wrap audit Static-Check column at 120 chars; rename req.sh; drop usereq binary [useReq] *(cli)*
+  Requirement Delta: SRS-734/SRS-735 audit-table Static-Check 120-character wrapping;
+  SRS-736/SRS-737/SRS-738 pre-release pre-flight-static-check stage running the
+  system PATH cli-usereq before the build stages; SRS-056/SRS-342/SRS-366 rename
+  scripts/req.sh to scripts/cli-usereq.sh invoking the long program name through
+  uv run; SRS-454 drops the usereq console script so only the req and cli-usereq
+  binaries are distributed.
+  BREAKING CHANGE: the usereq console-script entry point is no longer distributed
+  and scripts/req.sh is renamed to scripts/cli-usereq.sh.
+  Tests: tests/test_cli.py audit wrap coverage; tests/test_pre_release_check.py
+  pre-flight stage gating; updated manifest, activation parser, and README.
+- Update bundled prompts from v0.38.19 to v0.38.20 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.38.19 to v0.38.20.
+- BREAKING CHANGE: define tsc config-file scan tokens in default JSON config [useReq] *(static-check)*
+  Rewrite SRS-649/650/652/654 so config-file scan capability, invocation tokens, and per-file fallback parameters are entry-declared (config-file/config-args/file-args) instead of sourced from the code-level cmd table; add SRS-732/SRS-733 mandating the packaged default tsc declaration and update SRS-252/SRS-656/SRS-731. Remove _CONFIG_FILE_SCAN_COMMANDS; entry_config_file_scan_spec now resolves the spec from the entry fields. Extend the static-check entry schema in config_schema.py with the three optional fields and declare them on the packaged TypeScript tsc entry of static-check-default-config.json. Update SRS-656/SRS-731 unit tests accordingly; activation fixtures inherit the defaults. Existing user entries without the new fields are no longer config-file-scan capable.
+- move default static-check config to packaged JSON resource [useReq] *(static-check)*
+  Add src/usereq/resources/static-check-default-config.json holding the
+  20-language default static-check entry map previously hardcoded in
+  config_schema.py (SRS-728).
+  Load the resource once at bootstrap through load_default_static_check_config
+  with fail-fast English validation errors (SRS-729, SRS-730); DEFAULT_STATIC_CHECK
+  stays the sole SRS-424 defaults source for all consumers.
+  Ship the resource as package data (SRS-272, SRS-274).; Add tests/test_static_check_default_config.py covering distribution, bootstrap
+  equality, canonical language coverage, and error paths (SRS-731).
+  Update REQUIREMENTS.md, WORKFLOW.md, and regenerate REFERENCES.md.
+- BREAKING CHANGE: update default static-check command-lines and add language defaults [useReq] *(static-check)*
+  Update SRS-425/SRS-426/SRS-618/SRS-619/SRS-620 defaults: atomic single-quoted
+  cppcheck diagnostic templates, clang-format --ferror-limit=0
+  --fail-on-incomplete-format, flawfinder --singleline --columns --dataonly,
+  ESLint stylish formatter, bandit recursive custom template with confidence.
+  Add SRS-714..SRS-727 default Command entries for C#, Java, Go, Ruby, PHP,
+  Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, and Elixir.
+  Extend the crate-level Command table to dotnet (SRS-632).; Align unit tests and documentation (README defaults table, WORKFLOW.md
+  call-trace nodes, regenerated REFERENCES.md); no backward-compat logic.
+- Optimize default checker syntax for LLM flows [useReq] *(static-check)*
+  Update SRS-425/SRS-426/SRS-618/SRS-619/SRS-620/SRS-631/SRS-667/SRS-675 default
+  static-check command syntax: double-quoted cppcheck templates, clang-format
+  --fno-color-diagnostics, flawfinder --quiet --omittime, clang-tidy --checks=...,
+  eslint --format compact, ruff --output-format concise --no-fix, bandit -q -f
+  custom --msg-template, clippy --message-format=short, geiger GitHubMarkdown.
+  Synchronize DEFAULT_STATIC_CHECK, README defaults documentation, and the
+  default/audit test expectations; regenerate REFERENCES.md.
+- BREAKING CHANGE: LLM-optimized default checker command lines [useReq] *(static-check)*
+  Update SRS-425/SRS-426/SRS-618/SRS-619/SRS-620/SRS-631 defaults: cppcheck quiet
+  custom template, flawfinder --csv, clang-tidy quiet no-color, eslint stylish
+  no-color, ruff json-lines no-fix, clippy quiet no-color, geiger JSON report
+  without || true; sync SRS-667/SRS-675 README/audit literals
+  Update DEFAULT_STATIC_CHECK and pinned dispatch/audit/default tests;
+  display-faithful activation expected argv; neutral SRS-713 docstring example
+  Verified: req-static-check all OK; pytest 2146 passed, 156 subtests passed
+- shell pipe support and updated defaults [useReq] *(static-check)*
+  SRS-713: Command argv carrying whole-token | or || executes through
+  /bin/sh -c so POSIX pipe semantics apply to the composed command line.
+  SRS-631: Rust default cargo geiger now runs --locked --quiet || true,
+  forcing checker success regardless of the geiger outcome.
+  SRS-620: Python default ruff now runs check --output-format concise.; SRS-667/SRS-675: README defaults and audit rows updated accordingly.; Tests: new Level-0 helper tests, shell-dispatch test, updated default,
+  audit-row, and command-report expectations.
 - Update bundled prompts from v0.38.18 to v0.38.19 [useReq] *(prompts)*
   Updated bundled prompts and document templates from CLI-Prompts version v0.38.18 to v0.38.19.
 - BREAKING CHANGE: Rename references and files-references commands [useReq] *(cli)*
@@ -1907,7 +1980,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.5\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.5
+- \[0.76.6\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.6
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -1984,4 +2057,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.5]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.5
+[0.76.6]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.6
