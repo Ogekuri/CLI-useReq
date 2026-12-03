@@ -175,6 +175,7 @@ The configuration file is inspected and edited exclusively through these command
 req --print [PATH]           # render the configuration tree, or one subtree/parameter
 req --info [PATH]            # render schema documentation, defaults, and copyable commands
 req --print-raw              # print the unmodified bytes of ~/.config/cli-usereq/config.json
+req --write-config           # add the schema default of every parameter missing from the file
 req --get PATH               # print the JSON value stored at PATH
 req --set PATH VALUE         # validate and store VALUE at PATH
 req --unset PATH             # restore the schema default or remove the addressed element
@@ -183,6 +184,7 @@ req --unset PATH             # restore the schema default or remove the addresse
 - Example paths: `Configuration`, `Configuration:docs-dir`, `Configuration:providers`, `Configuration:static-check`, `Configuration:static-check:Python:0:module`.
 - Arrays accept `:<Idx>` (0-based), `:append`, `:+`, and `:insert:<Idx>` writes; single-item writes take one item, whole-array writes take a JSON array (e.g. `req --set Configuration:providers:+ pi`, `req --set Configuration:src-dir '["src","lib"]'`).
 - Booleans, arrays, dictionaries, and sections require JSON text; plain strings are taken verbatim.
+- `--write-config` persists the schema default of every canonical top-level parameter missing from the configuration file without altering any stored value; it emits no stdout and exits with code 0 on success and 1 with an English stderr diagnostic on failure.
 - A missing configuration file is created from the schema defaults before the command runs; each write is validated as a whole and persisted atomically, so a rejected operation leaves stored values unchanged.
 - Valid payloads go to stdout, every diagnostic goes to stderr, and the exit code is 0 on success and 1 on failure.
 
@@ -237,6 +239,7 @@ Provider skills paths:
 ```bash
 req --enable-static-check SPEC    # repeatable, config-only, no --prj-base required
 req --disable-static-check SPEC   # reciprocal removal
+req --reset-static-check LANG [LANG ...] # restore packaged defaults for the named languages; config-only, no --prj-base required
 ```
 
 - `SPEC` format: `LANG=MODULE[,CMD[,PARAM...]]`.
@@ -244,6 +247,7 @@ req --disable-static-check SPEC   # reciprocal removal
 - `LANG`: the 20 canonical language names, case-insensitive (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir); aliases like `cpp`, `csharp`, `js`, `ts`, `sh` are accepted.
 - Enabling merges into the configuration without replacing existing entries: pre-existing entries are preserved, identity-duplicates (same language, module, cmd, params) are ignored.
 - Disabling: `LANG=MODULE[,CMD[,PARAM...]]` removes the exact matching entry; bare `LANG` removes the whole language key. Explicitly disabling everything persists an empty `"static-check"` object, which keeps the defaults switched off.
+- `--reset-static-check LANG [LANG ...]` requires at least one canonical language token, resolved case-insensitively through the same alias map, and validates every token before persisting any change: each named language gets its packaged default entries back, languages not named are preserved, and the `"static-check"` key is removed whenever the post-reset configuration holds only default-identical entries so the packaged defaults apply. Unknown tokens print an English error and exit with code 1.
 
 Default static-check configuration (applied when the configuration stores no `"static-check"` entry; any present entry — including an empty object — suppresses the defaults):
 
@@ -293,7 +297,7 @@ req audit    # audit static-check tool installation; --prj-base is optional
 - `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`); the `install` subcommand neither requires nor accepts it, while `audit` accepts it as optional context.
 - `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); not required by any analysis subcommand.
 - `--prj-base` and `--git-base` are never persisted in `~/.config/cli-usereq/config.json`.
-- The configuration commands `--print`, `--info`, `--print-raw`, `--get`, `--set`, and `--unset` require neither base argument; paths are resolved from the configuration schema, not from a project.
+- The configuration commands `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset` require neither base argument; paths are resolved from the configuration schema, not from a project.
 
 ### Analysis subcommands
 
