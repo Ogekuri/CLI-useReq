@@ -1,7 +1,10 @@
 # Changelog
 
-## [0.76.10](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.10) - 2026-12-03
+## [0.76.11](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.11) - 2026-12-03
 ### ⛰️  Features
+- distribute Google Rust Style Guide packaged resource [useReq] *(guidelines)*
+  Add Google_Rust_Style_Guide.md to src/usereq/resources/guidelines so built distributions ship it through the existing resources/guidelines/* package-data glob and the dynamic skill substitution and installation report enumeration (SRS-746, SRS-272, SRS-274, SRS-403, SRS-513, SRS-516).
+  Add SRS-747 unit tests in tests/test_cli.py verifying the packaged non-hidden regular guideline file and its %%GUIDELINES_FILES%% enumeration, and declare the new SRS-746/SRS-747 requirements in usereq/docs/REQUIREMENTS.md.
 - add references subcommand writing REFERENCES.md [useReq] *(references)*
   Add the bare references analysis subcommand (SRS-705): it executes the
   summarize pipeline, captures its stdout payload, overwrites REFERENCES.md
@@ -2006,7 +2009,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.10\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.10
+- \[0.76.11\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.11
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2083,4 +2086,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.10]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.10
+[0.76.11]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.11
