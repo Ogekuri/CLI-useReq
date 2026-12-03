@@ -848,8 +848,14 @@ class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
     def test_crate_level_entries_omit_file_path(self) -> None:
         """!
         @brief SRS-696: Command `cargo` entries keep the crate-level argv form (SRS-632).
-        expected_output: each Rust entry header argv equals `[cmd, *params]` with no
-        sample path token.
+        expected_output: each Rust entry header argv equals the SRS-673 lossy display
+        projection of `[cmd, *params]` exactly once, with no sample path token.
+        @details SRS-673 renders every command-report header as the executed argv
+        joined by single spaces, so params containing spaces (e.g. the
+        SRS-631/SRS-739 geiger `2>&1 | awk` pipeline token) lose token boundaries in
+        the emitted report; expected argvs are therefore projected through
+        `display_header_tokens` before comparison, mirroring every other
+        executed-vs-expected comparison of this suite.
         """
         _rc, output, _project = self.run_files_static_check(".rs")
         argvs = parse_command_report_headers(output)
@@ -858,7 +864,8 @@ class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
             expected_argv = [str(entry["cmd"])] + [
                 str(param) for param in entry.get("params", [])
             ]
-            matching = [argv for argv in argvs if argv == expected_argv]
+            expected_display = display_header_tokens(expected_argv)
+            matching = [argv for argv in argvs if tuple(argv) == expected_display]
             self.assertEqual(
                 len(matching),
                 1,
