@@ -2726,7 +2726,14 @@ class TestAuditCommand(HomeIsolatedTestCase):
             ],
             ["Ruby", "rubocop --format simple --no-color"],
             ["Rust", "cargo clippy --quiet --color never --message-format=short -- -D warnings"],
-            ["Rust", "cargo geiger --locked --quiet --output-format GitHubMarkdown --color never"],
+            [
+                "Rust",
+                (
+                    "cargo geiger --locked --quiet --output-format GitHubMarkdown"
+                    " --color never 2>&1 | awk '1; tolower($0) ~ /error/ &&"
+                    " tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'"
+                ),
+            ],
             [
                 "Scala",
                 "scala-cli compile --server=false -O -deprecation -O -unchecked -O -color -O never",

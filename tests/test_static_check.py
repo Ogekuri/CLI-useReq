@@ -48,7 +48,7 @@ from usereq.static_check import (
     STATIC_CHECK_LANG_CANONICAL,
     StaticCheckBase,
     StaticCheckCommand,
-    _contains_shell_pipe_operator,
+    _contains_shell_operator,
     _resolve_files,
     dispatch_static_check_for_file,
     parse_enable_static_check,
@@ -2321,6 +2321,60 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
         self.assertNotIn("shell", mock_run.call_args.kwargs)
         self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(crate))
 
+    def test_redirection_pipeline_argv_executes_through_os_shell(self) -> None:
+        """!
+        @brief SRS-739/SRS-631 geiger redirection+pipe argv executes through the OS
+          shell with pipeline exit-code semantics (SRS-740).
+        @details expected_output: subprocess.run receives the `/bin/sh -c` argument
+          vector carrying the composed command line `cargo geiger --locked --quiet
+          --output-format GitHubMarkdown --color never 2>&1 | awk '1; tolower($0) ~
+          /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END
+          {exit e}'`; the shell pipeline exit code is consumed as the checker exit
+          code; no `shell` keyword argument is used; the crate parent working
+          directory anchors the invocation and no filepath token is appended (SRS-632).
+        """
+        crate = self.tmp / "crate"
+        f = _make_temp_file(crate, "main.rs", content="fn main() {}\n")
+        pipeline = (
+            "cargo geiger --locked --quiet --output-format GitHubMarkdown --color never"
+            " 2>&1 | awk '1; tolower($0) ~ /error/ && tolower($0) !~"
+            " /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'"
+        )
+        failing_result = MagicMock()
+        failing_result.returncode = 1
+        failing_result.stdout = ""
+        failing_result.stderr = ""
+        with (
+            patch("shutil.which", return_value="/usr/bin/cargo"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=failing_result,
+            ) as mock_run,
+        ):
+            checker = StaticCheckCommand(
+                cmd="cargo",
+                inputs=[str(f)],
+                extra_args=[
+                    "geiger",
+                    "--locked",
+                    "--quiet",
+                    "--output-format",
+                    "GitHubMarkdown",
+                    "--color",
+                    "never",
+                    "2>&1",
+                    "|",
+                    "awk",
+                    "'1; tolower($0) ~ /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'",
+                ],
+                fail_only=True,
+            )
+            rc = checker.run()
+        self.assertEqual(rc, 1)
+        self.assertEqual(mock_run.call_args.args[0], ["/bin/sh", "-c", pipeline])
+        self.assertNotIn("shell", mock_run.call_args.kwargs)
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(crate))
+
     def test_rust_default_entries_resolve_cargo_clippy_and_geiger(self) -> None:
         """!
         @brief SRS-424 default resolution includes the SRS-631 Rust cargo entries.
@@ -2328,8 +2382,11 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
           Command cargo entries in insertion order, with the clippy entry quieting Cargo
           progress output and ANSI colors, selecting the LLM-oriented `short` diagnostic
           format, then promoting warnings via `-- -D warnings`, and the geiger entry
-          carrying the `--locked --quiet --output-format GitHubMarkdown --color never`
-          arguments without any `|| true` masking token (SRS-631).
+          carrying the `--locked --quiet --output-format GitHubMarkdown --color never
+          2>&1 | awk '1; tolower($0) ~ /error/ && tolower($0) !~ /^error: found
+          [0-9]+ warnings?$/ {e=1} END {exit e}'` pipeline that fails the checker only
+          when an output line contains a case-insensitive `error` other than the
+          `error: found <n> warnings` summary line (SRS-631, SRS-740).
         """
         from usereq.cli import DEFAULT_STATIC_CHECK
 
@@ -2361,29 +2418,35 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                         "GitHubMarkdown",
                         "--color",
                         "never",
+                        "2>&1",
+                        "|",
+                        "awk",
+                        "'1; tolower($0) ~ /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'",
                     ],
                 },
             ],
         )
 
 
-class TestShellPipeOperatorDetection(unittest.TestCase):
+class TestShellOperatorDetection(unittest.TestCase):
     """!
-    @brief Level 0 tests for `_contains_shell_pipe_operator` (SRS-713).
+    @brief Level 0 tests for `_contains_shell_operator` (SRS-713, SRS-739).
     @details Pure helper with no internal dependencies and no external I/O; covers the
-      empty argv, an operator-free argv, both operator tokens, and the substring negative.
+      empty argv, an operator-free argv, the pipe and redirection operator tokens, and
+      the substring negatives.
     """
 
     def test_empty_and_operator_free_argv_are_not_piped(self) -> None:
-        """SRS-713: argv without a whole-token `|`/`||` does not request shell execution.
+        """SRS-713/SRS-739: argv without a whole-token `|`/`||`/`2>&1` does not request
+        shell execution.
 
         expected_output: False for the empty argv and for argv carrying only checker
         arguments.
         """
         # Assert: boundary and operator-free paths return False.
-        self.assertFalse(_contains_shell_pipe_operator([]))
+        self.assertFalse(_contains_shell_operator([]))
         self.assertFalse(
-            _contains_shell_pipe_operator(["cargo", "clippy", "--", "-D", "warnings"])
+            _contains_shell_operator(["cargo", "clippy", "--", "-D", "warnings"])
         )
 
     def test_pipe_and_or_operator_tokens_request_shell_execution(self) -> None:
@@ -2392,15 +2455,43 @@ class TestShellPipeOperatorDetection(unittest.TestCase):
         expected_output: True for the geiger argv carrying `||` and for an argv
         carrying the single-char pipe `|`.
         """
-        # Assert: both operator tokens are detected as whole tokens.
+        # Assert: both pipe operator tokens are detected as whole tokens.
         self.assertTrue(
-            _contains_shell_pipe_operator(
+            _contains_shell_operator(
                 ["cargo", "geiger", "--locked", "--quiet", "||", "true"]
             )
         )
         self.assertTrue(
-            _contains_shell_pipe_operator(["cargo", "geiger", "|", "jq", "."])
+            _contains_shell_operator(["cargo", "geiger", "|", "jq", "."])
         )
+
+    def test_redirection_operator_token_requests_shell_execution(self) -> None:
+        """SRS-739/SRS-740: whole-token `2>&1` requests OS-shell execution.
+
+        expected_output: True for the SRS-631 geiger pipeline argv carrying `2>&1`
+        before the awk pipe; False when `2>&1` appears only inside a larger token.
+        """
+        # Assert: the redirection operator token is detected as a whole token.
+        self.assertTrue(
+            _contains_shell_operator(
+                [
+                    "cargo",
+                    "geiger",
+                    "--locked",
+                    "--quiet",
+                    "--output-format",
+                    "GitHubMarkdown",
+                    "--color",
+                    "never",
+                    "2>&1",
+                    "|",
+                    "awk",
+                    "'1; tolower($0) ~ /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'",
+                ]
+            )
+        )
+        # Assert: substrings inside larger tokens are not operators.
+        self.assertFalse(_contains_shell_operator(["--flag=2>&1"]))
 
     def test_operator_substring_inside_larger_token_is_not_an_operator(self) -> None:
         """SRS-713: operator substrings inside larger tokens are not operators.
@@ -2408,7 +2499,7 @@ class TestShellPipeOperatorDetection(unittest.TestCase):
         expected_output: False when `||` appears only as a substring of a larger token.
         """
         # Assert: exact whole-token matching only.
-        self.assertFalse(_contains_shell_pipe_operator(["--flag=a||b"]))
+        self.assertFalse(_contains_shell_operator(["--flag=a||b"]))
 
 
 # ---------------------------------------------------------------------------
