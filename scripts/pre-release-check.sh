@@ -11,9 +11,11 @@
 # 2. `worktree-cleanliness`: abort when `git status --porcelain` reports any entry,
 #    unless `--allow-dirty` was supplied (SRS-474).
 # 3. `pre-flight-static-check`: run the `cli-usereq` command resolved from the user
-#    system PATH as `cli-usereq static-check --prj-base <repository root>`; the stage
-#    never invokes the repository project CLI through uv and fails when `cli-usereq`
-#    is absent from PATH or the static analysis fails (SRS-736, SRS-737).
+#    system PATH as `cli-usereq static-check --prj-base <repository root> >/dev/null`;
+#    the stage never invokes the repository project CLI through uv, suppresses the
+#    child static-check stdout through the `>/dev/null` redirection while keeping its
+#    stderr diagnostics visible, and fails when `cli-usereq` is absent from PATH or
+#    the static analysis fails (SRS-736, SRS-737).
 # 4. `dependency-sync`: run `uv sync --frozen` against the canonical SRS-055 lockfile and
 #    repair stale `.venv/bin/pytest` entry points that target foreign interpreters left
 #    behind by a copied or relocated virtual environment (SRS-475, SRS-479).
@@ -226,12 +228,13 @@ ensure_venv_pytest_entry_point_local() {
 # @details Resolves the `cli-usereq` command exclusively from the user system PATH through
 # `command -v` and never invokes the repository project CLI through uv (SRS-737). A missing
 # `cli-usereq` emits an English error on stderr and fails the stage; otherwise the stage
-# executes `cli-usereq static-check --prj-base <repository root>` (SRS-736) so the installed
-# release audits the current source tree before any dependency-sync or build stage runs, and
-# any non-zero static-check exit code propagates as a stage failure through `run_stage`
-# (SRS-480). Complexity: O(1) resolution plus the static-check execution. Side effects:
-# stdout/stderr emission from the child static-check process; no repository file is modified
-# (SRS-481).
+# executes `cli-usereq static-check --prj-base <repository root> >/dev/null` (SRS-736) so
+# the installed release audits the current source tree before any dependency-sync or build
+# stage runs, the `>/dev/null` redirection discards the verbose child stdout while its
+# stderr diagnostics stay visible, and any non-zero static-check exit code propagates as a
+# stage failure through `run_stage` (SRS-480). Complexity: O(1) resolution plus the
+# static-check execution. Side effects: stderr emission from the child static-check process;
+# no repository file is modified (SRS-481).
 # @return Returns 0 when the system static analysis passes; returns 1 when `cli-usereq` is
 #         absent from PATH or the static analysis fails.
 # @satisfies SRS-736, SRS-737, SRS-481
@@ -240,7 +243,7 @@ run_preflight_static_check() {
     echo "ERROR: cli-usereq command not found in PATH; install it with 'uv tool install cli-usereq'" >&2
     return "${PRERELEASE_CHECK_ERROR_EXIT_CODE}"
   fi
-  cli-usereq static-check --prj-base "${BASE_DIR}"
+  cli-usereq static-check --prj-base "${BASE_DIR}" >/dev/null
 }
 
 ##

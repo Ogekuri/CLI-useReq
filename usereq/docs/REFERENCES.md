@@ -2038,7 +2038,7 @@ details (SRS-522, SRS-525, SRS-540).
 - @return {bytes} Raw file bytes exactly as stored.
 - @throws {ConfigError} Raised when the bootstrapped file cannot be read.
 
-### fn `def handle_display(config_path: Path, path: str | None, info: bool) -> str` (L1383-1397)
+### fn `def handle_display(config_path: Path, path: str | None, info: bool) -> str` (L1383-1396)
 - @brief Execute one `--print` or `--info` display request.
 - @param config_path {Path} Absolute global configuration file path.
 - @param path {Optional[str]} Requested canonical path; None renders the full tree.
@@ -2104,7 +2104,7 @@ details (SRS-522, SRS-525, SRS-540).
 |`handle_unset`|fn|pub|1329-1341|def handle_unset(config_path: Path, path: str) -> None|
 |`handle_write_config`|fn|pub|1342-1365|def handle_write_config(config_path: Path) -> None|
 |`handle_print_raw`|fn|pub|1366-1382|def handle_print_raw(config_path: Path) -> bytes|
-|`handle_display`|fn|pub|1383-1397|def handle_display(config_path: Path, path: str | None, i...|
+|`handle_display`|fn|pub|1383-1396|def handle_display(config_path: Path, path: str | None, i...|
 
 
 ---
@@ -2199,7 +2199,7 @@ module and parses it once at application bootstrap to initialize `DEFAULT_STATIC
 - @param token {str} Exact canonical field token to resolve.
 - @return {Optional[SchemaNode]} Matching field node, or None when the token is unknown.
 
-### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L461-470)
+### fn `def canonical_path(tokens: tuple[str, ...]) -> str` (L461-469)
 - @brief Join canonical path tokens with the colon separator.
 - @details Empty tokens are rejected by the resolver, so joining never produces an ambiguous empty path segment (SRS-520).
 - @param tokens {tuple[str, ...]} Ordered canonical path tokens without the virtual root.
@@ -2230,7 +2230,7 @@ module and parses it once at application bootstrap to initialize `DEFAULT_STATIC
 |`CONFIG_SECTION`|var|pub|362||
 |`ROOT_LABEL`|var|pub|439||
 |`find_field`|fn|pub|446-460|def find_field(node: SchemaNode, token: str) -> SchemaNod...|
-|`canonical_path`|fn|pub|461-470|def canonical_path(tokens: tuple[str, ...]) -> str|
+|`canonical_path`|fn|pub|461-469|def canonical_path(tokens: tuple[str, ...]) -> str|
 
 
 ---
@@ -2276,7 +2276,7 @@ import re
 - @param text Tag content with potentially irregular whitespace.
 - @return Whitespace-normalized content.
 
-### fn `def format_doxygen_fields_as_markdown(doxygen_fields: dict[str, list[str]]) -> list[str]` (L153-171)
+### fn `def format_doxygen_fields_as_markdown(doxygen_fields: dict[str, list[str]]) -> list[str]` (L153-170)
 - @brief Format extracted Doxygen fields as Markdown bulleted list.
 - @details Emits fields in fixed order (DOXYGEN_TAGS) preserving original Doxygen tag tokens with `@` prefix and no `:` suffix. Skips tags not present in input. Each extracted field occurrence is emitted as an independent markdown bullet.
 - @param doxygen_fields Dictionary of tag -> content list from parse_doxygen_comment().
@@ -2291,7 +2291,7 @@ import re
 |`parse_doxygen_comment`|fn|pub|49-97|def parse_doxygen_comment(comment_text: str) -> dict[str,...|
 |`_strip_comment_delimiters`|fn|priv|98-126|def _strip_comment_delimiters(text: str) -> str|
 |`_normalize_whitespace`|fn|priv|127-152|def _normalize_whitespace(text: str) -> str|
-|`format_doxygen_fields_as_markdown`|fn|pub|153-171|def format_doxygen_fields_as_markdown(doxygen_fields: dic...|
+|`format_doxygen_fields_as_markdown`|fn|pub|153-170|def format_doxygen_fields_as_markdown(doxygen_fields: dic...|
 
 
 ---
@@ -3369,7 +3369,7 @@ falling back to `cmd` (SRS-645, SRS-244).
 - @see dispatch_static_check_config_file
 - @satisfies SRS-427, SRS-428, SRS-645, SRS-650, SRS-652, SRS-673, SRS-699
 
-### fn `def run_static_check(argv: Sequence[str]) -> int` (L1504-1542)
+### fn `def run_static_check(argv: Sequence[str]) -> int` (L1504-1541)
 - @brief Parse `test-static-check` sub-argv and dispatch to the Command checker.
 - @details Expected argument format: `command <cmd> [FILES...]` (SRS-668). The token after `command` is `<cmd>`; all remaining tokens are FILES. Any other first token raises `ReqError` exit code 1. No custom `--recursive` flag is parsed; recursive traversal is expressed via `**` glob patterns in `[FILES]` (e.g., `src/**/*.py`). Dispatches to `StaticCheckCommand(cmd, inputs=FILES)` in verbose output mode (SRS-244).
 - @param argv Remaining argument tokens after `test-static-check` (i.e. [subcommand, ...]).
@@ -3421,7 +3421,7 @@ falling back to `cmd` (SRS-645, SRS-244).
 |`StaticCheckCommand._directory_command`|fn|priv|1423-1424|def _directory_command(|
 |`StaticCheckCommand._directory_cwd`|fn|priv|1448-1467|def _directory_cwd(self, target: str) -> str | None|
 |`run_config_file`|fn|pub|1468-1498|def run_config_file(self, config_path: str, config_args: ...|
-|`run_static_check`|fn|pub|1504-1542|def run_static_check(argv: Sequence[str]) -> int|
+|`run_static_check`|fn|pub|1504-1541|def run_static_check(argv: Sequence[str]) -> int|
 
 
 ---
@@ -3515,7 +3515,7 @@ from collections.abc import Sequence
 - @return {str} Inter-row separator line such as `├─────┼───────┤`.
 - @satisfies SRS-638
 
-### fn `def bottom_border(widths: Sequence[int]) -> str` (L185-200)
+### fn `def bottom_border(widths: Sequence[int]) -> str` (L185-199)
 - @brief Render the rounded bottom border line of one table.
 - @details Composes TABLE_BOTTOM_LEFT, one TABLE_HORIZONTAL filler segment of `width + 2` cells per column, TABLE_BOTTOM_JUNCTION between adjacent columns, and TABLE_BOTTOM_RIGHT (SRS-636).
 - @param widths {Sequence[int]} Column widths, one entry per table column.
@@ -3549,7 +3549,7 @@ from collections.abc import Sequence
 |`top_border`|fn|pub|131-147|def top_border(widths: Sequence[int]) -> str|
 |`header_separator`|fn|pub|148-167|def header_separator(widths: Sequence[int]) -> str|
 |`row_separator`|fn|pub|168-184|def row_separator(widths: Sequence[int]) -> str|
-|`bottom_border`|fn|pub|185-200|def bottom_border(widths: Sequence[int]) -> str|
+|`bottom_border`|fn|pub|185-199|def bottom_border(widths: Sequence[int]) -> str|
 
 
 ---
@@ -3604,7 +3604,7 @@ import tiktoken  # pyright: ignore[reportMissingImports]
 - @param encoding_name The tiktoken encoding name.
 - @return List of dictionaries, each containing 'file', 'tokens', 'chars', and optionally 'error'.
 
-### fn `def format_pack_summary(results: list) -> str` (L95-124)
+### fn `def format_pack_summary(results: list) -> str` (L95-123)
 - @brief Format a pack summary string from a list of file metrics.
 - @details Generates a human-readable report including icons, per-file stats, and aggregate totals.
 - @param results List of metrics dictionaries from count_files_metrics().
@@ -3619,5 +3619,5 @@ import tiktoken  # pyright: ignore[reportMissingImports]
 |`TokenCounter.count_chars`|fn|pub|40-49|def count_chars(content: str) -> int|
 |`count_file_metrics`|fn|pub|50-65|def count_file_metrics(content: str,|
 |`count_files_metrics`|fn|pub|66-94|def count_files_metrics(file_paths: list,|
-|`format_pack_summary`|fn|pub|95-124|def format_pack_summary(results: list) -> str|
+|`format_pack_summary`|fn|pub|95-123|def format_pack_summary(results: list) -> str|
 
