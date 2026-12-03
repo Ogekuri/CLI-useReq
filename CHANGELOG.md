@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.7](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.7) - 2026-12-03
+## [0.76.8](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.8) - 2026-12-03
 ### ⛰️  Features
 - add references subcommand writing REFERENCES.md [useReq] *(references)*
   Add the bare references analysis subcommand (SRS-705): it executes the
@@ -41,6 +41,14 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- suppress pre-flight static-check stdout via /dev/null [useReq] *(pre-release-check)*
+  REQUIREMENTS.md: SRS-736 now mandates the exact pre-flight command line
+  cli-usereq static-check --prj-base <PROJECT BASE> >/dev/null so the verbose
+  child static-check stdout is discarded while stderr diagnostics stay visible.
+  scripts/pre-release-check.sh: run_preflight_static_check appends >/dev/null and
+  its Doxygen stage documentation describes the suppression semantics.
+  usereq/docs/WORKFLOW.md and usereq/docs/REFERENCES.md runtime and reference
+  models updated accordingly.
 - BREAKING CHANGE: wrap audit Static-Check column at 120 chars; rename req.sh; drop usereq binary [useReq] *(cli)*
   Requirement Delta: SRS-734/SRS-735 audit-table Static-Check 120-character wrapping;
   SRS-736/SRS-737/SRS-738 pre-release pre-flight-static-check stage running the
@@ -1980,7 +1988,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.7\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.7
+- \[0.76.8\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.8
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2057,4 +2065,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.7]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.7
+[0.76.8]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.8
