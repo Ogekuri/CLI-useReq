@@ -1,6 +1,6 @@
 #!/bin/bash
 # -*- coding: utf-8 -*-
-# VERSION: 0.76.6
+# VERSION: 0.76.7
 # AUTHORS: Ogekuri
 
 set -euo pipefail

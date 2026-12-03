@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.6](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.6) - 2026-12-03
+## [0.76.7](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.7) - 2026-12-03
 ### ⛰️  Features
 - add references subcommand writing REFERENCES.md [useReq] *(references)*
   Add the bare references analysis subcommand (SRS-705): it executes the
@@ -1980,7 +1980,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.6\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.6
+- \[0.76.7\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.7
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2057,4 +2057,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.6]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.6
+[0.76.7]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.7
