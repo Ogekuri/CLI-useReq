@@ -147,8 +147,8 @@
         - `resolve_absolute(...)`: resolve normalized values for containment checks [`src/usereq/cli.py`]
         - `update_directory_config(...)`: rewrite `~/.config/cli-usereq/config.json` directory keys only [`src/usereq/cli.py`]
           - `get_global_config_path(...)`: resolve `~/.config/cli-usereq/config.json` path [`src/usereq/cli.py`]
-    - `_is_provider_config_command(...)`: detect `--enable`/`--disable`/`--enable-static-check`/`--disable-static-check`/`--enable-auto-install`/`--disable-auto-install` command path [`src/usereq/cli.py`]
-      - `run_config_commands(...)`: apply every provider/static-check/auto-install configuration command in flag order without installing artifacts (SRS-276, SRS-413, SRS-414, SRS-415, SRS-420) [`src/usereq/cli.py`]
+    - `_is_provider_config_command(...)`: detect `--enable`/`--disable`/`--enable-static-check`/`--disable-static-check`/`--reset-static-check`/`--enable-auto-install`/`--disable-auto-install` command path [`src/usereq/cli.py`]
+      - `run_config_commands(...)`: apply every provider/static-check/auto-install configuration command in flag order without installing artifacts (SRS-276, SRS-413, SRS-414, SRS-415, SRS-420, SRS-741..SRS-744) [`src/usereq/cli.py`]
         - `apply_enabled_providers(...)`: validate and persist `--enable PROVIDER` names replacing the named providers' entries (SRS-279) [`src/usereq/cli.py`]
           - `validate_provider_name(...)`: validate one provider name token (SRS-278, SRS-364) [`src/usereq/cli.py`]
           - `_read_config_payload(...)`: read the raw user-global configuration payload [`src/usereq/cli.py`]
@@ -159,6 +159,7 @@
           - `_static_check_entry_identity(...)`: build normalized static-check identity tuple [`src/usereq/cli.py`]
           - `_validate_enable_static_check_command_executables(...)`: validate local executability of command-based checkers [`src/usereq/cli.py`]
         - `apply_disable_static_check_specs(...)`: remove exact identity-matching entries or whole language keys, persisting the `"static-check"` object even when empty so explicit configuration suppresses the SRS-424 defaults (SRS-414, SRS-424) [`src/usereq/cli.py`]
+        - `apply_reset_static_check_langs(...)`: reset the named languages' `"static-check"` entry arrays to the packaged SRS-424 default entries, preserve stored languages not named by a token, and remove the `"static-check"` key when the post-reset object holds only default-identical entries so the packaged defaults apply instead of a stored default-identical configuration (SRS-741..SRS-744) [`src/usereq/cli.py`]
         - `apply_auto_install_config(...)`: persist the `"auto-install"` boolean (SRS-420) [`src/usereq/cli.py`]
     - `_is_standalone_command(...)`: detect the standalone `test-static-check` bare subcommand path (SRS-240, SRS-657) [`src/usereq/cli.py`]
       - external boundaries: `usereq.static_check.run_static_check` imported at dispatch

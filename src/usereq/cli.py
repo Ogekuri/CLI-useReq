@@ -441,7 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
         "[--verbose] [--debug] "
         "[--print [PATH]] [--info [PATH]] [--print-raw] [--write-config] [--get PATH] [--set PATH VALUE] [--unset PATH] "
         "[--enable PROVIDER] [--disable PROVIDER] [--enable-auto-install] [--disable-auto-install] "
-        "[--enable-static-check SPEC] [--disable-static-check SPEC] "
+        "[--enable-static-check SPEC] [--disable-static-check SPEC] [--reset-static-check LANG ...] "
         "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
         "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,tokens,summarize,compress,find,"
         "files-static-check,static-check,references,install,audit,uninstall,show} ..."
@@ -642,6 +642,24 @@ def build_parser() -> argparse.ArgumentParser:
             "Remove configured static-check entries. "
             "SPEC format: LANG=MODULE[,CMD[,PARAM...]] removes the exact matching "
             "entry; bare LANG removes the whole language key."
+        ),
+    )
+    parser.add_argument(
+        "--reset-static-check",
+        nargs="+",
+        metavar="LANG",
+        dest="reset_static_check",
+        default=None,
+        help=(
+            "Reset the static-check configuration of the given languages to the "
+            "packaged default configuration without requiring --prj-base. "
+            "LANG: Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, "
+            "PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir "
+            "(case-insensitive). Each named language gets the packaged default "
+            "entries; languages without a packaged default configuration are kept "
+            "unchanged; when the resulting static-check configuration holds only "
+            "default entries, the \"static-check\" key is removed so the packaged "
+            "defaults apply."
         ),
     )
     # Bare analysis subcommands (SRS-408). Legacy --prefixed forms are not parsed
@@ -2553,6 +2571,60 @@ def apply_disable_static_check_specs(specs: list[str]) -> None:
     _write_config_payload(payload)
 
 
+def apply_reset_static_check_langs(langs: list[str]) -> None:
+    """!
+    @brief Reset `--reset-static-check` languages to the packaged default static-check configuration.
+    @param langs {list[str]} Raw language tokens in CLI order; case-insensitive canonical
+    language names or SRS-258 aliases.
+    @return {None} Function return value.
+    @details Validates every token through `STATIC_CHECK_LANG_CANONICAL` before any
+    persistence, raising `ReqError` exit code 1 on the first unknown token (SRS-422,
+    SRS-741). For each validated language holding a packaged SRS-424 default
+    configuration, the stored `"static-check"` entry array is replaced by a deep copy of
+    the packaged default entry array (SRS-742); stored languages not named by a token
+    are preserved unchanged (SRS-743). When the post-reset object holds only entries
+    deep-equal to their packaged default arrays — including the empty object — the
+    `"static-check"` key is removed so the packaged defaults apply instead of a stored
+    default-identical configuration (SRS-744); otherwise the post-reset object is
+    persisted. The write is skipped when the payload is unchanged, so an absent
+    configuration file stays absent. Unrelated configuration keys are preserved
+    (SRS-401) and `--prj-base` is never required (SRS-415). Complexity: O(L + E) over L
+    tokens and E stored entries. Side effects: at most one user-global configuration
+    write.
+    @throws {ReqError} Raised with exit code 1 when a language token is unknown (SRS-422).
+    @satisfies SRS-415, SRS-422, SRS-741, SRS-742, SRS-743, SRS-744
+    """
+    from .static_check import (
+        STATIC_CHECK_LANG_CANONICAL,
+    )
+
+    canonical_langs: list[str] = []
+    for lang in langs:
+        canonical = STATIC_CHECK_LANG_CANONICAL.get(lang.strip().lower())
+        if canonical is None:
+            raise ReqError(f"Error: unknown static-check language '{lang}'.", 1)
+        if canonical not in canonical_langs:
+            canonical_langs.append(canonical)
+    payload = _read_config_payload()
+    payload_before = dict(payload)
+    existing_sc = payload.get("static-check", {})
+    reset = (
+        {lang: list(entries) for lang, entries in existing_sc.items()}
+        if isinstance(existing_sc, dict)
+        else {}
+    )
+    for lang in canonical_langs:
+        default_entries = DEFAULT_STATIC_CHECK.get(lang)
+        if default_entries:
+            reset[lang] = copy.deepcopy(default_entries)
+    if all(reset[lang] == DEFAULT_STATIC_CHECK.get(lang) for lang in reset):
+        payload.pop("static-check", None)
+    else:
+        payload["static-check"] = reset
+    if payload != payload_before:
+        _write_config_payload(payload)
+
+
 def apply_auto_install_config(enabled: bool) -> None:
     """!
     @brief Persist the auto-install enabled flag.
@@ -2572,13 +2644,14 @@ def _is_provider_config_command(args: Namespace) -> bool:
     @param args Parsed CLI namespace.
     @return True when any configuration flag is present.
     @details Configuration commands only update `~/.config/cli-usereq/config.json` and never
-    install artifacts (SRS-276, SRS-413, SRS-414, SRS-415, SRS-420).
+    install artifacts (SRS-276, SRS-413, SRS-414, SRS-415, SRS-420, SRS-741..SRS-744).
     """
     return bool(
         getattr(args, "enable_provider", None)
         or getattr(args, "disable_provider", None)
         or getattr(args, "enable_static_check", None)
         or getattr(args, "disable_static_check", None)
+        or getattr(args, "reset_static_check", None)
         or getattr(args, "enable_auto_install", False)
         or getattr(args, "disable_auto_install", False)
     )
@@ -2590,10 +2663,10 @@ def run_config_commands(args: Namespace) -> None:
     @param args Parsed CLI namespace carrying the configuration flag values.
     @return {None} Function return value.
     @details Application order: `--enable`, `--disable`,
-    `--enable-static-check`, `--disable-static-check`, `--enable-auto-install`,
-    `--disable-auto-install`; each step persists immediately (SRS-275, SRS-413, SRS-414,
-    SRS-420).
-    @satisfies SRS-275, SRS-276, SRS-413, SRS-414, SRS-415, SRS-420
+    `--enable-static-check`, `--disable-static-check`, `--reset-static-check`,
+    `--enable-auto-install`, `--disable-auto-install`; each step persists immediately
+    (SRS-275, SRS-413, SRS-414, SRS-420, SRS-741..SRS-744).
+    @satisfies SRS-275, SRS-276, SRS-413, SRS-414, SRS-415, SRS-420, SRS-741, SRS-742, SRS-743, SRS-744
     """
     enable_provider = getattr(args, "enable_provider", None) or []
     if enable_provider:
@@ -2607,6 +2680,9 @@ def run_config_commands(args: Namespace) -> None:
     disable_sc = getattr(args, "disable_static_check", None) or []
     if disable_sc:
         apply_disable_static_check_specs(disable_sc)
+    reset_sc = getattr(args, "reset_static_check", None) or []
+    if reset_sc:
+        apply_reset_static_check_langs(reset_sc)
     if getattr(args, "enable_auto_install", False):
         apply_auto_install_config(True)
     if getattr(args, "disable_auto_install", False):

@@ -9,7 +9,7 @@ HOME, and configuration is persisted in the single user-global file
 
 Covers: SRS-026/027 (read-only prompts), SRS-034/035 (provider gating),
 SRS-055/056 (uv runner), SRS-064 (update), SRS-249..252 (static-check
-config), SRS-263 (read-only packaged prompts), SRS-275..280 (provider
+config), SRS-741..SRS-745 (static-check reset), SRS-263 (read-only packaged prompts), SRS-275..280 (provider
 names), SRS-284..286/288 (test requirements), SRS-290/291 (install
 table), SRS-342/352 (README), SRS-343/344 (upgrade/uninstall),
 SRS-345..351 (release check helpers), SRS-359..363 (install defaults),
@@ -2107,6 +2107,14 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
             )
         )
 
+    def _seed_static_check(self, static_check: dict, extra: dict | None = None) -> None:
+        """Persist a raw static-check section in the isolated user-global configuration."""
+        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        payload: dict = dict(extra or {})
+        payload["static-check"] = static_check
+        config_path.write_text(json.dumps(payload), encoding="utf-8")
+
     def test_enable_static_check_config_only(self) -> None:
         """SRS-415: enable persists to config without --prj-base."""
         with patch("shutil.which", side_effect=_which_resolves("pyright")):
@@ -2175,6 +2183,47 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
             rc = self.run_cli(["--disable-static-check", "Klingon"])
         self.assertEqual(rc, 1)
         self.assertIn("unknown static-check language", mock_stderr.getvalue())
+
+    def test_reset_static_check_restores_packaged_default_entries(self) -> None:
+        """SRS-742/SRS-743: reset restores packaged defaults and keeps non-listed languages."""
+        custom_python = [{"module": "Command", "cmd": "custom-lint"}]
+        custom_java = [{"module": "Command", "cmd": "custom-java-lint"}]
+        self._seed_static_check({"Python": custom_python, "Java": custom_java})
+        rc = self.run_cli(["--reset-static-check", "python"])
+        self.assertEqual(rc, 0)
+        config = self._read_config()["static-check"]
+        self.assertEqual(config["Python"], cli.DEFAULT_STATIC_CHECK["Python"])
+        self.assertEqual(config["Java"], custom_java)
+
+    def test_reset_static_check_removes_key_when_only_defaults_remain(self) -> None:
+        """SRS-744: reset removes the static-check key when only default entries remain."""
+        self._seed_static_check(
+            {"Python": [{"module": "Command", "cmd": "custom-lint"}]},
+            extra={"docs-dir": "docs"},
+        )
+        rc = self.run_cli(["--reset-static-check", "Python"])
+        self.assertEqual(rc, 0)
+        config = self._read_config()
+        self.assertNotIn("static-check", config)
+        self.assertEqual(config["docs-dir"], "docs")
+
+    def test_reset_static_check_removes_key_for_empty_object(self) -> None:
+        """SRS-744: an empty static-check object collapses to key removal so defaults apply."""
+        self._seed_static_check({})
+        rc = self.run_cli(["--reset-static-check", "C"])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("static-check", self._read_config())
+
+    def test_reset_static_check_unknown_language_fails(self) -> None:
+        """SRS-422: unknown language token exits with code 1 without persisting changes."""
+        self._seed_static_check({"Python": [{"module": "Command", "cmd": "custom-lint"}]})
+        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
+        before = config_path.read_text(encoding="utf-8")
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            rc = self.run_cli(["--reset-static-check", "Klingon"])
+        self.assertEqual(rc, 1)
+        self.assertIn("unknown static-check language", mock_stderr.getvalue())
+        self.assertEqual(config_path.read_text(encoding="utf-8"), before)
 
 
 class TestAutoInstallLifecycle(HomeIsolatedTestCase):
