@@ -223,6 +223,43 @@ def _contains_shell_operator(cmd: Sequence[str]) -> bool:
     return any(token in _SHELL_OPERATOR_TOKENS for token in cmd)
 
 
+def _strip_quote_delimiters(token: str) -> str:
+    """!
+    @brief Strip the value-wrapping quote delimiter pair from an argv token for direct-argv execution.
+    @param token {str} Raw argv token originating from a static-check entry `params` list
+      or an equivalent composed command vector.
+    @return {str} Token with one delimiter pair removed when the token is entirely wrapped
+      in a matching `'`/`"` pair, or when a matching pair opens immediately after the
+      token's first `=` character and closes at the token end; `token` unchanged otherwise.
+    @details SRS-748 direct-argv execution contract: a subprocess dispatched without a
+      shell receives argv tokens literally, so shell-quoted configuration tokens must lose
+      their delimiter pair to reach the checker with shell-equivalent content. Qualifying
+      forms:
+      - Whole-token wrapping: `'-*,-*...'` maps to `-*,-*...`.
+      - Value wrapping after the first `=`: `--checks='-*,clang-analyzer-*,cert-*'`
+        maps to `--checks=-*,clang-analyzer-*,cert-*`; quoted values containing spaces
+        stay one argv token (e.g. `--template='{a} {b}'` maps to `--template={a} {b}`).
+      Non-qualifying tokens stay verbatim: no delimiter, unbalanced pairs, pairs not
+      adjacent to the token start or its first `=`, empty tokens, and single-character
+      tokens. Tokens carried through shell-mode execution (SRS-713/SRS-739) never pass
+      through this helper so the OS shell keeps native POSIX quote semantics (SRS-749).
+      Complexity: O(n) over token length. Side effects: none.
+    @see _split_csv_like_tokens, _contains_shell_operator, StaticCheckBase._execute
+    @satisfies SRS-748, SRS-749
+    """
+    quote_delimiters = ("'", '"')
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in quote_delimiters:
+        return token[1:-1]
+    eq_index = token.find("=")
+    if (
+        eq_index + 2 < len(token)
+        and token[eq_index + 1] in quote_delimiters
+        and token[-1] == token[eq_index + 1]
+    ):
+        return token[: eq_index + 1] + token[eq_index + 2 : -1]
+    return token
+
+
 #: Per-file dispatch scan-type token rendered in the SRS-673 command-report header.
 SCAN_TYPE_PER_FILE: str = "scan-by-file"
 """!
@@ -1177,7 +1214,11 @@ class StaticCheckBase(abc.ABC):
           `text=True`, and `cwd=cwd` (SRS-713, SRS-739): an argv containing a `|` or
           `||` pipe operator token or a `2>&1` redirection operator token executes as
           the space-joined command line through the OS shell interpreter `/bin/sh -c`;
-          every other argv executes as the direct argument vector. A `FileNotFoundError` maps to exit code 1 with English evidence naming
+          every other argv executes as the direct argument vector with the value-wrapping
+          quote delimiter pair stripped from every token through
+          `_strip_quote_delimiters` (SRS-748), so shell-quoted configuration tokens reach
+          the checker as their unquoted content; the shell-mode path forwards tokens
+          verbatim so the OS shell keeps native POSIX quote semantics (SRS-749). A `FileNotFoundError` maps to exit code 1 with English evidence naming
           the missing executable. Evidence is the concatenation of stdout and stderr,
           right-stripped. Rendering per mode: verbose emits the header, `Result: OK` with one
           trailing blank line or `Result: FAIL` + `Evidence:` + evidence + one trailing blank
@@ -1191,9 +1232,10 @@ class StaticCheckBase(abc.ABC):
           Side effects: stdout emission; one OS process.
         @warning Pipe-operator and redirection-operator argv executes through the OS
           shell; configured entries are trusted user input joined without additional
-          quoting (SRS-713, SRS-739). Shell execution is POSIX-only: hosts without
+          quoting (SRS-713, SRS-739) and shell-mode tokens are forwarded verbatim
+          (SRS-749). Shell execution is POSIX-only: hosts without
           `/bin/sh` yield rc 1 missing-executable evidence.
-        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701, SRS-713, SRS-739
+        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701, SRS-713, SRS-739, SRS-748, SRS-749
         """
         evidence: str
         try:
@@ -1211,7 +1253,7 @@ class StaticCheckBase(abc.ABC):
                 )
             else:
                 result = subprocess.run(  # nosec B603
-                    list(cmd),
+                    [_strip_quote_delimiters(token) for token in cmd],
                     check=False,
                     capture_output=True,
                     text=True,

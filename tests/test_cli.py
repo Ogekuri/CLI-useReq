@@ -2786,7 +2786,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
                     " --dataonly --omittime"
                 ),
             ],
-            ["C", "clang-tidy --checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
+            ["C", "clang-tidy --checks='-*,clang-analyzer-*,cert-*' --quiet --use-color=false"],
             [
                 "C++",
                 (
@@ -2809,7 +2809,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
                     " --dataonly --omittime"
                 ),
             ],
-            ["C++", "clang-tidy --checks=-*,clang-analyzer-*,cert-* --quiet --use-color=false"],
+            ["C++", "clang-tidy --checks='-*,clang-analyzer-*,cert-*' --quiet --use-color=false"],
             [
                 "C#",
                 (

@@ -40,7 +40,7 @@
       "module": "Command",
       "cmd": "clang-tidy",
       "params": [
-        "--checks=-*,clang-analyzer-*,cert-*",
+        "--checks='-*,clang-analyzer-*,cert-*'",
         "--quiet",
         "--use-color=false"
       ]
@@ -87,7 +87,7 @@
       "module": "Command",
       "cmd": "clang-tidy",
       "params": [
-        "--checks=-*,clang-analyzer-*,cert-*",
+        "--checks='-*,clang-analyzer-*,cert-*'",
         "--quiet",
         "--use-color=false"
       ]

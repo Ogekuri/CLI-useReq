@@ -25,6 +25,8 @@
   - --enable-static-check config persistence (SRS-262)
   - Language name case-insensitivity (SRS-262)
   - fail_only mode suppressing output on pass (SRS-247)
+  - Direct-argv quote-delimiter stripping and verbatim shell-mode tokens
+    (SRS-748, SRS-749, SRS-750)
 @author useReq
 @version 0.0.72
 """
@@ -50,6 +52,7 @@ from usereq.static_check import (
     StaticCheckCommand,
     _contains_shell_operator,
     _resolve_files,
+    _strip_quote_delimiters,
     dispatch_static_check_for_file,
     parse_enable_static_check,
     run_static_check,
@@ -2502,6 +2505,188 @@ class TestShellOperatorDetection(unittest.TestCase):
         self.assertFalse(_contains_shell_operator(["--flag=a||b"]))
 
 
+class TestStripQuoteDelimiters(unittest.TestCase):
+    """!
+    @brief Level 0 tests for `_strip_quote_delimiters` (SRS-748).
+    @details Pure helper with no internal dependencies and no external I/O; covers the
+      value-wrapping and whole-token happy paths, space-preserving quoted values,
+      unbalanced and non-adjacent delimiter pairs, and empty or single-character tokens.
+    """
+
+    def test_value_wrapping_single_quote_pair_is_stripped(self) -> None:
+        """SRS-748: a delimiter pair opening right after the first `=` is removed.
+
+        expected_output: `--checks='-*,clang-analyzer-*,cert-*'` becomes
+        `--checks=-*,clang-analyzer-*,cert-*`.
+        """
+        # Assert: the SRS-425 clang-tidy checks token loses exactly one delimiter pair.
+        self.assertEqual(
+            _strip_quote_delimiters("--checks='-*,clang-analyzer-*,cert-*'"),
+            "--checks=-*,clang-analyzer-*,cert-*",
+        )
+
+    def test_quoted_value_with_spaces_stays_one_token(self) -> None:
+        """SRS-748: stripping never splits a token carrying spaces inside the quoted value.
+
+        expected_output: `--template='{a} {b}'` becomes `--template={a} {b}` as a single
+        string with the inner spaces preserved.
+        """
+        # Assert: delimiter removal is intra-token; no token splitting occurs.
+        self.assertEqual(
+            _strip_quote_delimiters("--template='{a} {b}'"), "--template={a} {b}"
+        )
+
+    def test_whole_token_wrapping_pair_is_stripped(self) -> None:
+        """SRS-748: a delimiter pair wrapping the whole token is removed.
+
+        expected_output: `"--std=c11"` becomes `--std=c11` and `'--verbose'` becomes
+        `--verbose`.
+        """
+        # Assert: whole-token wrapping strips for both delimiter characters.
+        self.assertEqual(_strip_quote_delimiters('"--std=c11"'), "--std=c11")
+        self.assertEqual(_strip_quote_delimiters("'--verbose'"), "--verbose")
+
+    def test_unbalanced_and_non_adjacent_pairs_stay_verbatim(self) -> None:
+        """SRS-748: unbalanced and non-adjacent delimiter pairs are not stripped.
+
+        expected_output: tokens lacking a closing delimiter at the token end, tokens with
+        a delimiter pair not adjacent to the first `=`, and tokens without `=` return
+        unchanged.
+        """
+        # Assert: only qualifying pairs are stripped; others stay verbatim.
+        self.assertEqual(_strip_quote_delimiters("--checks='-*"), "--checks='-*")
+        self.assertEqual(_strip_quote_delimiters("-*'-checks"), "-*'-checks")
+        self.assertEqual(_strip_quote_delimiters("--flag=va'lue'"), "--flag=va'lue'")
+        self.assertEqual(_strip_quote_delimiters("--x='"), "--x='")
+
+    def test_short_and_non_quote_tokens_stay_verbatim(self) -> None:
+        """SRS-748: empty, single-character, and non-quote tokens return unchanged.
+
+        expected_output: the empty token, a lone quote, a plain flag, and a prefix-quote
+        token are returned unchanged.
+        """
+        # Assert: boundary tokens stay verbatim.
+        self.assertEqual(_strip_quote_delimiters(""), "")
+        self.assertEqual(_strip_quote_delimiters("'"), "'")
+        self.assertEqual(_strip_quote_delimiters("--quiet"), "--quiet")
+        self.assertEqual(_strip_quote_delimiters("'a"), "'a")
+
+
+class TestQuoteDelimiterStrippingExecution(unittest.TestCase):
+    """!
+    @brief Level 1 tests for SRS-748/SRS-749 argv quote-delimiter handling in `StaticCheckCommand`.
+    @details Exercises per-file `run()` dispatch with a mocked `subprocess.run`: the
+      direct-argv branch strips one surrounding delimiter pair per token, the rendered
+      SRS-673 command-report header keeps the stored quoted token, and the shell-operator
+      branch forwards tokens verbatim to `/bin/sh -c` (SRS-749).
+    """
+
+    def setUp(self) -> None:
+        self.tmp = TEMP_BASE / "quote_stripping"
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+        self.tmp.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self) -> None:
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+
+    @staticmethod
+    def _passing_result() -> MagicMock:
+        """Build a mocked subprocess completed result with return code 0."""
+        m = MagicMock()
+        m.returncode = 0
+        m.stdout = ""
+        m.stderr = ""
+        return m
+
+    def test_direct_argv_execution_strips_quote_delimiters(self) -> None:
+        """SRS-748: direct-argv execution strips surrounding quote delimiters from params tokens.
+
+        expected_output: rc 0; `subprocess.run` receives `clang-tidy` as `argv[0]`, the
+        unquoted token `--checks=-*,clang-analyzer-*,cert-*`, and the resolved filepath;
+        the rendered command-report header keeps the stored quoted token.
+        """
+        f = _make_temp_file(
+            self.tmp, "sample.c", content="int main(void) { return 0; }\n"
+        )
+        with (
+            patch("sys.stdout", new_callable=StringIO) as mock_stdout,
+            patch("shutil.which", return_value="/usr/bin/clang-tidy"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=self._passing_result(),
+            ) as mock_run,
+        ):
+            checker = StaticCheckCommand(
+                cmd="clang-tidy",
+                inputs=[str(f)],
+                extra_args=[
+                    "--checks='-*,clang-analyzer-*,cert-*'",
+                    "--quiet",
+                    "--use-color=false",
+                ],
+                report_commands=True,
+            )
+            rc = checker.run()
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args.args[0],
+            [
+                "clang-tidy",
+                "--checks=-*,clang-analyzer-*,cert-*",
+                "--quiet",
+                "--use-color=false",
+                str(f.resolve()),
+            ],
+        )
+        self.assertIn(
+            "# Static-Check(Command[clang-tidy] (scan-by-file)): clang-tidy "
+            "--checks='-*,clang-analyzer-*,cert-*' --quiet --use-color=false",
+            mock_stdout.getvalue(),
+        )
+
+    def test_shell_mode_execution_keeps_tokens_verbatim(self) -> None:
+        """SRS-749: shell-operator argv forwards quoted tokens verbatim to `/bin/sh -c`.
+
+        expected_output: rc 0; `subprocess.run` receives the `/bin/sh -c` argument vector
+        whose joined command line preserves the single-quoted token unchanged, and no
+        `shell` keyword argument is used.
+        """
+        f = _make_temp_file(
+            self.tmp, "sample.c", content="int main(void) { return 0; }\n"
+        )
+        with (
+            patch("shutil.which", return_value="/usr/bin/clang-tidy"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=self._passing_result(),
+            ) as mock_run,
+        ):
+            checker = StaticCheckCommand(
+                cmd="clang-tidy",
+                inputs=[str(f)],
+                extra_args=[
+                    "--checks='-*,clang-analyzer-*,cert-*'",
+                    "|",
+                    "true",
+                ],
+                fail_only=True,
+            )
+            rc = checker.run()
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            mock_run.call_args.args[0],
+            [
+                "/bin/sh",
+                "-c",
+                "clang-tidy --checks='-*,clang-analyzer-*,cert-*' | true "
+                + str(f.resolve()),
+            ],
+        )
+        self.assertNotIn("shell", mock_run.call_args.kwargs)
+
+
 # ---------------------------------------------------------------------------
 # scan-by-dir project-scan dispatch tests (SRS-587, SRS-588, SRS-590)
 # ---------------------------------------------------------------------------
@@ -3639,7 +3824,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                     "module": "Command",
                     "cmd": "clang-tidy",
                     "params": [
-                        "--checks=-*,clang-analyzer-*,cert-*",
+                        "--checks='-*,clang-analyzer-*,cert-*'",
                         "--quiet",
                         "--use-color=false",
                     ],
@@ -3655,7 +3840,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 "module": "Command",
                 "cmd": "clang-tidy",
                 "params": [
-                    "--checks=-*,clang-analyzer-*,cert-*",
+                    "--checks='-*,clang-analyzer-*,cert-*'",
                     "--quiet",
                     "--use-color=false",
                 ],
