@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.11](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.11) - 2026-12-03
+## [0.76.12](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.12) - 2026-12-04
 ### ⛰️  Features
 - distribute Google Rust Style Guide packaged resource [useReq] *(guidelines)*
   Add Google_Rust_Style_Guide.md to src/usereq/resources/guidelines so built distributions ship it through the existing resources/guidelines/* package-data glob and the dynamic skill substitution and installation report enumeration (SRS-746, SRS-272, SRS-274, SRS-403, SRS-513, SRS-516).
@@ -46,6 +46,10 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- quote default clang-tidy checks param and strip argv quotes [useReq] *(static-check)*
+  SRS-425/SRS-618: default C/C++ clang-tidy command now uses --checks='-*,-*...' with a single-quoted value in the packaged default config.; SRS-748/SRS-749: direct-argv Command execution strips the value-wrapping quote delimiter pair via _strip_quote_delimiters in _execute; shell-operator argv is forwarded verbatim to /bin/sh -c.; SRS-750: new unit tests for quote-delimiter stripping and verbatim shell-mode execution; audit-table and default-config test expectations updated to the quoted command.
+- drop inter-row separators from audit table body [useReq] *(audit)*
+  Update SRS-625 to require the audit table body to render without inter-row separator lines between content rows. _render_wrapped_table no longer emits row_separator lines between logical rows; rounded corner borders, the double-line header separator, the 120-character Static-Check wrapping, and the install summary table style remain unchanged. WORKFLOW.md call-trace and REFERENCES.md regenerated accordingly.
 - Update bundled prompts from v0.38.21 to v0.38.22 [useReq] *(prompts)*
   Updated bundled prompts and document templates from CLI-Prompts version v0.38.21 to v0.38.22.
 - Add --reset-static-check command restoring packaged default static-check config [useReq] *(cli)*
@@ -2009,7 +2013,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.11\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.11
+- \[0.76.12\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.12
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2086,4 +2090,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.11]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.11
+[0.76.12]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.12
