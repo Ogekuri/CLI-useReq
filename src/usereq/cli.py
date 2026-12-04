@@ -3103,9 +3103,11 @@ def _render_wrapped_table(
     @brief Render one Unicode box-drawing table whose cells span multiple physical lines.
     @details Column widths derive from the maximum line length of every header and wrapped
     cell; each logical row expands to the maximum wrapped cell line count with left-aligned
-    padding and empty filler lines for shorter cells, single-line inter-row separators emit
-    between logical rows, and borders use the rounded-corner plus double-line header
-    separator style (SRS-636, SRS-637, SRS-638). Used by the `audit` subcommand so wrapped
+    padding and empty filler lines for shorter cells, and borders use the rounded-corner
+    plus double-line header separator style (SRS-636, SRS-637). The table body emits no
+    inter-row separator lines between content rows: content rows are separated only by the
+    header separator above the first row and the bottom border below the last row (SRS-625).
+    Used by the `audit` subcommand so wrapped
     `Static-Check` command lines keep the `Language` and `Installed` cells vertically
     aligned on the first physical line of their logical row (SRS-734).
     Complexity: O(R * (C + W)) over R logical rows, C columns, and W wrapped cell lines.
@@ -3113,7 +3115,7 @@ def _render_wrapped_table(
     @param headers {list[str]} Column header labels; every header renders on one line.
     @param rows {list[list[list[str]]]} One entry per logical row holding one line list per cell.
     @return {str} Multi-line table ready for printing.
-    @satisfies SRS-734, SRS-636, SRS-637, SRS-638
+    @satisfies SRS-625, SRS-734, SRS-636, SRS-637
     """
     widths = [len(header) for header in headers]
     for row in rows:
@@ -3134,11 +3136,8 @@ def _render_wrapped_table(
     lines = [top_border(widths)]
     lines.extend(_physical_lines([[header] for header in headers], 1))
     lines.append(header_separator(widths))
-    last_row_index = len(rows) - 1
-    for index, row in enumerate(rows):
+    for row in rows:
         lines.extend(_physical_lines(row, max(len(cell) for cell in row)))
-        if index != last_row_index:
-            lines.append(row_separator(widths))
     lines.append(bottom_border(widths))
     return "\n".join(lines)
 
@@ -3326,7 +3325,8 @@ def run_audit(args: Namespace) -> None:
     `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete
     checker command (`cmd` followed by every `params` element in stored order, SRS-627)
     wrapped onto subsequent table lines at a maximum display width of 120 characters
-    (SRS-734) and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640)
+    (SRS-734) and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640);
+    the audit table body emits no inter-row separator lines between content rows (SRS-625)
     (SRS-625, SRS-626). Every configured entry is a `Command` entry resolved through
     `shutil.which(cmd)` on the user `PATH`; no checker subprocess executes, so individual
     unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E

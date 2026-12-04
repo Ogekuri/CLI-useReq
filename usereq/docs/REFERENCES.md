@@ -904,13 +904,15 @@ to a tuple preserving order, and non-list params are treated as empty.
 
 ### fn `def _render_wrapped_table(` `priv` (L3099-3100)
 
-### fn `def _physical_lines(cells: list[list[str]], height: int) -> list[str]` `priv` (L3124-3133)
+### fn `def _physical_lines(cells: list[list[str]], height: int) -> list[str]` `priv` (L3126-3135)
 - @brief Render one Unicode box-drawing table whose cells span multiple physical lines.
 - @details Column widths derive from the maximum line length of every header and wrapped
 cell; each logical row expands to the maximum wrapped cell line count with left-aligned
-padding and empty filler lines for shorter cells, single-line inter-row separators emit
-between logical rows, and borders use the rounded-corner plus double-line header
-separator style (SRS-636, SRS-637, SRS-638). Used by the `audit` subcommand so wrapped
+padding and empty filler lines for shorter cells, and borders use the rounded-corner
+plus double-line header separator style (SRS-636, SRS-637). The table body emits no
+inter-row separator lines between content rows: content rows are separated only by the
+header separator above the first row and the bottom border below the last row (SRS-625).
+Used by the `audit` subcommand so wrapped
 `Static-Check` command lines keep the `Language` and `Installed` cells vertically
 aligned on the first physical line of their logical row (SRS-734).
 Complexity: O(R * (C + W)) over R logical rows, C columns, and W wrapped cell lines.
@@ -918,9 +920,9 @@ Side effects: none (pure formatting).
 - @param headers {list[str]} Column header labels; every header renders on one line.
 - @param rows {list[list[list[str]]]} One entry per logical row holding one line list per cell.
 - @return {str} Multi-line table ready for printing.
-- @satisfies SRS-734, SRS-636, SRS-637, SRS-638
+- @satisfies SRS-625, SRS-734, SRS-636, SRS-637
 
-### fn `def _provider_skill_installed(provider: str, skill_name: str) -> bool` `priv` (L3146-3163)
+### fn `def _provider_skill_installed(provider: str, skill_name: str) -> bool` `priv` (L3145-3162)
 - @brief Detect whether one named skill artifact exists for a provider.
 - @details Per-skill installation-status detection for the `show` `Installation Status` table (SRS-417, SRS-490); unknown providers and absent roots report `False`. Complexity: O(1). Side effects: none (read-only filesystem probe).
 - @param provider {str} Provider selector from `{antigravity, claude, codex, copilot, openclaw, opencode, pi}`.
@@ -928,13 +930,13 @@ Side effects: none (pure formatting).
 - @return {bool} True when the skill path exists under the provider skills root.
 - @satisfies SRS-417, SRS-490
 
-### fn `def _packaged_prompt_names() -> list[str]` `priv` (L3164-3178)
+### fn `def _packaged_prompt_names() -> list[str]` `priv` (L3163-3177)
 - @brief List the packaged prompt stem names defining installable skills.
 - @details Enumeration source for the `show` `Installation Status` rows (SRS-489); returns an empty list when the packaged prompts directory is absent. Complexity: O(P log P) over P packaged prompts. Side effects: none (read-only).
 - @return {list[str]} Sorted prompt file stems under the packaged `resources/prompts` directory.
 - @satisfies SRS-489
 
-### fn `def run_install(args: Namespace) -> None` (L3179-3194)
+### fn `def run_install(args: Namespace) -> None` (L3178-3193)
 - @brief Execute install: install or update the persisted providers globally.
 - @details Delegates to the config-driven installation flow (SRS-035, SRS-064, SRS-418) which requires at least one enabled provider and prints the installation summary report (SRS-049). Install performs no project-side operations and does not consume `--prj-base` (SRS-447, SRS-448); scaffolding and directory persistence are removed legacy behaviors (SRS-363, SRS-407, SRS-449).
 - @param args Parsed CLI namespace.
@@ -942,7 +944,7 @@ Side effects: none (pure formatting).
 - @throws ReqError If no provider is enabled.
 - @satisfies SRS-035, SRS-064, SRS-418, SRS-447, SRS-448
 
-### fn `def run_uninstall_providers(args: Namespace) -> None` (L3195-3212)
+### fn `def run_uninstall_providers(args: Namespace) -> None` (L3194-3211)
 - @brief Execute uninstall: remove skill artifacts of the configured providers.
 - @details Requires the user-global configuration file and removes `req-*` skill artifacts of the providers persisted under `"providers"` (SRS-419).
 - @param args Parsed CLI namespace.
@@ -950,7 +952,7 @@ Side effects: none (pure formatting).
 - @throws ReqError If the global configuration file is missing.
 - @satisfies SRS-419
 
-### fn `def run_show(args: Namespace) -> None` (L3213-3314)
+### fn `def run_show(args: Namespace) -> None` (L3212-3313)
 - @brief Execute show: print the active configuration as tables.
 - @details Prints the effective configuration table (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), the Providers table listing every configurable provider with the `CLI`, `Enabled`, and `Skills Path` columns in alphabetical order (SRS-462, SRS-463, SRS-485, SRS-488), exactly one `Installation Status` table with `Type`, `Name`, `CLI`, `Enabled`, and `Installed` columns reporting one row per packaged prompt and enabled provider pair ordered by prompt name then provider name (SRS-417, SRS-489, SRS-490, SRS-491), and the enabled static-check entries (SRS-416).
 - @param args Parsed CLI namespace.
@@ -958,9 +960,9 @@ Side effects: none (pure formatting).
 - @throws ReqError If persisted provider names are invalid.
 - @satisfies SRS-416, SRS-417, SRS-462, SRS-463, SRS-485, SRS-488, SRS-489, SRS-490, SRS-491
 
-### fn `def run_audit(args: Namespace) -> None` (L3315-3367)
+### fn `def run_audit(args: Namespace) -> None` (L3314-3367)
 - @brief Execute audit: audit configured static-check tool installation as a table.
-- @details Resolves the optional `--prj-base` through the SRS-395 existence validation when provided and never requires it (SRS-621, SRS-622); loads the static-check entries from `~/.config/cli-usereq/config.json`, resolving the SRS-424 default configuration when the `"static-check"` key is absent (SRS-623); audits only `Command` entries through `shutil.which(cmd)` with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback (SRS-624) and prints exactly one audit table with `Language`, `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete checker command (`cmd` followed by every `params` element in stored order, SRS-627) wrapped onto subsequent table lines at a maximum display width of 120 characters (SRS-734) and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640) (SRS-625, SRS-626). Every configured entry is a `Command` entry resolved through `shutil.which(cmd)` on the user `PATH`; no checker subprocess executes, so individual unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E configured entries. Side effects: one stdout audit-table emission.
+- @details Resolves the optional `--prj-base` through the SRS-395 existence validation when provided and never requires it (SRS-621, SRS-622); loads the static-check entries from `~/.config/cli-usereq/config.json`, resolving the SRS-424 default configuration when the `"static-check"` key is absent (SRS-623); audits only `Command` entries through `shutil.which(cmd)` with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback (SRS-624) and prints exactly one audit table with `Language`, `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete checker command (`cmd` followed by every `params` element in stored order, SRS-627) wrapped onto subsequent table lines at a maximum display width of 120 characters (SRS-734) and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640); the audit table body emits no inter-row separator lines between content rows (SRS-625) (SRS-625, SRS-626). Every configured entry is a `Command` entry resolved through `shutil.which(cmd)` on the user `PATH`; no checker subprocess executes, so individual unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E configured entries. Side effects: one stdout audit-table emission.
 - @param args Parsed CLI namespace carrying the optional `--prj-base` value.
 - @return {None} Function return value.
 - @throws ReqError If a provided `--prj-base` is absent or does not exist (SRS-395).
@@ -1445,13 +1447,13 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 |`AUDIT_STATIC_CHECK_WRAP_WIDTH`|var|pub|3071||
 |`_wrap_audit_static_check_cell`|fn|priv|3074-3098|def _wrap_audit_static_check_cell(value: str) -> list[str]|
 |`_render_wrapped_table`|fn|priv|3099-3100|def _render_wrapped_table(|
-|`_physical_lines`|fn|priv|3124-3133|def _physical_lines(cells: list[list[str]], height: int) ...|
-|`_provider_skill_installed`|fn|priv|3146-3163|def _provider_skill_installed(provider: str, skill_name: ...|
-|`_packaged_prompt_names`|fn|priv|3164-3178|def _packaged_prompt_names() -> list[str]|
-|`run_install`|fn|pub|3179-3194|def run_install(args: Namespace) -> None|
-|`run_uninstall_providers`|fn|pub|3195-3212|def run_uninstall_providers(args: Namespace) -> None|
-|`run_show`|fn|pub|3213-3314|def run_show(args: Namespace) -> None|
-|`run_audit`|fn|pub|3315-3367|def run_audit(args: Namespace) -> None|
+|`_physical_lines`|fn|priv|3126-3135|def _physical_lines(cells: list[list[str]], height: int) ...|
+|`_provider_skill_installed`|fn|priv|3145-3162|def _provider_skill_installed(provider: str, skill_name: ...|
+|`_packaged_prompt_names`|fn|priv|3163-3177|def _packaged_prompt_names() -> list[str]|
+|`run_install`|fn|pub|3178-3193|def run_install(args: Namespace) -> None|
+|`run_uninstall_providers`|fn|pub|3194-3211|def run_uninstall_providers(args: Namespace) -> None|
+|`run_show`|fn|pub|3212-3313|def run_show(args: Namespace) -> None|
+|`run_audit`|fn|pub|3314-3367|def run_audit(args: Namespace) -> None|
 |`_maybe_auto_install_after_upgrade`|fn|priv|3368-3392|def _maybe_auto_install_after_upgrade(argv_list: list[str...|
 |`run_set_directories`|fn|pub|3393-3457|def run_set_directories(args: Namespace) -> None|
 |`_validate_enable_static_check_command_executables`|fn|priv|3458-3461|def _validate_enable_static_check_command_executables(|
