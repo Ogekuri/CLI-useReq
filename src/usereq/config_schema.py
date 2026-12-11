@@ -18,6 +18,7 @@ it is loaded once at application bootstrap from the packaged resource
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -154,20 +155,24 @@ def load_default_static_check_config(
     @brief Load the default static-check configuration from the packaged JSON resource.
     @details Resolves `<package-dir>/resources/static-check-default-config.json`, parses the
       UTF-8 payload with `json.loads`, and enforces the SRS-730 structure contract: a
-      top-level JSON object whose keys are canonical language names in
-      `STATIC_CHECK_LANGUAGES` (SRS-249) and whose values are non-empty arrays of entry
-      objects. Invoked exactly once at module import (application bootstrap) to initialize
-      `DEFAULT_STATIC_CHECK`; retains no cache or module state beyond the returned mapping.
-      Complexity: O(K * E) over K language keys and E total entries. Side effects: none
-      (read-only file access).
+      top-level JSON object holding a canonical `"languages"` array equal to the canonical
+      language inventory and a `"checkers"` object whose keys are canonical language names
+      (SRS-249) and whose values are non-empty arrays of checker objects. Invoked exactly
+      once at module import (application bootstrap) to initialize `DEFAULT_STATIC_CHECK`
+      from the `"checkers"` section; retains no cache or module state beyond the returned
+      mapping. Complexity: O(K * E) over K language keys and E total entries. Side effects:
+      none (read-only file access).
     @param config_path {Optional[Path]} Explicit resource-file override used by unit tests
       to isolate the filesystem; `None` resolves the packaged
       `resources/static-check-default-config.json` beside this module (bootstrap path).
     @return {dict[str, list[dict[str, Any]]]} Default static-check configuration mapping
-      each canonical language name to its ordered list of `Command` entry objects.
+      each canonical language name to its ordered list of `Command` checker objects,
+      deep-copied from the resource payload `"checkers"` section.
     @exception {RuntimeError} English diagnostic when the resource file is missing or
-      unreadable, contains invalid JSON, uses a key outside `STATIC_CHECK_LANGUAGES`, or
-      maps a language to a value that is not a non-empty array of entry objects (SRS-730).
+      unreadable, contains invalid JSON, omits or deviates the `"languages"` array from
+      the canonical language inventory, uses a `"checkers"` key outside
+      `STATIC_CHECK_LANGUAGES`, or maps a language to a value that is not a non-empty
+      array of checker objects (SRS-730).
     @exception {TypeError} English diagnostic when the parsed payload is not a JSON object
       (SRS-730).
     @satisfies SRS-728, SRS-729, SRS-730
@@ -193,9 +198,26 @@ def load_default_static_check_config(
     if not isinstance(payload, dict):
         raise TypeError(
             f"Error: static-check default configuration file {config_path} must contain "
-            "a JSON object keyed by canonical language name"
+            "a JSON object with 'languages' and 'checkers' sections"
         )
-    for language, entries in payload.items():
+    languages = payload.get("languages")
+    if (
+        not isinstance(languages, list)
+        or len(set(languages)) != len(languages)
+        or sorted(languages) != sorted(STATIC_CHECK_LANGUAGES)
+    ):
+        raise RuntimeError(
+            f"Error: static-check default configuration file {config_path} must declare "
+            "a 'languages' array holding exactly the canonical static-check language "
+            "names"
+        )
+    checkers = payload.get("checkers")
+    if not isinstance(checkers, dict):
+        raise TypeError(
+            f"Error: static-check default configuration file {config_path} must contain "
+            "a 'checkers' object keyed by canonical language name"
+        )
+    for language, entries in checkers.items():
         if not isinstance(language, str) or language not in STATIC_CHECK_LANGUAGES:
             raise RuntimeError(
                 f"Error: static-check default configuration file {config_path} uses "
@@ -208,9 +230,10 @@ def load_default_static_check_config(
         ):
             raise RuntimeError(
                 f"Error: static-check default configuration file {config_path} must map "
-                f"static-check language {language!r} to a non-empty array of entry objects"
+                f"static-check language {language!r} to a non-empty array of checker "
+                "objects"
             )
-    return payload
+    return copy.deepcopy(checkers)
 
 
 DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = load_default_static_check_config()
@@ -262,13 +285,16 @@ class SchemaNode:
 
 def _entry_fields() -> tuple[SchemaNode, ...]:
     """!
-    @brief Build the fixed field set of one static-check dictionary entry (SRS-540).
+    @brief Build the fixed field set of one static-check checker entry (SRS-540).
     @return {tuple[SchemaNode, ...]} Ordered `module`, `cmd`, `params`, `scan-by-dir`,
-      `config-file`, `config-args`, and `file-args` field nodes.
-    @details The three trailing optional fields declare the SRS-649 config-file scan
-      invocation: `config-file` enables the capability, `config-args` carries the
-      project-scoped invocation tokens, and `file-args` carries the per-file fallback
-      parameters (SRS-252, SRS-649, SRS-654).
+      `scan-by-crate`, `scan-by-config`, `config-scan-args`, and `config-fallback-args`
+      field nodes.
+    @details The three boolean flags declare the SRS-784 declarative scan modes with
+      default `false` (per-file scan); `config-scan-args` carries the project-scoped
+      invocation tokens whose SRS-786-discovered target drives the SRS-650 config-file
+      scan, and `config-fallback-args` carries the SRS-653/SRS-654 batched per-file
+      fallback parameters. The legacy `config-file`/`config-args`/`file-args` fields are
+      removed and rejected (SRS-782).
     """
     return (
         SchemaNode(
@@ -313,16 +339,23 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             example="true",
         ),
         SchemaNode(
-            token="config-file",  # nosec B106
-            kind=KIND_STRING,
-            description="Project-managed configuration file enabling config-file scan dispatch.",
-            constraints="non-empty; enables the SRS-649 config-file scan capability",
-            non_empty=True,
+            token="scan-by-crate",  # nosec B106
+            kind=KIND_BOOLEAN,
+            description="Crate-level project-unit scan execution mode (SRS-785).",
+            constraints="effective only for crate-level cmds (cargo, dotnet)",
             optional=True,
-            example="tsconfig.json",
+            example="true",
         ),
         SchemaNode(
-            token="config-args",  # nosec B106
+            token="scan-by-config",  # nosec B106
+            kind=KIND_BOOLEAN,
+            description="Project configuration-file scan execution mode (SRS-649).",
+            constraints="",
+            optional=True,
+            example="true",
+        ),
+        SchemaNode(
+            token="config-scan-args",  # nosec B106
             kind=KIND_ARRAY,
             description="Tokens appended after params in the SRS-650 project-scoped config-file invocation.",
             type_label="Array[String]",
@@ -337,9 +370,9 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             ),
         ),
         SchemaNode(
-            token="file-args",  # nosec B106
+            token="config-fallback-args",  # nosec B106
             kind=KIND_ARRAY,
-            description="Per-file fallback parameters appended when the configuration file is missing (SRS-654).",
+            description="Batched per-file fallback tokens appended when the configuration file is missing (SRS-654).",
             type_label="Array[String]",
             constraints="",
             optional=True,
@@ -347,7 +380,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             item=SchemaNode(
                 token="",  # nosec B106
                 kind=KIND_STRING,
-                description="One per-file fallback argument.",
+                description="One batched per-file fallback argument.",
                 non_empty=False,
             ),
         ),
@@ -357,22 +390,40 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
 _STATIC_CHECK_ENTRY = SchemaNode(
     token="",  # nosec B106
     kind=KIND_DICTIONARY,
-    description="One static-check entry.",
+    description="One static-check checker entry.",
     type_label="Dictionary",
-    constraints="fields: module, cmd, params, scan-by-dir, config-file, config-args, file-args",
+    constraints="fields: module, cmd, params, scan-by-dir, scan-by-crate, scan-by-config, config-scan-args, config-fallback-args",
     fields=_entry_fields(),
 )
-"""! @brief Fixed-schema dictionary describing one static-check entry (SRS-540)."""
+"""! @brief Fixed-schema dictionary describing one static-check checker entry (SRS-540)."""
 
-_STATIC_CHECK_ENTRY_ARRAY = SchemaNode(
+_STATIC_CHECK_LANGUAGE = SchemaNode(
     token="",  # nosec B106
-    kind=KIND_ARRAY,
-    description="Ordered static-check entries for one canonical language.",
-    type_label="Array[Dictionary]",
-    constraints="",
-    item=_STATIC_CHECK_ENTRY,
+    kind=KIND_DICTIONARY,
+    description="One canonical language static-check configuration (SRS-781).",
+    type_label="Dictionary",
+    constraints="fields: enabled, checkers",
+    fields=(
+        SchemaNode(
+            token="enabled",  # nosec B106
+            kind=KIND_STRING,
+            description="Language enablement flag; disable skips every language checker.",
+            constraints="enum: enable, disable",
+            non_empty=True,
+            enum=("enable", "disable"),
+            example="enable",
+        ),
+        SchemaNode(
+            token="checkers",  # nosec B106
+            kind=KIND_ARRAY,
+            description="Ordered static-check checker entries for the language.",
+            type_label="Array[Dictionary]",
+            constraints="non-empty",
+            item=_STATIC_CHECK_ENTRY,
+        ),
+    ),
 )
-"""! @brief Array of static-check entries stored under one canonical language key (SRS-540)."""
+"""! @brief Fixed-schema dictionary describing one static-check language object (SRS-781)."""
 
 CONFIG_SECTION = SchemaNode(
     token="Configuration",  # nosec B106
@@ -436,11 +487,14 @@ CONFIG_SECTION = SchemaNode(
             token="static-check",  # nosec B106
             kind=KIND_MAP,
             description="Static-check tools keyed by canonical language name.",
-            type_label="Map[String, Array[Dictionary]]",
+            type_label="Map[String, Dictionary]",
             constraints="",
-            default=DEFAULT_STATIC_CHECK,
+            default={
+                lang: {"enabled": "enable", "checkers": copy.deepcopy(entries)}
+                for lang, entries in DEFAULT_STATIC_CHECK.items()
+            },
             key_enum=STATIC_CHECK_LANGUAGES,
-            item=_STATIC_CHECK_ENTRY_ARRAY,
+            item=_STATIC_CHECK_LANGUAGE,
             scope=SCOPE_PROJECT,
         ),
         SchemaNode(

@@ -65,9 +65,10 @@ from usereq.static_check import (
     STATIC_CHECK_EXT_TO_LANG,
     STATIC_CHECK_LANG_CANONICAL,
     audit_static_check_installation,
-    entry_config_file_scan_allows,
-    entry_config_file_scan_spec,
+    entry_config_scan_allows,
+    entry_config_scan_spec,
     entry_multi_path_capable,
+    entry_scan_by_crate,
     entry_scan_by_dir,
     entry_single_dispatch,
 )
@@ -232,7 +233,7 @@ class TestPreFlightFailureDiagnostic(unittest.TestCase):
 
 _COMMAND_REPORT_HEADER_RE = re.compile(
     r"^# Static-Check\(Command\[(?P<cmd>[^\]]+)\]"
-    r" \((?P<scan>scan-by-config|scan-by-dir|scan-by-file)\)\): (?P<argv>.*)$"
+    r" \((?P<scan>scan-by-config|scan-by-dir|scan-by-crate|scan-by-file)\)\): (?P<argv>.*)$"
 )
 """!
 @brief Regex extracting the `cmd` token, the SRS-699 scan-type token, and the executed argv
@@ -365,18 +366,24 @@ def expected_per_file_argv(entry: dict[str, Any], filepath: str) -> list[str]:
     @brief Compose the expected per-file checker argv of one entry (SRS-673 evidence).
     @param entry {Dict[str, Any]} Entry mapping with `"cmd"` and optional `"params"`.
     @param filepath {str} Absolute input file path appended by per-file dispatch.
-    @return {List[str]} Expected argv: `[cmd, *params, *file-args, filepath]`, where
-      `file-args` come from the SRS-649 config-file scan specification (SRS-654) when the
-      entry is config-file-scan capable; Command `cargo` entries dispatch crate-level
-      `[cmd, *params]` without the input path (SRS-632).
+    @return {List[str]} Expected argv: entries with effective SRS-785 scan-by-crate mode
+      dispatch `[cmd, *params]` without the input path (SRS-632, SRS-785); SRS-649
+      config-file-scan-capable entries dispatch the SRS-654 batched fallback form
+      `[cmd, *params, *config-fallback-args, filepath]` with the `tsc` `--ignoreConfig`
+      pseudo-parameter stripped; every other entry dispatches
+      `[cmd, *params, filepath]`.
     """
     cmd = str(entry["cmd"])
     params = [str(param) for param in entry.get("params", [])]
-    if cmd.strip().lower() == "cargo":
+    if entry_scan_by_crate(entry):
         return [cmd, *params]
-    spec = entry_config_file_scan_spec(entry)
-    file_args = [str(arg) for arg in spec["file-args"]] if spec else []
-    return [cmd, *params, *file_args, filepath]
+    spec = entry_config_scan_spec(entry)
+    if spec is not None:
+        args = [*params, *[str(arg) for arg in spec["config-fallback-args"]]]
+        if cmd.strip().lower() == "tsc":
+            args = [arg for arg in args if arg != "--ignoreConfig"]
+        return [cmd, *args, filepath]
+    return [cmd, *params, filepath]
 
 
 class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
@@ -425,7 +432,10 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
                 {
                     "src-dir": ["src"],
                     "tests-dir": "tests",
-                    "static-check": ACTIVATION_STATIC_CHECK_CONFIG,
+                    "static-check": {
+                        lang: {"enabled": "enable", "checkers": entries}
+                        for lang, entries in ACTIVATION_STATIC_CHECK_CONFIG.items()
+                    },
                 }
             ),
             encoding="utf-8",
@@ -569,7 +579,8 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
     @brief SRS-694/SRS-695/SRS-697: unmocked `static-check` project-scan activation coverage.
     @details Runs `run_project_static_check_cmd` against the fixture project and asserts
       the SRS-673 header evidence per SRS-655 dispatch priority: config-file entries once
-      per run (SRS-650, SRS-651), multi-path-capable `scan-by-dir` entries once per run
+      per run (SRS-650, SRS-651), SRS-785 crate entries once per run from the project
+      base (SRS-632, SRS-785), multi-path-capable `scan-by-dir` entries once per run
       carrying every scan root (SRS-588, SRS-646, SRS-702, SRS-703), crate-level
       `scan-by-dir` entries once per run anchored at the first qualifying root (SRS-633,
       SRS-648), other `scan-by-dir` entries once per scan root (SRS-588, SRS-646), per-file
@@ -593,9 +604,10 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
         """!
         @brief Resolve the SRS-655 dispatch mode of every configured cmd token.
         @param project {Path} Project base for the SRS-650 config-file probe.
-        @return {Dict[str, str]} Mapping `cmd` -> `"config-file"` | `"directory"` |
-          `"per-file"`; the mode is a property of the `cmd` capability tables
-          (SRS-584, SRS-649), so all entries sharing one cmd share one mode.
+        @return {Dict[str, str]} Mapping `cmd` -> `"config-file"` | `"crate"` |
+          `"directory"` | `"per-file"`; the mode is a property of the entry declarative
+          flags and `cmd` capability tables (SRS-649, SRS-784, SRS-785), so all entries
+          sharing one cmd share one mode.
         """
         modes: dict[str, str] = {}
         for entries in ACTIVATION_STATIC_CHECK_CONFIG.values():
@@ -603,8 +615,10 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
                 cmd = str(entry["cmd"])
                 if cmd in modes:
                     continue
-                if entry_config_file_scan_allows(entry, project):
+                if entry_config_scan_allows(entry, project):
                     modes[cmd] = "config-file"
+                elif entry_scan_by_crate(entry):
+                    modes[cmd] = "crate"
                 elif entry_scan_by_dir(entry):
                     modes[cmd] = "directory"
                 else:
@@ -641,11 +655,16 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
                 counter = expected.setdefault(cmd, {})
                 mode = modes[cmd]
                 if mode == "config-file":
-                    spec = entry_config_file_scan_spec(entry)
+                    spec = entry_config_scan_spec(entry)
                     assert spec is not None  # nosec B101
                     argv = display_header_tokens(
-                        [cmd, *params, *[str(arg) for arg in spec["config-args"]]]
+                        [cmd, *params, *[str(arg) for arg in spec["config-scan-args"]]]
                     )
+                    counter[argv] = counter.get(argv, 0) + 1
+                elif mode == "crate":
+                    # SRS-785: crate entries dispatch exactly one [cmd, *params]
+                    # invocation per run from the project base (SRS-632, SRS-785).
+                    argv = display_header_tokens([cmd, *params])
                     counter[argv] = counter.get(argv, 0) + 1
                 elif mode == "directory":
                     if entry_multi_path_capable(entry):
@@ -829,7 +848,7 @@ class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
         dir_capable_by_language: dict[str, list[dict[str, Any]]] = {}
         for language, entries in ACTIVATION_STATIC_CHECK_CONFIG.items():
             for entry in entries:
-                if entry_scan_by_dir(entry) and str(entry["cmd"]) != "cargo":
+                if entry_scan_by_dir(entry) and not entry_scan_by_crate(entry):
                     dir_capable_by_language.setdefault(language, []).append(entry)
         self.assertTrue(dir_capable_by_language)
         for language, entries in dir_capable_by_language.items():
@@ -851,7 +870,8 @@ class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
 
     def test_crate_level_entries_omit_file_path(self) -> None:
         """!
-        @brief SRS-696: Command `cargo` entries keep the crate-level argv form (SRS-632).
+        @brief SRS-696/SRS-785: scan-by-crate entries keep the crate-level argv form
+          (SRS-632, SRS-785).
         expected_output: each Rust entry header argv equals the SRS-673 lossy display
         projection of `[cmd, *params]` exactly once, with no sample path token.
         @details SRS-673 renders every command-report header as the executed argv

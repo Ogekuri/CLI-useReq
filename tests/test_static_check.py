@@ -20,8 +20,9 @@
     (SRS-631..SRS-635)
   - Configured-but-unavailable checker skip semantics and SRS-643 project-local bin fallback
     in per-file and directory dispatch (SRS-427, SRS-428, SRS-429, SRS-645)
-  - Config-file scan capability resolution, project-scoped dispatch, per-file fallback
-    parameters, missing-config-file warning, and dispatch priority (SRS-619, SRS-649..SRS-656)
+  - Config-file scan capability resolution via `scan-by-config`/`config-scan-args`,
+    project-scoped dispatch, the batched `config-fallback-args` fallback,
+    missing-config-file warning, and dispatch priority (SRS-619, SRS-649..SRS-656, SRS-786)
   - --enable-static-check config persistence (SRS-262)
   - Language name case-insensitivity (SRS-262)
   - fail_only mode suppressing output on pass (SRS-247)
@@ -53,6 +54,7 @@ from usereq.static_check import (
     _contains_shell_operator,
     _resolve_files,
     _strip_quote_delimiters,
+    dispatch_static_check_fallback_files,
     dispatch_static_check_for_file,
     parse_enable_static_check,
     run_static_check,
@@ -113,6 +115,24 @@ class GlobalConfigIsolatedTestCase(unittest.TestCase):
     def write_project_config(self, payload: dict) -> None:
         """Write the project-local configuration file `<project>/.usereq.config`."""
         self.config_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    @staticmethod
+    def _wrap_sc(sc_config: dict) -> dict:
+        """!
+        @brief Wrap lang -> entry-list maps into the SRS-781 language-object schema.
+        @param sc_config {dict} Static-check mapping under construction; values that are
+          already SRS-781 objects pass through unchanged.
+        @return {dict} Mapping whose values are `{"enabled": "enable", "checkers":
+          [entries]}` objects per SRS-781.
+        """
+        return {
+            lang: (
+                value
+                if isinstance(value, dict) and "checkers" in value
+                else {"enabled": "enable", "checkers": value}
+            )
+            for lang, value in sc_config.items()
+        }
 
 
 class TestResolveFiles(unittest.TestCase):
@@ -1345,7 +1365,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             "docs-dir": "docs",
             "tests-dir": "tests",
             "src-dir": ["src"],
-            "static-check": sc_config,
+            "static-check": self._wrap_sc(sc_config),
         }
         self.write_project_config(payload)
 
@@ -1605,7 +1625,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
             "src-dir": ["src"],
         }
         if sc_config:
-            payload["static-check"] = sc_config
+            payload["static-check"] = self._wrap_sc(sc_config)
         self.write_project_config(payload)
 
     @staticmethod
@@ -1666,7 +1686,12 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         self._write_config(
             {
                 "Python": [
-                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
+                    {
+                        "module": "Command",
+                        "cmd": "pyright",
+                        "params": ["--outputjson"],
+                        "scan-by-dir": True,
+                    },
                     {"module": "Command", "cmd": "mytool"},
                 ]
             }
@@ -1817,9 +1842,10 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
     def test_static_check_runs_all_entries_for_language_in_order(self) -> None:
         """!
         @brief Project scan dispatches dir-capable entries per multi-path capability and per-file entries per file.
-        @details SRS-584/SRS-585/SRS-702/SRS-703: `cppcheck` resolves scan-by-dir=true and is
-          multi-path capable (one multi-root directory dispatch carrying the qualifying src
-          root); `clang-format` resolves false (per-file dispatch). Entry order preserved.
+        @details SRS-584/SRS-585/SRS-702/SRS-703/SRS-784: `cppcheck` carries the explicit
+          `"scan-by-dir": true` flag and is multi-path capable (one multi-root directory
+          dispatch carrying the qualifying src root); `clang-format` resolves false
+          (per-file dispatch). Entry order preserved.
         """
         from usereq import cli
 
@@ -1827,7 +1853,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         self._write_config(
             {
                 "Python": [
-                    {"module": "Command", "cmd": "cppcheck"},
+                    {"module": "Command", "cmd": "cppcheck", "scan-by-dir": True},
                     {
                         "module": "Command",
                         "cmd": "clang-format",
@@ -2042,11 +2068,14 @@ class TestScanByDirResolution(unittest.TestCase):
 
     def test_entry_resolution_stored_overrides_default(self) -> None:
         """!
-        @brief Stored booleans override the capability default; absent values use it (SRS-585).
+        @brief Stored booleans drive the effective directory-scan mode; absent or
+          non-boolean values resolve false (SRS-585, SRS-784).
         """
         from usereq.static_check import entry_scan_by_dir
 
-        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}), True)
+        self.assertIs(
+            entry_scan_by_dir({"module": "Command", "cmd": "pyright", "scan-by-dir": True}), True
+        )
         self.assertIs(
             entry_scan_by_dir({"module": "Command", "cmd": "pyright", "scan-by-dir": False}), False
         )
@@ -2055,8 +2084,12 @@ class TestScanByDirResolution(unittest.TestCase):
             entry_scan_by_dir({"module": "Command", "cmd": "node", "scan-by-dir": True}),
             True,
         )
-        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "cppcheck"}), True)
-        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "eslint"}), True)
+        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "cppcheck"}), False)
+        self.assertIs(entry_scan_by_dir({"module": "Command", "cmd": "eslint"}), False)
+        self.assertIs(
+            entry_scan_by_dir({"module": "Command", "cmd": "ruff", "scan-by-dir": "yes"}),
+            False,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -2256,14 +2289,20 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
 
         self.assertIs(static_check_dir_scan_default("Command", "cargo"), True)
 
-    def test_cargo_per_file_dispatch_is_crate_level(self) -> None:
+    def test_scan_by_crate_flag_dispatches_crate_level_from_project_base(self) -> None:
         """!
-        @brief Per-file cargo dispatch runs `<cmd> [params...]` with cwd at the file parent (SRS-632).
-        @details expected_output: rc 0; command `['cargo', 'clippy']`; kwargs cwd equals the
-          input file's parent directory; no filepath token in the command vector.
+        @brief SRS-632/SRS-785: scan-by-crate entries dispatch `<cmd> [params...]` once
+          with cwd at the project base and no input target.
+        @details expected_output: rc 0; command `['cargo', 'clippy']`; kwargs cwd equals
+          the project base; no filepath token in the command vector.
         """
-        crate = self.tmp / "crate"
-        f = _make_temp_file(crate, "main.rs", content="fn main() {}\n")
+        f = _make_temp_file(self.tmp, "main.rs", content="fn main() {}\n")
+        entry = {
+            "module": "Command",
+            "cmd": "cargo",
+            "params": ["clippy"],
+            "scan-by-crate": True,
+        }
         with (
             patch("shutil.which", return_value="/usr/bin/cargo"),
             patch(
@@ -2271,13 +2310,32 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                 return_value=self._passing_result(),
             ) as mock_run,
         ):
+            rc = dispatch_static_check_for_file(
+                str(f), entry, fail_only=True, project_base=self.tmp
+            )
+        self.assertEqual(rc, 0)
+        self.assertEqual(mock_run.call_args.args[0], ["cargo", "clippy"])
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(self.tmp))
+
+    def test_crate_flag_on_non_crate_cmd_dispatches_per_file(self) -> None:
+        """!
+        @brief SRS-785: `"scan-by-crate": true` on a non-crate-level cmd keeps per-file
+          dispatch with the input target appended.
+        """
+        f = _make_temp_file(self.tmp, "main.py", content="x = 1\n")
+        with (
+            patch("shutil.which", return_value="/usr/bin/mytool"),
+            patch(
+                "usereq.static_check.subprocess.run",
+                return_value=self._passing_result(),
+            ) as mock_run,
+        ):
             checker = StaticCheckCommand(
-                cmd="cargo", inputs=[str(f)], extra_args=["clippy"], fail_only=True
+                cmd="mytool", inputs=[str(f)], extra_args=["--all"], fail_only=True
             )
             rc = checker.run()
         self.assertEqual(rc, 0)
-        self.assertEqual(mock_run.call_args.args[0], ["cargo", "clippy"])
-        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(crate))
+        self.assertEqual(mock_run.call_args.args[0], ["mytool", "--all", str(f)])
 
     def test_cargo_directory_scan_is_crate_level_without_exclusions(self) -> None:
         """!
@@ -2305,15 +2363,20 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
 
     def test_pipe_operator_argv_executes_through_os_shell(self) -> None:
         """!
-        @brief SRS-713 pipe-operator argv executes through the OS shell with cwd at the
-          input file's parent directory (SRS-632).
+        @brief SRS-713/SRS-785 pipe-operator argv of a scan-by-crate entry executes through
+          the OS shell with cwd at the project base.
         @details expected_output: rc 0; subprocess.run receives the `/bin/sh -c` argument
           vector carrying the composed command line
           `cargo geiger --locked --quiet || true`, no `shell` keyword argument, and the
-          crate parent working directory; no filepath token is appended.
+          project-base working directory; no filepath token is appended.
         """
-        crate = self.tmp / "crate"
-        f = _make_temp_file(crate, "main.rs", content="fn main() {}\n")
+        f = _make_temp_file(self.tmp, "main.rs", content="fn main() {}\n")
+        entry = {
+            "module": "Command",
+            "cmd": "cargo",
+            "params": ["geiger", "--locked", "--quiet", "||", "true"],
+            "scan-by-crate": True,
+        }
         with (
             patch("shutil.which", return_value="/usr/bin/cargo"),
             patch(
@@ -2321,35 +2384,30 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                 return_value=self._passing_result(),
             ) as mock_run,
         ):
-            checker = StaticCheckCommand(
-                cmd="cargo",
-                inputs=[str(f)],
-                extra_args=["geiger", "--locked", "--quiet", "||", "true"],
-                fail_only=True,
+            rc = dispatch_static_check_for_file(
+                str(f), entry, fail_only=True, project_base=self.tmp
             )
-            rc = checker.run()
         self.assertEqual(rc, 0)
         self.assertEqual(
             mock_run.call_args.args[0],
             ["/bin/sh", "-c", "cargo geiger --locked --quiet || true"],
         )
         self.assertNotIn("shell", mock_run.call_args.kwargs)
-        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(crate))
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(self.tmp))
 
     def test_redirection_pipeline_argv_executes_through_os_shell(self) -> None:
         """!
-        @brief SRS-739/SRS-631 geiger redirection+pipe argv executes through the OS
-          shell with pipeline exit-code semantics (SRS-740).
+        @brief SRS-739/SRS-631/SRS-785 geiger redirection+pipe argv of a scan-by-crate
+          entry executes through the OS shell with pipeline exit-code semantics (SRS-740).
         @details expected_output: subprocess.run receives the `/bin/sh -c` argument
           vector carrying the composed command line `cargo geiger --locked --quiet
           --output-format GitHubMarkdown --color never 2>&1 | awk '1; tolower($0) ~
           /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END
           {exit e}'`; the shell pipeline exit code is consumed as the checker exit
-          code; no `shell` keyword argument is used; the crate parent working
-          directory anchors the invocation and no filepath token is appended (SRS-632).
+          code; no `shell` keyword argument is used; the project-base working directory
+          anchors the invocation and no filepath token is appended (SRS-632, SRS-785).
         """
-        crate = self.tmp / "crate"
-        f = _make_temp_file(crate, "main.rs", content="fn main() {}\n")
+        f = _make_temp_file(self.tmp, "main.rs", content="fn main() {}\n")
         pipeline = (
             "cargo geiger --locked --quiet --output-format GitHubMarkdown --color never"
             " 2>&1 | awk '1; tolower($0) ~ /error/ && tolower($0) !~"
@@ -2359,6 +2417,24 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
         failing_result.returncode = 1
         failing_result.stdout = ""
         failing_result.stderr = ""
+        entry = {
+            "module": "Command",
+            "cmd": "cargo",
+            "params": [
+                "geiger",
+                "--locked",
+                "--quiet",
+                "--output-format",
+                "GitHubMarkdown",
+                "--color",
+                "never",
+                "2>&1",
+                "|",
+                "awk",
+                "'1; tolower($0) ~ /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'",
+            ],
+            "scan-by-crate": True,
+        }
         with (
             patch("shutil.which", return_value="/usr/bin/cargo"),
             patch(
@@ -2366,29 +2442,13 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                 return_value=failing_result,
             ) as mock_run,
         ):
-            checker = StaticCheckCommand(
-                cmd="cargo",
-                inputs=[str(f)],
-                extra_args=[
-                    "geiger",
-                    "--locked",
-                    "--quiet",
-                    "--output-format",
-                    "GitHubMarkdown",
-                    "--color",
-                    "never",
-                    "2>&1",
-                    "|",
-                    "awk",
-                    "'1; tolower($0) ~ /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'",
-                ],
-                fail_only=True,
+            rc = dispatch_static_check_for_file(
+                str(f), entry, fail_only=True, project_base=self.tmp
             )
-            rc = checker.run()
         self.assertEqual(rc, 1)
         self.assertEqual(mock_run.call_args.args[0], ["/bin/sh", "-c", pipeline])
         self.assertNotIn("shell", mock_run.call_args.kwargs)
-        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(crate))
+        self.assertEqual(mock_run.call_args.kwargs.get("cwd"), str(self.tmp))
 
     def test_rust_default_entries_resolve_cargo_clippy_and_geiger(self) -> None:
         """!
@@ -2421,6 +2481,7 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                         "-D",
                         "warnings",
                     ],
+                    "scan-by-crate": True,
                 },
                 {
                     "module": "Command",
@@ -2438,6 +2499,7 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
                         "awk",
                         "'1; tolower($0) ~ /error/ && tolower($0) !~ /^error: found [0-9]+ warnings?$/ {e=1} END {exit e}'",
                     ],
+                    "scan-by-crate": True,
                 },
             ],
         )
@@ -2730,7 +2792,7 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
             "docs-dir": "docs",
             "tests-dir": "tests",
             "src-dir": ["src"],
-            "static-check": sc_config,
+            "static-check": self._wrap_sc(sc_config),
         }
         self.write_project_config(payload)
 
@@ -2765,7 +2827,18 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
         """
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
-        self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]})
+        self._write_config(
+            {
+                "Python": [
+                    {
+                        "module": "Command",
+                        "cmd": "pyright",
+                        "params": ["--outputjson"],
+                        "scan-by-dir": True,
+                    }
+                ]
+            }
+        )
         rc, mock_dir_multi, mock_dir_single, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
         self.assertEqual(mock_dir_multi.call_count, 1)
@@ -2834,7 +2907,18 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
         _make_temp_file(self.tmp / "src", "main.py")
         _make_temp_file(self.tmp / "tests", "test_main.py")
         _make_temp_file(fixtures_dir, "fixture_python.py")
-        self._write_config({"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]})
+        self._write_config(
+            {
+                "Python": [
+                    {
+                        "module": "Command",
+                        "cmd": "pyright",
+                        "params": ["--outputjson"],
+                        "scan-by-dir": True,
+                    }
+                ]
+            }
+        )
         rc, mock_dir_multi, mock_dir_single, mock_file = self._run_static_check()
         self.assertEqual(rc, 0)
         self.assertEqual(mock_dir_multi.call_count, 1)
@@ -2868,9 +2952,13 @@ class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
                 "docs-dir": "docs",
                 "tests-dir": "tests",
                 "src-dir": ["src"],
-                "static-check": {
-                    "Python": [{"module": "Command", "cmd": "pyright", "scan-by-dir": True}]
-                },
+                "static-check": self._wrap_sc(
+                    {
+                        "Python": [
+                            {"module": "Command", "cmd": "pyright", "scan-by-dir": True}
+                        ]
+                    }
+                ),
             }
         )
         with (
@@ -2899,9 +2987,9 @@ class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
 
 class TestConfigFileScanResolution(unittest.TestCase):
     """!
-    @brief Level 0 tests for config-file scan capability resolution (SRS-649).
-    @details Pure-function tests over `entry_config_file_scan_spec` and
-      `entry_config_file_scan_allows`; no subprocess executes.
+    @brief Level 0 tests for config-file scan capability resolution (SRS-649, SRS-786).
+    @details Pure-function tests over `entry_config_scan_spec`, `entry_config_scan_file`,
+      and `entry_config_scan_allows`; no subprocess executes.
     """
 
     def setUp(self) -> None:
@@ -2916,88 +3004,121 @@ class TestConfigFileScanResolution(unittest.TestCase):
 
     def test_tsc_resolves_config_file_spec(self) -> None:
         """!
-        @brief A config-file-capable entry resolves its declared scan spec (SRS-649).
-        expected_output: spec dict `{"config-file": "tsconfig.json", "config-args":
-          ["-p", "tsconfig.json"], "file-args": ["--ignoreConfig", "--skipLibCheck"]}`.
+        @brief A scan-by-config-capable entry resolves its declared scan spec (SRS-649, SRS-786).
+        expected_output: spec dict `{"config-file": "tsconfig.json", "config-scan-args":
+          ["-p", "tsconfig.json"], "config-fallback-args": ["--ignoreConfig",
+          "--skipLibCheck"]}`.
         """
-        from usereq.static_check import entry_config_file_scan_spec
+        from usereq.static_check import entry_config_scan_spec
 
         cfg = {
             "module": "Command",
             "cmd": "tsc",
-            "config-file": "tsconfig.json",
-            "config-args": ["-p", "tsconfig.json"],
-            "file-args": ["--ignoreConfig", "--skipLibCheck"],
+            "scan-by-config": True,
+            "config-scan-args": ["-p", "tsconfig.json"],
+            "config-fallback-args": ["--ignoreConfig", "--skipLibCheck"],
         }
-        spec = entry_config_file_scan_spec(cfg)
+        spec = entry_config_scan_spec(cfg)
         assert spec is not None  # nosec B101
         self.assertEqual(spec["config-file"], "tsconfig.json")
-        self.assertEqual(spec["config-args"], ["-p", "tsconfig.json"])
-        self.assertEqual(spec["file-args"], ["--ignoreConfig", "--skipLibCheck"])
+        self.assertEqual(spec["config-scan-args"], ["-p", "tsconfig.json"])
+        self.assertEqual(spec["config-fallback-args"], ["--ignoreConfig", "--skipLibCheck"])
 
     def test_non_capable_entries_resolve_no_spec(self) -> None:
         """!
-        @brief Non-Command module tokens and unknown cmd values resolve no spec (SRS-649).
-        expected_output: `None` for a non-Command module token and Command `pyright`/`eslint`/`node`/`cargo`.
+        @brief Non-Command modules and entries without the scan-by-config flag resolve no
+          spec (SRS-649).
+        expected_output: `None` for a non-Command module token, for Command entries
+          without `"scan-by-config": true`, and for a flagged Command entry with no `cmd`.
         """
-        from usereq.static_check import entry_config_file_scan_spec
+        from usereq.static_check import entry_config_scan_spec
 
-        self.assertIsNone(entry_config_file_scan_spec({"module": "Legacy"}))
+        self.assertIsNone(entry_config_scan_spec({"module": "Legacy"}))
         self.assertIsNone(
-            entry_config_file_scan_spec(
+            entry_config_scan_spec(
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
             )
         )
-        self.assertIsNone(entry_config_file_scan_spec({"module": "Command", "cmd": "mytool"}))
+        self.assertIsNone(entry_config_scan_spec({"module": "Command", "cmd": "mytool"}))
         self.assertIsNone(
-            entry_config_file_scan_spec({"module": "Command", "cmd": "eslint"})
-        )
-        self.assertIsNone(
-            entry_config_file_scan_spec({"module": "Command", "cmd": "node"})
-        )
-        self.assertIsNone(
-            entry_config_file_scan_spec({"module": "Command", "cmd": "cargo"})
-        )
-
-    def test_blank_config_file_and_non_array_token_fields(self) -> None:
-        """!
-        @brief SRS-649 boundary cases for the declared config-file scan fields.
-        expected_output: `None` when `config-file` is missing or blank; empty
-          `config-args`/`file-args` lists when those fields are absent or non-array.
-        """
-        from usereq.static_check import entry_config_file_scan_spec
-
-        self.assertIsNone(
-            entry_config_file_scan_spec(
-                {"module": "Command", "cmd": "tsc", "config-file": "   "}
+            entry_config_scan_spec(
+                {
+                    "module": "Command",
+                    "cmd": "tsc",
+                    "scan-by-config": False,
+                    "config-scan-args": ["-p", "tsconfig.json"],
+                }
             )
         )
-        spec = entry_config_file_scan_spec(
+        self.assertIsNone(
+            entry_config_scan_spec({"module": "Command", "scan-by-config": True})
+        )
+
+    def test_target_file_discovery_and_non_array_token_fields(self) -> None:
+        """!
+        @brief SRS-786 discovery and boundary cases for the declared scan fields.
+        expected_output: the token after `-p`/`--project` wins; a trailing flag token
+          without follower resolves `None`; absent or non-array `config-scan-args`/
+          `config-fallback-args` resolve empty token lists and an undiscoverable target.
+        """
+        from usereq.static_check import entry_config_scan_file, entry_config_scan_spec
+
+        self.assertIsNone(
+            entry_config_scan_file({"module": "Command", "cmd": "tsc"})
+        )
+        self.assertEqual(
+            entry_config_scan_file(
+                {"config-scan-args": ["--project", "web/tsconfig.json"]}
+            ),
+            "web/tsconfig.json",
+        )
+        self.assertIsNone(entry_config_scan_file({"config-scan-args": ["-p"]}))
+        self.assertIsNone(entry_config_scan_file({"config-scan-args": "not-an-array"}))
+        spec = entry_config_scan_spec(
             {
                 "module": "Command",
                 "cmd": "tsc",
-                "config-file": "tsconfig.json",
-                "config-args": "not-an-array",
-                "file-args": 7,
+                "scan-by-config": True,
+                "config-scan-args": "not-an-array",
+                "config-fallback-args": 7,
             }
         )
         assert spec is not None  # nosec B101
-        self.assertEqual(spec["config-args"], [])
-        self.assertEqual(spec["file-args"], [])
+        self.assertIsNone(spec["config-file"])
+        self.assertEqual(spec["config-scan-args"], [])
+        self.assertEqual(spec["config-fallback-args"], [])
 
     def test_allows_true_only_when_config_file_exists(self) -> None:
         """!
-        @brief Capability resolves allowed exactly when tsconfig.json exists (SRS-650, SRS-653).
-        expected_output: True with the project-managed file present; False when missing or
-          when the project base is None.
+        @brief Capability resolves allowed exactly when the discovered target file exists
+          (SRS-650, SRS-653, SRS-786).
+        expected_output: True with the project-managed file present; False when missing,
+          when the project base is None, or when the target file is undiscoverable.
         """
-        from usereq.static_check import entry_config_file_scan_allows
+        from usereq.static_check import entry_config_scan_allows
 
-        cfg = {"module": "Command", "cmd": "tsc", "config-file": "tsconfig.json"}
-        self.assertIs(entry_config_file_scan_allows(cfg, self.tmp), False)
+        cfg = {
+            "module": "Command",
+            "cmd": "tsc",
+            "scan-by-config": True,
+            "config-scan-args": ["-p", "tsconfig.json"],
+        }
+        self.assertIs(entry_config_scan_allows(cfg, self.tmp), False)
         (self.tmp / "tsconfig.json").write_text("{}", encoding="utf-8")
-        self.assertIs(entry_config_file_scan_allows(cfg, self.tmp), True)
-        self.assertIs(entry_config_file_scan_allows(cfg, None), False)
+        self.assertIs(entry_config_scan_allows(cfg, self.tmp), True)
+        self.assertIs(entry_config_scan_allows(cfg, None), False)
+        self.assertIs(
+            entry_config_scan_allows(
+                {
+                    "module": "Command",
+                    "cmd": "tsc",
+                    "scan-by-config": True,
+                    "config-scan-args": ["--noEmit"],
+                },
+                self.tmp,
+            ),
+            False,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -3128,54 +3249,53 @@ class TestConfigFileScanCommand(unittest.TestCase):
         mock_run.assert_not_called()
         mock_print.assert_not_called()
 
-    def test_per_file_tsc_dispatch_appends_fallback_params(self) -> None:
+    def test_batched_fallback_dispatch_appends_config_fallback_args(self) -> None:
         """!
-        @brief Per-file dispatch appends the entry-declared `"file-args"` (SRS-654).
-        expected_output: argv `tsc --noEmit --ignoreConfig --types node --module nodenext
-          --moduleResolution nodenext --target es2022 --skipLibCheck <file>`.
+        @brief SRS-653/SRS-654: the batched fallback dispatches one project-scoped invocation
+          appending the entry-declared `"config-fallback-args"` and stripping the `tsc`
+          `--ignoreConfig` pseudo-parameter.
+        expected_output: argv `tsc --noEmit --types node --skipLibCheck <file1> <file2>`
+          with cwd equal to the project base and the `scan-by-file` header token.
         """
-        f = _make_temp_file(self.tmp, "app.ts", "export const x = 1;\n")
+        f1 = _make_temp_file(self.tmp, "app.ts", "export const x = 1;\n")
+        f2 = _make_temp_file(self.tmp, "util.ts", "export const y = 2;\n")
         cfg = {
             "module": "Command",
             "cmd": "tsc",
             "params": ["--noEmit"],
-            "config-file": "tsconfig.json",
-            "config-args": ["-p", "tsconfig.json"],
-            "file-args": [
+            "scan-by-config": True,
+            "config-scan-args": ["-p", "tsconfig.json"],
+            "config-fallback-args": [
                 "--ignoreConfig",
                 "--types",
                 "node",
-                "--module",
-                "nodenext",
-                "--moduleResolution",
-                "nodenext",
-                "--target",
-                "es2022",
                 "--skipLibCheck",
             ],
         }
         with patch("shutil.which", return_value="/usr/bin/tsc"), patch(
             "subprocess.run", return_value=self._make_proc_result(0)
-        ) as mock_run, patch("builtins.print"):
-            rc = dispatch_static_check_for_file(str(f), cfg)
+        ) as mock_run, patch("builtins.print") as mock_print:
+            rc = dispatch_static_check_fallback_files(
+                [str(f1), str(f2)], cfg, project_base=self.tmp, report_commands=True
+            )
         self.assertEqual(rc, 0)
         self.assertEqual(
             mock_run.call_args[0][0],
             [
                 "tsc",
                 "--noEmit",
-                "--ignoreConfig",
                 "--types",
                 "node",
-                "--module",
-                "nodenext",
-                "--moduleResolution",
-                "nodenext",
-                "--target",
-                "es2022",
                 "--skipLibCheck",
-                str(f.resolve()),
+                str(f1.resolve()),
+                str(f2.resolve()),
             ],
+        )
+        self.assertEqual(mock_run.call_args[1].get("cwd"), str(self.tmp))
+        lines = [call.args[0] for call in mock_print.call_args_list]
+        self.assertIn(
+            f"# Static-Check(Command[tsc] (scan-by-file)): tsc --noEmit --types node --skipLibCheck {f1.resolve()} {f2.resolve()}",
+            lines,
         )
 
     def test_per_file_non_capable_cmd_keeps_params(self) -> None:
@@ -3239,7 +3359,7 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
             "docs-dir": "docs",
             "tests-dir": "tests",
             "src-dir": ["src"],
-            "static-check": sc_config,
+            "static-check": self._wrap_sc(sc_config),
         }
         self.write_project_config(payload)
 
@@ -3259,9 +3379,9 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
             "module": "Command",
             "cmd": "tsc",
             "params": ["--noEmit"],
-            "config-file": "tsconfig.json",
-            "config-args": ["-p", "tsconfig.json"],
-            "file-args": ["--ignoreConfig", "--noEmit"],
+            "scan-by-config": True,
+            "config-scan-args": ["-p", "tsconfig.json"],
+            "config-fallback-args": ["--ignoreConfig", "--noEmit"],
         }
         self._write_config({"TypeScript": [tsc_entry]})
         with (
@@ -3287,12 +3407,13 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
         mock_file.assert_not_called()
         mock_dir.assert_not_called()
 
-    def test_missing_config_file_warns_and_falls_back_per_file(self) -> None:
+    def test_missing_config_file_warns_and_falls_back_to_batched_dispatch(self) -> None:
         """!
-        @brief Missing tsconfig.json warns on stderr and falls back to per-file dispatch
-          (SRS-653, SRS-654).
+        @brief Missing tsconfig.json warns on stderr and falls back to exactly one batched
+          per-file fallback invocation (SRS-653, SRS-654).
         expected_output: exit 0, one English stderr warning naming tsconfig.json, one
-          per-file dispatch per selected .ts file, and no config-file or directory dispatch.
+          `dispatch_static_check_fallback_files` call carrying both selected .ts files,
+          and no config-file, per-file, or directory dispatch.
         """
         from usereq import cli
 
@@ -3305,9 +3426,9 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
                         "module": "Command",
                         "cmd": "tsc",
                         "params": ["--noEmit"],
-                        "config-file": "tsconfig.json",
-                        "config-args": ["-p", "tsconfig.json"],
-                        "file-args": ["--ignoreConfig", "--noEmit"],
+                        "scan-by-config": True,
+                        "config-scan-args": ["-p", "tsconfig.json"],
+                        "config-fallback-args": ["--ignoreConfig", "--noEmit"],
                     }
                 ]
             }
@@ -3331,13 +3452,23 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
                 "usereq.static_check.dispatch_static_check_for_file",
                 return_value=0,
             ) as mock_file,
+            patch(
+                "usereq.static_check.dispatch_static_check_fallback_files",
+                return_value=0,
+            ) as mock_fallback,
             patch("builtins.print", side_effect=_capture_print),
         ):
             rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
         self.assertEqual(rc, 0)
         mock_cfg.assert_not_called()
         mock_dir.assert_not_called()
-        self.assertEqual(mock_file.call_count, 2)
+        mock_file.assert_not_called()
+        self.assertEqual(mock_fallback.call_count, 1)
+        self.assertEqual(len(mock_fallback.call_args_list[0].args[0]), 2)
+        self.assertEqual(
+            mock_fallback.call_args_list[0].args[1]["cmd"],
+            "tsc",
+        )
         self.assertTrue(
             any("tsconfig.json not found in project base" in line for line in stderr_lines),
             f"warning missing in stderr lines: {stderr_lines}",
@@ -3362,8 +3493,8 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
                         "module": "Command",
                         "cmd": "tsc",
                         "params": ["--noEmit"],
-                        "config-file": "tsconfig.json",
-                        "config-args": ["-p", "tsconfig.json"],
+                        "scan-by-config": True,
+                        "config-scan-args": ["-p", "tsconfig.json"],
                     }
                 ],
             }
@@ -3475,39 +3606,50 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         from usereq.cli import load_static_check_from_config, save_config
 
         sc = {
-            "Python": [
-                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
-            ]
+            "Python": {
+                "enabled": "enable",
+                "checkers": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                ],
+            }
         }
         save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
         self.assertIn("Python", result)
-        self.assertEqual(result["Python"][0]["module"], "Command")
-        self.assertEqual(result["Python"][0]["cmd"], "pyright")
+        self.assertEqual(result["Python"]["checkers"][0]["module"], "Command")
+        self.assertEqual(result["Python"]["checkers"][0]["cmd"], "pyright")
 
     def test_enable_static_check_command_saves_cmd_and_params(self) -> None:
         """save_config persists Command module with cmd and params for C."""
         from usereq.cli import load_static_check_from_config, save_config
 
         sc = {
-            "C": [
-                {"module": "Command", "cmd": "cppcheck", "params": ["--check-library"]}
-            ]
+            "C": {
+                "enabled": "enable",
+                "checkers": [
+                    {"module": "Command", "cmd": "cppcheck", "params": ["--check-library"]}
+                ],
+            }
         }
         save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
         self.assertIn("C", result)
-        self.assertEqual(result["C"][0]["module"], "Command")
-        self.assertEqual(result["C"][0]["cmd"], "cppcheck")
-        self.assertEqual(result["C"][0]["params"], ["--check-library"])
+        self.assertEqual(result["C"]["checkers"][0]["module"], "Command")
+        self.assertEqual(result["C"]["checkers"][0]["cmd"], "cppcheck")
+        self.assertEqual(result["C"]["checkers"][0]["params"], ["--check-library"])
 
     def test_enable_static_check_multiple_langs(self) -> None:
         """save_config with multiple languages persists all entries."""
         from usereq.cli import load_static_check_from_config, save_config
 
         sc = {
-            "Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}],
-            "C": [{"module": "Command", "cmd": "mytool"}],
+            "Python": {
+                "enabled": "enable",
+                "checkers": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                ],
+            },
+            "C": {"enabled": "enable", "checkers": [{"module": "Command", "cmd": "mytool"}]},
         }
         save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
@@ -3525,10 +3667,15 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         for spec in specs:
             lang, cfg = parse_enable_static_check(spec)
             merged.setdefault(lang, []).append(cfg)
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=merged)
+        sc = {
+            lang: {"enabled": "enable", "checkers": entries}
+            for lang, entries in merged.items()
+        }
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
         self.assertEqual(
-            [entry["cmd"] for entry in result["Python"]], ["pyright", "ruff"]
+            [entry["cmd"] for entry in result["Python"]["checkers"]],
+            ["pyright", "ruff"],
         )
 
     def test_enable_static_check_unknown_lang_raises_req_error(self) -> None:
@@ -3557,17 +3704,25 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             save_config,
         )
 
+        expected = {
+            lang: {"enabled": "enable", "checkers": entries}
+            for lang, entries in DEFAULT_STATIC_CHECK.items()
+        }
         save_config(self.tmp, "docs", "tests", ["src"])
         result = load_static_check_from_config(self.tmp)
-        self.assertEqual(result, DEFAULT_STATIC_CHECK)
+        self.assertEqual(result, expected)
 
     def test_load_static_check_returns_defaults_when_no_config_file(self) -> None:
         """SRS-424: missing config.json resolves to the default configuration."""
         from usereq.cli import DEFAULT_STATIC_CHECK, load_static_check_from_config
 
+        expected = {
+            lang: {"enabled": "enable", "checkers": entries}
+            for lang, entries in DEFAULT_STATIC_CHECK.items()
+        }
         # No config.json written in setUp for this test
         result = load_static_check_from_config(self.tmp)
-        self.assertEqual(result, DEFAULT_STATIC_CHECK)
+        self.assertEqual(result, expected)
 
     def test_enable_static_check_deduplicates_identical_entries_same_invocation(
         self,
@@ -3621,11 +3776,18 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             save_config,
         )
 
-        existing_sc = {"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]}
+        existing_sc = {
+            "Python": {
+                "enabled": "enable",
+                "checkers": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                ],
+            }
+        }
         save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
         # Simulate merge logic: load existing then add identical new entry.
         loaded = load_static_check_from_config(self.tmp)
-        merged: dict = {k: list(v) for k, v in loaded.items()}
+        merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
         existing_identities = {
             _static_check_entry_identity("Python", entry)
@@ -3646,13 +3808,16 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         )
 
         existing_sc = {
-            "Python": [
-                {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
-            ]
+            "Python": {
+                "enabled": "enable",
+                "checkers": [
+                    {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                ],
+            }
         }
         save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
         loaded = load_static_check_from_config(self.tmp)
-        merged: dict = {k: list(v) for k, v in loaded.items()}
+        merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "ruff", "params": ["check"]}
         existing_identities = {
             _static_check_entry_identity("Python", entry)
@@ -3673,13 +3838,16 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         )
 
         existing_sc = {
-            "C": [
-                {"module": "Command", "cmd": "cppcheck", "params": ["--check-library"]}
-            ]
+            "C": {
+                "enabled": "enable",
+                "checkers": [
+                    {"module": "Command", "cmd": "cppcheck", "params": ["--check-library"]}
+                ],
+            }
         }
         save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
         loaded = load_static_check_from_config(self.tmp)
-        merged: dict = {k: list(v) for k, v in loaded.items()}
+        merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "cppcheck", "params": ["--enable=all"]}
         existing_identities = {
             _static_check_entry_identity("C", entry) for entry in merged.get("C", [])
@@ -3701,18 +3869,21 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         )
 
         existing_sc = {
-            "Python": [
-                {
-                    "module": "Command",
-                    "cmd": "pyright",
-                    "params": ["--outputjson"],
-                    "meta": "legacy-note",
-                }
-            ]
+            "Python": {
+                "enabled": "enable",
+                "checkers": [
+                    {
+                        "module": "Command",
+                        "cmd": "pyright",
+                        "params": ["--outputjson"],
+                        "meta": "legacy-note",
+                    }
+                ],
+            }
         }
         save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
         loaded = load_static_check_from_config(self.tmp)
-        merged: dict = {k: list(v) for k, v in loaded.items()}
+        merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
         existing_identities = {
             _static_check_entry_identity("Python", entry)
@@ -3736,9 +3907,12 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             "base-path": str(self.tmp),
             "git-path": str(self.tmp),
             "static-check": {
-                "JavaScript": [
-                    {"module": "Command", "cmd": "scripts/check-js-syntax.sh"}
-                ]
+                "JavaScript": {
+                    "enabled": "enable",
+                    "checkers": [
+                        {"module": "Command", "cmd": "scripts/check-js-syntax.sh"}
+                    ],
+                }
             },
         }
         (self.tmp / "docs").mkdir(parents=True, exist_ok=True)
@@ -3760,7 +3934,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         self.assertEqual(rc, 0)
 
         payload = json.loads(self.config_path.read_text(encoding="utf-8"))
-        entries = payload["static-check"]["JavaScript"]
+        entries = payload["static-check"]["JavaScript"]["checkers"]
         self.assertEqual(
             entries,
             [
@@ -3798,7 +3972,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             },
         )
         self.assertEqual(
-            sc["C"],
+            sc["C"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -3811,6 +3985,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                         "--template='{file}:{line}:{column}: {severity}: {message} [{id}]'",
                         "--template-location='{file}:{line}:{column}: note: {info}'",
                     ],
+                    "scan-by-dir": True,
                 },
                 {
                     "module": "Command",
@@ -3821,6 +3996,15 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                         "--fno-color-diagnostics",
                         "--ferror-limit=0",
                         "--fail-on-incomplete-format",
+                    ],
+                },
+                {
+                    "module": "Command",
+                    "cmd": "clang-tidy",
+                    "params": [
+                        "--checks='-*,clang-analyzer-*,cert-*'",
+                        "--quiet",
+                        "--use-color=false",
                     ],
                 },
                 {
@@ -3836,20 +4020,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                         "--omittime",
                     ],
                 },
-                {
-                    "module": "Command",
-                    "cmd": "clang-tidy",
-                    "params": [
-                        "--checks='-*,clang-analyzer-*,cert-*'",
-                        "--quiet",
-                        "--use-color=false",
-                    ],
-                },
             ],
         )
         self.assertIn(
             "--std=c++20",
-            sc["C++"][0]["params"],
+            sc["C++"]["checkers"][0]["params"],
         )
         self.assertIn(
             {
@@ -3861,27 +4036,29 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                     "--use-color=false",
                 ],
             },
-            sc["C++"],
+            sc["C++"]["checkers"],
         )
         self.assertEqual(
-            sc["JavaScript"],
+            sc["JavaScript"]["checkers"],
             [
                 {"module": "Command", "cmd": "node", "params": ["--check"]},
                 {
                     "module": "Command",
                     "cmd": "eslint",
                     "params": ["--format", "stylish", "--no-color"],
+                    "scan-by-dir": True,
                 },
             ],
         )
         self.assertEqual(
-            sc["Python"],
+            sc["Python"]["checkers"],
             [
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
                 {
                     "module": "Command",
                     "cmd": "ruff",
                     "params": ["check", "--output-format", "concise", "--no-fix"],
+                    "scan-by-dir": True,
                 },
                 {
                     "module": "Command",
@@ -3898,20 +4075,21 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["TypeScript"],
+            sc["TypeScript"]["checkers"],
             [
                 {
                     "module": "Command",
                     "cmd": "eslint",
                     "params": ["--format", "stylish", "--no-color"],
+                    "scan-by-dir": True,
                 },
                 {
                     "module": "Command",
                     "cmd": "tsc",
                     "params": ["--noEmit", "--pretty", "false"],
-                    "config-file": "tsconfig.json",
-                    "config-args": ["-p", "tsconfig.json"],
-                    "file-args": [
+                    "scan-by-config": True,
+                    "config-scan-args": ["-p", "tsconfig.json"],
+                    "config-fallback-args": [
                         "--ignoreConfig",
                         "--types",
                         "node",
@@ -3927,7 +4105,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["C#"],
+            sc["C#"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -3943,11 +4121,12 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                         "-p:GenerateFullPaths=true",
                         "-clp:NoSummary",
                     ],
+                    "scan-by-crate": True,
                 },
             ],
         )
         self.assertEqual(
-            sc["Java"],
+            sc["Java"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -3965,11 +4144,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["Go"],
+            sc["Go"]["checkers"],
             [{"module": "Command", "cmd": "staticcheck", "params": ["-f", "text"]}],
         )
         self.assertEqual(
-            sc["Ruby"],
+            sc["Ruby"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -3979,7 +4158,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["PHP"],
+            sc["PHP"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -3995,7 +4174,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["Swift"],
+            sc["Swift"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -4005,11 +4184,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["Kotlin"],
+            sc["Kotlin"]["checkers"],
             [{"module": "Command", "cmd": "detekt", "params": ["--input"]}],
         )
         self.assertEqual(
-            sc["Scala"],
+            sc["Scala"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -4030,7 +4209,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["Lua"],
+            sc["Lua"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -4040,7 +4219,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["Shell"],
+            sc["Shell"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -4050,7 +4229,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["Perl"],
+            sc["Perl"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -4060,15 +4239,15 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
             ],
         )
         self.assertEqual(
-            sc["Haskell"],
+            sc["Haskell"]["checkers"],
             [{"module": "Command", "cmd": "hlint", "params": ["--no-summary"]}],
         )
         self.assertEqual(
-            sc["Zig"],
+            sc["Zig"]["checkers"],
             [{"module": "Command", "cmd": "zig", "params": ["ast-check"]}],
         )
         self.assertEqual(
-            sc["Elixir"],
+            sc["Elixir"]["checkers"],
             [
                 {
                     "module": "Command",
@@ -4087,11 +4266,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
 
         sc = cli.load_static_check_from_config(self.default_project)
         self.assertEqual(
-            sum(len(entries) for entries in sc.values()),
+            sum(len(obj["checkers"]) for obj in sc.values()),
             4 + 4 + 2 + 3 + 2 + 2 + 14,
         )
-        for lang, entries in sc.items():
-            for entry in entries:
+        for lang, obj in sc.items():
+            for entry in obj["checkers"]:
                 with self.subTest(lang=lang, entry=entry):
                     self.assertEqual(entry["module"], "Command")
                     self.assertTrue(entry["cmd"])
@@ -4101,15 +4280,16 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         from usereq import cli
 
         sc = cli.load_static_check_from_config(self.default_project)
-        sc["Python"].append({"module": "Command", "cmd": "mytool"})
+        sc["Python"]["checkers"].append({"module": "Command", "cmd": "mytool"})
         self.assertEqual(
-            cli.load_static_check_from_config(self.default_project)["Python"],
+            cli.load_static_check_from_config(self.default_project)["Python"]["checkers"],
             [
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
                 {
                     "module": "Command",
                     "cmd": "ruff",
                     "params": ["check", "--output-format", "concise", "--no-fix"],
+                    "scan-by-dir": True,
                 },
                 {
                     "module": "Command",
@@ -4132,17 +4312,40 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
 
         self.write_project_config({"static-check": {}})
         self.assertEqual(cli.load_static_check_from_config(self.default_project), {})
-        self.write_project_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
+        self.write_project_config(
+            {
+                "static-check": {
+                    "Python": {
+                        "enabled": "enable",
+                        "checkers": [{"module": "Command", "cmd": "mytool"}],
+                    }
+                }
+            }
+        )
         self.assertEqual(
             cli.load_static_check_from_config(self.default_project),
-            {"Python": [{"module": "Command", "cmd": "mytool"}]},
+            {
+                "Python": {
+                    "enabled": "enable",
+                    "checkers": [{"module": "Command", "cmd": "mytool"}],
+                }
+            },
         )
 
     def test_disable_all_keeps_key_and_suppresses_defaults(self) -> None:
         """SRS-414/SRS-424: explicit disable persists an empty object."""
         from usereq import cli
 
-        self.write_project_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
+        self.write_project_config(
+            {
+                "static-check": {
+                    "Python": {
+                        "enabled": "enable",
+                        "checkers": [{"module": "Command", "cmd": "mytool"}],
+                    }
+                }
+            }
+        )
         rc = cli.main(
             ["--prj-base", str(self.default_project), "--disable-static-check", "Python"]
         )
@@ -4154,6 +4357,105 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
 # ---------------------------------------------------------------------------
 # Pre-flight availability tests (SRS-427, SRS-428, SRS-429)
 # ---------------------------------------------------------------------------
+
+
+class TestDisabledLanguageSkip(GlobalConfigIsolatedTestCase):
+    """!
+    @brief SRS-783: `"enabled": "disable"` languages skip every checker silently (RF-01).
+    @details Level 2 tests over `files-static-check` and `static-check` with one disabled
+      language; no checker subprocess executes (dispatch entry points are mocked) and the
+      commands exit 0 without errors (acceptance criterion 2).
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tmp = TEMP_BASE / "disabled_lang_skip"
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init"], cwd=self.tmp, check=True, capture_output=True)  # nosec B603 B607
+        (self.tmp / "src").mkdir()
+        self.write_project_config(
+            {
+                "docs-dir": "docs",
+                "tests-dir": "tests",
+                "src-dir": ["src"],
+                "static-check": {
+                    "Python": {
+                        "enabled": "disable",
+                        "checkers": [{"module": "Command", "cmd": "pyright"}],
+                    }
+                },
+            }
+        )
+
+    def tearDown(self) -> None:
+        if self.tmp.exists():
+            shutil.rmtree(self.tmp)
+
+    def test_files_static_check_skips_disabled_language(self) -> None:
+        """!
+        @brief SRS-783: files-static-check skips every checker of a disabled language.
+        expected_output: exit 0 with no per-file dispatch and no error output.
+        """
+        from usereq import cli
+
+        f = _make_temp_file(self.tmp, "main.py")
+        with (
+            patch(
+                "usereq.static_check.dispatch_static_check_for_file", return_value=0
+            ) as mock_file,
+            patch("builtins.print"),
+        ):
+            rc = cli.main(
+                ["files-static-check", "--prj-base", str(self.tmp), str(f)]
+            )
+        self.assertEqual(rc, 0)
+        mock_file.assert_not_called()
+
+    def test_static_check_skips_disabled_language(self) -> None:
+        """!
+        @brief SRS-783: static-check skips every checker of a disabled language.
+        expected_output: exit 0 with no per-file, directory, crate, config-file, or
+          batched fallback dispatch.
+        """
+        from usereq import cli
+
+        _make_temp_file(self.tmp / "src", "main.py")
+        with (
+            patch(
+                "usereq.static_check.dispatch_static_check_for_file", return_value=0
+            ) as mock_file,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_directory",
+                return_value=0,
+            ) as mock_dir,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_directories",
+                return_value=0,
+            ) as mock_dirs,
+            patch(
+                "usereq.static_check.dispatch_static_check_config_file",
+                return_value=0,
+            ) as mock_cfg,
+            patch(
+                "usereq.static_check.dispatch_static_check_for_crate",
+                return_value=0,
+            ) as mock_crate,
+            patch(
+                "usereq.static_check.dispatch_static_check_fallback_files",
+                return_value=0,
+            ) as mock_fallback,
+            patch("builtins.print"),
+        ):
+            rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        self.assertEqual(rc, 0)
+        mock_file.assert_not_called()
+        mock_dir.assert_not_called()
+        mock_dirs.assert_not_called()
+        mock_cfg.assert_not_called()
+        mock_crate.assert_not_called()
+        mock_fallback.assert_not_called()
 
 
 class TestPreflightAvailability(unittest.TestCase):

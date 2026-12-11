@@ -1301,7 +1301,8 @@ def _info_parameter_details(spec: SchemaNode, path: str) -> list[list[str]]:
                 f"Reset cmd : --unset {path}{suffix}",
             ]
         )
-        details.extend(_array_examples(spec.item, f"{path}:{example_key}"))
+        if spec.item.kind == KIND_ARRAY:
+            details.extend(_array_examples(spec.item, f"{path}:{example_key}"))
         return details
     details.append([f"Reset cmd : --unset {path}{suffix}"])
     return details

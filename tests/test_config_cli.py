@@ -463,10 +463,20 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_unset_required_field_fails_without_mutation(self) -> None:
         before = self.write_project_payload(
-            {"static-check": {"Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]}}
+            {
+                "static-check": {
+                    "Python": {
+                        "enabled": "enable",
+                        "checkers": [
+                            {"module": "Command", "cmd": "ruff", "params": ["check"]}
+                        ],
+                    }
+                }
+            }
         )
         code, _, err = self.run_cli(
-            self.prj_argv + ["--unset", "Configuration:static-check:Python:0:module"]
+            self.prj_argv
+            + ["--unset", "Configuration:static-check:Python:checkers:0:module"]
         )
         self.assertEqual(code, 1)
         self.assertIn("required", err)
@@ -476,16 +486,22 @@ class TestConfigurationCommands(HomeTestCase):
         self.write_project_payload(
             {
                 "static-check": {
-                    "Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]
+                    "Python": {
+                        "enabled": "enable",
+                        "checkers": [
+                            {"module": "Command", "cmd": "ruff", "params": ["check"]}
+                        ],
+                    }
                 }
             }
         )
         code, _, err = self.run_cli(
-            self.prj_argv + ["--unset", "Configuration:static-check:Python:0:params"]
+            self.prj_argv
+            + ["--unset", "Configuration:static-check:Python:checkers:0:params"]
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(
-            self.read_project_config()["static-check"]["Python"][0],
+            self.read_project_config()["static-check"]["Python"]["checkers"][0],
             {"module": "Command", "cmd": "ruff"},
         )
 
@@ -540,7 +556,7 @@ class TestConfigurationCommands(HomeTestCase):
         for argv in (
             ["--get", "Configuration:unknown"],
             ["--set", "Configuration:auto-install", "maybe"],
-            ["--unset", "Configuration:static-check:Python:0:module"],
+            ["--unset", "Configuration:static-check:Python:checkers:0:module"],
         ):
             code, out, err = self.run_cli(argv)
             self.assertEqual(code, 1, argv)
@@ -579,7 +595,12 @@ class TestConfigurationCommands(HomeTestCase):
             "tests-dir": "unit-tests",
             "src-dir": ["alpha", "beta"],
             "static-check": {
-                "Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]
+                "Python": {
+                    "enabled": "enable",
+                    "checkers": [
+                        {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
+                    ],
+                }
             },
         }
         project_before = self.write_project_payload(project_stored)
@@ -662,17 +683,21 @@ class TestConfigurationCommands(HomeTestCase):
             + [
                 "--set",
                 "Configuration:static-check:Python",
-                '[{"module": "Command", "cmd": "pyright"}]',
+                '{"enabled": "enable", "checkers": [{"module": "Command", "cmd": "pyright"}]}',
             ]
         )
         self.assertEqual(code, 0, err)
         code, _, err = self.run_cli(
             self.prj_argv
-            + ["--set", "Configuration:static-check:Python:+", '{"module": "Command", "cmd": "ruff"}']
+            + [
+                "--set",
+                "Configuration:static-check:Python:checkers:+",
+                '{"module": "Command", "cmd": "ruff"}',
+            ]
         )
         self.assertEqual(code, 0, err)
         code, out, err = self.run_cli(
-            self.prj_argv + ["--get", "Configuration:static-check:Python:1:cmd"]
+            self.prj_argv + ["--get", "Configuration:static-check:Python:checkers:1:cmd"]
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), "ruff")
@@ -688,15 +713,27 @@ class TestConfigurationCommands(HomeTestCase):
         @brief SRS-585/SRS-586: `scan-by-dir` true persists on a directory-scan-capable entry.
         """
         self.write_project_payload(
-            {"static-check": {"Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]}}
+            {
+                "static-check": {
+                    "Python": {
+                        "enabled": "enable",
+                        "checkers": [
+                            {"module": "Command", "cmd": "ruff", "params": ["check"]}
+                        ],
+                    }
+                }
+            }
         )
         code, _, err = self.run_cli(
             self.prj_argv
-            + ["--set", "Configuration:static-check:Python:0:scan-by-dir", "true"]
+            + ["--set", "Configuration:static-check:Python:checkers:0:scan-by-dir", "true"]
         )
         self.assertEqual(code, 0, err)
         self.assertIs(
-            self.read_project_config()["static-check"]["Python"][0]["scan-by-dir"], True
+            self.read_project_config()["static-check"]["Python"]["checkers"][0][
+                "scan-by-dir"
+            ],
+            True,
         )
 
     def test_set_scan_by_dir_true_on_incapable_entry_rejected(self) -> None:
@@ -704,11 +741,18 @@ class TestConfigurationCommands(HomeTestCase):
         @brief SRS-586: `scan-by-dir` true on an incapable entry fails without mutation.
         """
         before = self.write_project_payload(
-            {"static-check": {"Python": [{"module": "Command", "cmd": "node"}]}}
+            {
+                "static-check": {
+                    "Python": {
+                        "enabled": "enable",
+                        "checkers": [{"module": "Command", "cmd": "node"}],
+                    }
+                }
+            }
         )
         code, out, err = self.run_cli(
             self.prj_argv
-            + ["--set", "Configuration:static-check:Python:0:scan-by-dir", "true"]
+            + ["--set", "Configuration:static-check:Python:checkers:0:scan-by-dir", "true"]
         )
         self.assertEqual(code, 1)
         self.assertEqual(out, "")

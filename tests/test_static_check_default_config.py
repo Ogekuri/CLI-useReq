@@ -66,20 +66,24 @@ class TestLoadDefaultStaticCheckConfig(unittest.TestCase):
 
     def test_valid_object_payload_resolves_entry_map(self) -> None:
         """!
-        @brief SRS-729: a structurally valid payload resolves to its entry mapping.
-        @details arrange: temp JSON object keyed by a canonical language with one entry
-          object; act: `load_default_static_check_config(fixture)`; expected_output: the
-          returned mapping deep-equals the parsed payload.
+        @brief SRS-729: a structurally valid payload resolves to its checker mapping.
+        @details arrange: temp `{"languages": [...], "checkers": {...}}` JSON object with a
+          canonical `languages` array and one language keyed to one checker object; act:
+          `load_default_static_check_config(fixture)`; expected_output: the returned
+          mapping deep-equals the parsed payload `"checkers"` section.
         """
         import tempfile
 
-        payload: dict[str, list[dict[str, Any]]] = {
-            "Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]
+        payload: dict[str, Any] = {
+            "languages": sorted(STATIC_CHECK_LANGUAGES),
+            "checkers": {
+                "Python": [{"module": "Command", "cmd": "ruff", "params": ["check"]}]
+            },
         }
         with tempfile.TemporaryDirectory() as tmp:
             fixture = self._write_payload(Path(tmp), json.dumps(payload))
             result = load_default_static_check_config(fixture)
-        self.assertEqual(result, payload)
+        self.assertEqual(result, payload["checkers"])
 
     def test_missing_file_raises_english_error(self) -> None:
         """!
@@ -125,27 +129,47 @@ class TestLoadDefaultStaticCheckConfig(unittest.TestCase):
 
     def test_invalid_language_key_or_value_raises_english_error(self) -> None:
         """!
-        @brief SRS-730: non-canonical keys and invalid per-language values fail the bootstrap.
-        @details arrange: temp resources covering an unknown language key, an empty entry
-          array, a non-array value, and a non-object entry item; act: loader call per case;
-          expected_exception: `RuntimeError` whose message starts with `Error:` in every
-          case.
+        @brief SRS-730: non-canonical `languages`/`checkers` content fails the bootstrap.
+        @details arrange: temp resources covering a deviating `languages` array, a missing
+          `languages` section, a missing `checkers` section, an unknown language key, an
+          empty checker array, a non-array value, and a non-object checker item; act:
+          loader call per case; expected_exception: `RuntimeError` whose message starts
+          with `Error:` in every case, and `TypeError` for the non-object `checkers`
+          section.
         """
         import tempfile
 
-        invalid_payloads = [
-            {"Klingon": [{"module": "Command", "cmd": "x"}]},
-            {"Python": []},
-            {"Python": {"module": "Command"}},
-            {"Python": ["not-an-entry"]},
+        canonical_languages = sorted(STATIC_CHECK_LANGUAGES)
+
+        def _payload(checkers: Any, languages: Any = canonical_languages) -> dict[str, Any]:
+            payload: dict[str, Any] = {}
+            if languages is not None:
+                payload["languages"] = languages
+            if checkers is not None:
+                payload["checkers"] = checkers
+            return payload
+
+        invalid_runtime_payloads = [
+            _payload({"Python": [{"module": "Command", "cmd": "x"}]}, ["Python"]),
+            _payload({"Python": [{"module": "Command", "cmd": "x"}]}, None),
+            _payload({"Klingon": [{"module": "Command", "cmd": "x"}]}),
+            _payload({"Python": []}),
+            _payload({"Python": {"module": "Command"}}),
+            _payload({"Python": ["not-an-entry"]}),
         ]
-        for payload in invalid_payloads:
+        for payload in invalid_runtime_payloads:
             with self.subTest(payload=payload):
                 with tempfile.TemporaryDirectory() as tmp:
                     fixture = self._write_payload(Path(tmp), json.dumps(payload))
                     with self.assertRaises(RuntimeError) as ctx:
                         load_default_static_check_config(fixture)
                 self.assertTrue(str(ctx.exception).startswith("Error:"), str(ctx.exception))
+        with self.subTest(payload="missing-checkers"):
+            with tempfile.TemporaryDirectory() as tmp:
+                fixture = self._write_payload(Path(tmp), json.dumps(_payload(None)))
+                with self.assertRaises(TypeError) as ctx:
+                    load_default_static_check_config(fixture)
+            self.assertTrue(str(ctx.exception).startswith("Error:"), str(ctx.exception))
 
 
 class TestPackagedDefaultConfigResource(unittest.TestCase):
@@ -168,13 +192,14 @@ class TestPackagedDefaultConfigResource(unittest.TestCase):
 
     def test_bootstrap_default_map_equals_packaged_payload(self) -> None:
         """!
-        @brief SRS-729/SRS-731: `DEFAULT_STATIC_CHECK` deep-equals the packaged JSON payload.
+        @brief SRS-729/SRS-731: `DEFAULT_STATIC_CHECK` deep-equals the packaged JSON payload `"checkers"` section.
         @details arrange: packaged resource bytes and the imported bootstrap constant; act:
-          JSON parse of the resource; expected_output: mapping equality with
-          `DEFAULT_STATIC_CHECK` (bootstrap loaded exactly the distributed file, SRS-729).
+          JSON parse of the resource; expected_output: mapping equality between
+          `DEFAULT_STATIC_CHECK` and the payload `"checkers"` section (bootstrap loaded
+          exactly the distributed file, SRS-729).
         """
         payload = json.loads(PACKAGED_RESOURCE_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(DEFAULT_STATIC_CHECK, payload)
+        self.assertEqual(DEFAULT_STATIC_CHECK, payload["checkers"])
 
     def test_default_map_covers_every_canonical_language(self) -> None:
         """!
@@ -187,12 +212,13 @@ class TestPackagedDefaultConfigResource(unittest.TestCase):
 
     def test_tsc_default_entry_declares_config_file_scan(self) -> None:
         """!
-        @brief SRS-732/SRS-733: the default TypeScript `tsc` entry declares the config-file scan fields.
+        @brief SRS-732/SRS-733: the default TypeScript `tsc` entry declares the scan-by-config fields.
         @details arrange: imported `DEFAULT_STATIC_CHECK`; act: `TypeScript` entry lookup
-          by `cmd == "tsc"`; expected_output: `config-file == "tsconfig.json"`,
-          `config-args == ["-p", "tsconfig.json"]`, and `file-args == ["--ignoreConfig",
-          "--types", "node", "--module", "nodenext", "--moduleResolution", "nodenext",
-          "--target", "es2022", "--skipLibCheck"]`.
+          by `cmd == "tsc"`; expected_output:
+          `scan-by-config is True`, `config-scan-args == ["-p", "tsconfig.json"]`, and
+          `config-fallback-args == ["--ignoreConfig", "--types", "node", "--module",
+          "nodenext", "--moduleResolution", "nodenext", "--target", "es2022",
+          "--skipLibCheck"]`.
         """
         tsc_entries = [
             entry
@@ -201,10 +227,10 @@ class TestPackagedDefaultConfigResource(unittest.TestCase):
         ]
         self.assertEqual(len(tsc_entries), 1)
         entry = tsc_entries[0]
-        self.assertEqual(entry["config-file"], "tsconfig.json")
-        self.assertEqual(entry["config-args"], ["-p", "tsconfig.json"])
+        self.assertIs(entry["scan-by-config"], True)
+        self.assertEqual(entry["config-scan-args"], ["-p", "tsconfig.json"])
         self.assertEqual(
-            entry["file-args"],
+            entry["config-fallback-args"],
             [
                 "--ignoreConfig",
                 "--types",
@@ -218,6 +244,46 @@ class TestPackagedDefaultConfigResource(unittest.TestCase):
                 "--skipLibCheck",
             ],
         )
+
+    def test_c_cpp_default_checker_order_places_clang_tidy_before_flawfinder(self) -> None:
+        """!
+        @brief SRS-425/SRS-618: C and C++ defaults order `clang-tidy` before `flawfinder`.
+        @details arrange: imported `DEFAULT_STATIC_CHECK`; act: `cmd` sequence extraction
+          for `C` and `C++`; expected_output: the canonical order `cppcheck`,
+          `clang-format`, `clang-tidy`, `flawfinder` (SRS-425, SRS-618, RF-05).
+        """
+        expected = ["cppcheck", "clang-format", "clang-tidy", "flawfinder"]
+        for language in ("C", "C++"):
+            with self.subTest(language=language):
+                cmds = [entry["cmd"] for entry in DEFAULT_STATIC_CHECK[language]]
+                self.assertEqual(cmds, expected)
+
+    def test_default_checker_entries_declare_canonical_scan_flags(self) -> None:
+        """!
+        @brief RF-05: packaged defaults carry the canonical PI-useReq scan flags.
+        @details arrange: imported `DEFAULT_STATIC_CHECK`; act: flag inspection per
+          default `cmd`; expected_output: `scan-by-dir` true exactly for `cppcheck`,
+          `eslint`, and `ruff` defaults; `scan-by-crate` true exactly for `cargo` and
+          `dotnet` defaults; every default entry carries no legacy key (SRS-782).
+        """
+        for language, entries in DEFAULT_STATIC_CHECK.items():
+            for entry in entries:
+                with self.subTest(language=language, cmd=entry.get("cmd")):
+                    self.assertNotIn("config-file", entry)
+                    self.assertNotIn("config-args", entry)
+                    self.assertNotIn("file-args", entry)
+                    cmd = entry.get("cmd")
+                    scan_by_dir = entry.get("scan-by-dir") is True
+                    scan_by_crate = entry.get("scan-by-crate") is True
+                    if cmd in {"cppcheck", "eslint", "ruff"}:
+                        self.assertTrue(scan_by_dir)
+                        self.assertFalse(scan_by_crate)
+                    elif cmd in {"cargo", "dotnet"}:
+                        self.assertTrue(scan_by_crate)
+                        self.assertFalse(scan_by_dir)
+                    else:
+                        self.assertFalse(scan_by_dir)
+                        self.assertFalse(scan_by_crate)
 
     def test_pyproject_package_data_enumerates_default_config_resource(self) -> None:
         """!
