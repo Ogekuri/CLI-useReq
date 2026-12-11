@@ -4,8 +4,9 @@ Test suite for the useReq CLI command.
 This module implements unit tests to verify the correct operation
 of the CLI under the user-level installation architecture: skills are
 installed into user-level CLI configuration directories under the user
-HOME, and configuration is persisted in the single user-global file
-`~/.config/cli-usereq/config.json`.
+HOME; provider configuration is persisted in the user-global file
+`~/.config/cli-usereq/config.json`, and directory/static-check configuration
+is persisted in the project-local file `<prj-base>/.usereq.config`.
 
 Covers: SRS-026/027 (read-only prompts), SRS-034/035 (provider gating),
 SRS-055/056 (uv runner), SRS-064 (update), SRS-249..252 (static-check
@@ -19,8 +20,9 @@ global config, model removal), SRS-391 (runtime git resolution),
 SRS-462..SRS-494 (show providers table, installation status, alphabetical
 order, skills path), SRS-495 (packaged templates directory), SRS-513..SRS-517
 (compact post-installation resource report), SRS-621..SRS-630, SRS-643/SRS-644 (audit
-static-check installation audit), SRS-678..SRS-687 (user-global `cli-usereq`
-configuration path and legacy `.req/config.json` migration),
+static-check installation audit), SRS-685/SRS-687 (user-global `cli-usereq`
+configuration path), SRS-768..SRS-772/SRS-780 (project-local `.usereq.config`
+storage, default transparency, and scope routing),
 SRS-746/SRS-747 (packaged Google Rust Style Guide distribution),
 SRS-751..SRS-767 (skill version metadata propagation and `check` subcommand).
 """
@@ -124,12 +126,13 @@ class HomeIsolatedTestCase(unittest.TestCase):
 
     def seed_directory_config(
         self,
+        project_base: Path,
         docs: str = "docs",
         tests: str = "tests",
         src: tuple[str, ...] = ("src",),
     ) -> None:
-        """Persist project-relative directory values for the isolated HOME (SRS-398..SRS-400)."""
-        cli.update_directory_config(docs, tests, list(src))
+        """Persist project-relative directory values in `<project_base>/.usereq.config` (SRS-398..SRS-400)."""
+        cli.update_directory_config(project_base, docs, tests, list(src))
 
 
 class TestUserLevelInstall(HomeIsolatedTestCase):
@@ -151,7 +154,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
             patch("usereq.cli.home_dir", return_value=cls.CLASS_HOME),
         ):
-            cli.update_directory_config("docs", "tests", ["src"])
+            cli.update_directory_config(cls.TEST_DIR, "docs", "tests", ["src"])
             cls.exit_code = cli.main(
                 [
                     "--prj-base",
@@ -276,26 +279,30 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertNotIn("tools:", content)
         self.assertNotIn("allowed-tools:", content)
 
-    def test_global_config_saved_with_canonical_keys(self) -> None:
-        """SRS-288: single global config file with canonical directory/provider keys only."""
+    def test_configuration_split_by_storage_scope(self) -> None:
+        """SRS-288/SRS-769: global keys stay user-global; directory keys stay project-local."""
         config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
         self.assertTrue(config_path.is_file())
         data = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            sorted(data.keys()),
-            sorted(["docs-dir", "tests-dir", "src-dir", "providers"]),
-        )
-        self.assertEqual(data["docs-dir"], "docs")
-        self.assertEqual(data["tests-dir"], "tests")
-        self.assertEqual(data["src-dir"], ["src"])
+        self.assertEqual(sorted(data.keys()), ["providers"])
         self.assertIsInstance(data["providers"], list)
+        project_data = json.loads(
+            (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8")
+        )
+        self.assertEqual(project_data["docs-dir"], "docs")
+        self.assertNotIn("tests-dir", project_data)
+        self.assertNotIn("src-dir", project_data)
+        self.assertNotIn("providers", project_data)
 
     def test_prj_base_and_git_base_not_persisted(self) -> None:
-        """SRS-394: --prj-base and --git-base are never written to the configuration file."""
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertNotIn("prj-base", data)
-        self.assertNotIn("git-base", data)
+        """SRS-394: --prj-base and --git-base are never written to any configuration file."""
+        for config_path in (
+            self.HOME / ".config" / "cli-usereq" / "config.json",
+            self.TEST_DIR / ".usereq.config",
+        ):
+            data = json.loads(config_path.read_text(encoding="utf-8"))
+            self.assertNotIn("prj-base", data)
+            self.assertNotIn("git-base", data)
 
     def test_flowchart_resources_created(self) -> None:
         """SRS-371/SRS-374: req-flowchart skill artifacts are emitted when bundled."""
@@ -331,15 +338,16 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertIn("src/usereq/resources/guidelines", content)
         self.assertIn("src/usereq/resources/templates", content)
 
-    def test_directory_tokens_use_configured_values(self) -> None:
-        """SRS-500/SRS-501/SRS-502/SRS-503: configured directory values are rendered."""
+    def test_directory_tokens_use_schema_defaults(self) -> None:
+        """SRS-500/SRS-501/SRS-502/SRS-503: install renders the schema default directory values."""
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%DOC_PATH%%", content)
         self.assertNotIn("%%SRC_PATHS%%", content)
         self.assertNotIn("%%TEST_PATH%%", content)
-        self.assertIn("docs/REQUIREMENTS.md", content)
+        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
         self.assertIn("`src/`", content)
+        self.assertIn("`tests/`", content)
 
 
 class TestProviderNameParsing(unittest.TestCase):
@@ -385,7 +393,6 @@ class TestProviderMultiple(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
 
     def install(self, *providers: str) -> int:
         argv = [
@@ -459,7 +466,6 @@ class TestProviderPersistence(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
         self.base_argv = [
             "--prj-base",
             str(self.TEST_DIR),
@@ -502,7 +508,7 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
 
     def test_install_does_not_persist_default_directories(self) -> None:
-        """SRS-448: install persists no docs-dir/tests-dir/src-dir keys."""
+        """SRS-448/SRS-769: install persists no docs-dir/tests-dir/src-dir key in any file."""
         rc = self.run_cli(["--enable", "codex", "install"])
         self.assertEqual(rc, 0)
         config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
@@ -510,6 +516,7 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.assertNotIn("docs-dir", data)
         self.assertNotIn("tests-dir", data)
         self.assertNotIn("src-dir", data)
+        self.assertFalse((self.TEST_DIR / ".usereq.config").exists())
 
     def test_install_does_not_create_missing_directories(self) -> None:
         """SRS-448: installation creates no project directories."""
@@ -520,21 +527,28 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.assertFalse((self.TEST_DIR / "src").is_dir())
 
     def test_install_ignores_configured_directories(self) -> None:
-        """SRS-448: seeded directory configuration stays untouched by install."""
-        self.seed_directory_config(docs="req/docs")
+        """SRS-448: seeded project-local directory configuration stays untouched by install."""
+        self.seed_directory_config(self.TEST_DIR, docs="req/docs")
         rc = self.run_cli(["--enable", "codex", "install"])
         self.assertEqual(rc, 0)
         self.assertFalse((self.TEST_DIR / "req" / "docs").is_dir())
 
     def test_install_does_not_touch_persisted_configuration(self) -> None:
         """SRS-448: install persists no directory keys and rewrites nothing."""
-        self.seed_directory_config()
+        self.seed_directory_config(self.TEST_DIR)
+        before = (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8")
         self.run_cli(["--enable", "codex"])
         rc = self.run_cli(["install"])
         self.assertEqual(rc, 0)
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["docs-dir"], "docs")
+        self.assertEqual(
+            (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8"), before
+        )
+        data = json.loads(
+            (self.HOME / ".config" / "cli-usereq" / "config.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertNotIn("docs-dir", data)
 
 
 class TestGuidelinesDirectory(HomeIsolatedTestCase):
@@ -706,7 +720,7 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
 
     def test_defaults_apply_without_persisted_directory_keys(self) -> None:
         """SRS-359/SRS-500..SRS-502: absent config keys fall back to defaults."""
-        config = cli.load_config()
+        config = cli.load_config(None)
         self.assertEqual(config["docs-dir"], "usereq/docs")
         self.assertEqual(config["src-dir"], ["src"])
         self.assertEqual(config["tests-dir"], "tests")
@@ -722,18 +736,21 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         self.assertIn("usereq/docs/REQUIREMENTS.md", content)
         self.assertIn("`src/`", content)
 
-    def test_directory_tokens_render_configured_lexical_values(self) -> None:
-        """SRS-506/SRS-507: configured directory values render without resolution."""
-        # Arrange
+    def test_directory_tokens_render_default_lexical_values(self) -> None:
+        """SRS-500/SRS-506/SRS-507: schema default directory values render without resolution."""
+        # Arrange: a project-local configuration and a symlinked docs directory must
+        # neither alter nor be resolved by the install-time substitution sources.
+        project = Path(tempfile.mkdtemp(prefix="usereq-token-prj-"))
+        self.addCleanup(shutil.rmtree, project, ignore_errors=True)
         (self.HOME / "real-docs").mkdir()
         (self.HOME / "docs").symlink_to(self.HOME / "real-docs")
-        cli.update_directory_config("docs", "tests", ["src"])
+        cli.update_directory_config(project, "docs", "tests", ["src"])
         # Act
         self.run_cli(["--enable", "claude", "install"])
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         # Assert
-        self.assertIn("docs/REQUIREMENTS.md", content)
+        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
         self.assertNotIn("real-docs", content)
 
 
@@ -840,7 +857,6 @@ class TestUninstallCommand(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
         rc = self.run_cli(
             [
                 "--prj-base",
@@ -884,7 +900,6 @@ class TestInstallationSummaryTable(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
 
     def capture_install(self, *providers: str) -> str:
         argv = [
@@ -1100,7 +1115,7 @@ class TestGitCheckCommand(HomeIsolatedTestCase):
 
 
 class TestDocsCheckCommand(HomeIsolatedTestCase):
-    """SRS-313..SRS-317: docs-check uses docs-dir from the global configuration."""
+    """SRS-313..SRS-317: docs-check uses docs-dir from the project-local configuration."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -1109,7 +1124,7 @@ class TestDocsCheckCommand(HomeIsolatedTestCase):
         (self.TEST_DIR / "tests").mkdir(exist_ok=True)
         (self.TEST_DIR / "src").mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
+        self.seed_directory_config(self.TEST_DIR)
         self.run_cli(
             [
                 "--prj-base",
@@ -1597,13 +1612,13 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
+        self.seed_directory_config(self.TEST_DIR)
         self.base_argv = [
             "--prj-base",
             str(self.TEST_DIR),
         ]
 
-    def test_enable_static_check_saved_to_global_config(self) -> None:
+    def test_enable_static_check_saved_to_project_config(self) -> None:
         with patch("shutil.which", side_effect=_which_resolves("pyright")):
             rc = self.run_cli(
                 self.base_argv
@@ -1615,7 +1630,7 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
                 ]
             )
         self.assertEqual(rc, 0)
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
+        config_path = self.TEST_DIR / ".usereq.config"
         data = json.loads(config_path.read_text(encoding="utf-8"))
         self.assertEqual(
             data["static-check"],
@@ -1638,14 +1653,15 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
                 ]
             )
             rc = self.run_cli(
-                [
+                self.base_argv
+                + [
                     "--enable-static-check",
                     "Python=Command,ruff,check",
                     "install",
                 ]
             )
         self.assertEqual(rc, 0)
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
+        config_path = self.TEST_DIR / ".usereq.config"
         data = json.loads(config_path.read_text(encoding="utf-8"))
         cmds = sorted(e["cmd"] for e in data["static-check"]["Python"])
         self.assertEqual(cmds, ["pyright", "ruff"])
@@ -1664,7 +1680,7 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
                 ]
             )
         self.assertEqual(rc, 0)
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
+        config_path = self.TEST_DIR / ".usereq.config"
         data = json.loads(config_path.read_text(encoding="utf-8"))
         self.assertEqual(len(data["static-check"]["Python"]), 1)
 
@@ -1680,7 +1696,10 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
 
     def read_config(self) -> dict:
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
+        """Read `<prj-base>/.usereq.config`; an absent file is an empty payload."""
+        config_path = self.TEST_DIR / ".usereq.config"
+        if not config_path.is_file():
+            return {}
         return json.loads(config_path.read_text(encoding="utf-8"))
 
     def test_set_docs_dir_persists_value(self) -> None:
@@ -1701,12 +1720,14 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(self.read_config()["src-dir"], ["src", "app"])
 
-    def test_set_tests_dir_persists_value(self) -> None:
+    def test_set_tests_dir_default_value_is_not_persisted(self) -> None:
+        """SRS-770/SRS-771: a default-equal tests-dir value is removed, not persisted."""
         rc = self.run_cli(
             ["--prj-base", str(self.TEST_DIR), "set-tests-dir", "tests"]
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(self.read_config()["tests-dir"], "tests")
+        self.assertNotIn("tests-dir", self.read_config())
+        self.assertEqual(cli.load_config(self.TEST_DIR)["tests-dir"], "tests")
 
     def test_set_directory_preserves_unrelated_keys(self) -> None:
         """SRS-401: unrelated configuration keys survive a directory update."""
@@ -1725,7 +1746,7 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         data = self.read_config()
         self.assertEqual(data["docs-dir"], "docs")
-        self.assertEqual(data["providers"], ["codex"])
+        self.assertNotIn("providers", data)
         self.assertEqual(
             data["static-check"],
             {
@@ -1734,6 +1755,12 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
                 ]
             },
         )
+        global_data = json.loads(
+            (self.HOME / ".config" / "cli-usereq" / "config.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(global_data["providers"], ["codex"])
 
     def test_set_directory_requires_prj_base(self) -> None:
         """SRS-396/SRS-405: set-docs-dir without --prj-base exits with code 1."""
@@ -1743,144 +1770,159 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.assertIn("--prj-base", mock_stderr.getvalue())
 
 
-class TestLegacyProjectConfigMigration(HomeIsolatedTestCase):
-    """SRS-678..SRS-686: legacy `<prj-base>/.req/config.json` migration into the user-global file."""
+class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
+    """SRS-768..SRS-772/SRS-780: project-local `<prj-base>/.usereq.config` storage."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.TEST_DIR = Path(tempfile.mkdtemp(prefix="usereq-legacy-"))
+        self.TEST_DIR = Path(tempfile.mkdtemp(prefix="usereq-localcfg-"))
+        for sub in ("docs", "tests", "src"):
+            (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.legacy_path = cli.legacy_project_config_path(self.TEST_DIR)
-        self.global_path = cli.get_global_config_path()
+        self.project_config = self.TEST_DIR / ".usereq.config"
+        self.global_config = self.HOME / ".config" / "cli-usereq" / "config.json"
+        self.base_argv = ["--prj-base", str(self.TEST_DIR)]
 
-    def write_legacy(self, payload: object) -> None:
-        """Persist a raw or JSON-serialized legacy payload under `<prj-base>/.req/config.json`."""
-        self.legacy_path.parent.mkdir(parents=True, exist_ok=True)
-        text = payload if isinstance(payload, str) else json.dumps(payload)
-        self.legacy_path.write_text(text, encoding="utf-8")
+    def read_project_config(self) -> dict:
+        """Read `<prj-base>/.usereq.config`; an absent file is an empty payload."""
+        if not self.project_config.is_file():
+            return {}
+        return json.loads(self.project_config.read_text(encoding="utf-8"))
 
-    def write_global(self, payload: dict) -> bytes:
-        """Persist a raw user-global payload and return its exact bytes."""
-        self.global_path.parent.mkdir(parents=True, exist_ok=True)
-        data = json.dumps(payload, indent=2).encode("utf-8")
-        self.global_path.write_bytes(data)
-        return data
+    def write_project_config(self, payload: dict) -> None:
+        """Persist a raw payload as `<prj-base>/.usereq.config`."""
+        self.project_config.write_text(json.dumps(payload), encoding="utf-8")
 
-    def create_docs(self, docs_dirname: str) -> None:
-        """Create the three canonical documents under `<prj-base>/<docs_dirname>`."""
-        docs = self.TEST_DIR / docs_dirname
-        docs.mkdir(parents=True, exist_ok=True)
-        for name in ("REQUIREMENTS.md", "WORKFLOW.md", "REFERENCES.md"):
-            (docs / name).write_text("# doc\n", encoding="utf-8")
+    def test_project_config_path_resolves_under_prj_base(self) -> None:
+        """SRS-768: the project-local configuration file resolves as `<prj-base>/.usereq.config`."""
+        self.assertEqual(cli.get_project_config_path(self.TEST_DIR), self.project_config)
 
-    def run_docs_check(self) -> tuple[int, str]:
-        """Run `docs-check --prj-base <TEST_DIR>` capturing stdout and stderr."""
-        with (
-            patch("sys.stdout", new_callable=io.StringIO),
-            patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
+    def test_default_values_are_not_persisted(self) -> None:
+        """SRS-768/SRS-770: default-equal directory values create no file and store no key.
+
+        expected_output: exit code 0 for each default-valued set-*-dir command, no
+        `<prj-base>/.usereq.config` file, and SRS-771 default resolution on read.
+        """
+        for argv in (
+            ["set-docs-dir", "usereq/docs"],
+            ["set-tests-dir", "tests"],
+            ["set-src-dir", "src"],
         ):
-            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "docs-check"])
-        return rc, mock_stderr.getvalue()
-
-    def test_migration_copies_canonical_keys_and_removes_legacy_file(self) -> None:
-        """SRS-679/SRS-680/SRS-681/SRS-682: canonical keys move, unrelated keys survive, file removed."""
-        self.write_global(
-            {"docs-dir": "other", "providers": ["codex"], "auto-install": False}
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_cli(self.base_argv + argv), 0)
+        self.assertFalse(self.project_config.exists())
+        self.assertEqual(
+            cli.load_config(self.TEST_DIR),
+            {"docs-dir": "usereq/docs", "tests-dir": "tests", "src-dir": ["src"]},
         )
-        self.write_legacy(
-            {
-                "docs-dir": "docs",
-                "tests-dir": "tests",
-                "src-dir": ["src", "lib"],
-                "base-path": str(self.TEST_DIR),
-                "guidelines-dir": "/tmp/guidelines",  # nosec B108
-            }
+
+    def test_stored_default_equal_value_is_removed_on_write(self) -> None:
+        """SRS-770: a write removes every stored project-scoped key equal to its default."""
+        self.write_project_config({"docs-dir": "usereq/docs", "tests-dir": "unit-tests"})
+        rc = self.run_cli(self.base_argv + ["set-tests-dir", "tests"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.read_project_config(), {})
+
+    def test_directory_and_static_check_keys_never_persist_globally(self) -> None:
+        """SRS-769: directory and static-check keys persist only in `<prj-base>/.usereq.config`."""
+        with patch("shutil.which", side_effect=_which_resolves("pylint")):
+            rc = self.run_cli(
+                self.base_argv
+                + ["--enable", "codex", "--enable-static-check", "Python=Command,pylint"]
+            )
+        self.assertEqual(rc, 0)
+        rc = self.run_cli(self.base_argv + ["set-docs-dir", "docs"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            sorted(self.read_project_config()), ["docs-dir", "static-check"]
         )
-        self.create_docs("docs")
-        rc, _stderr = self.run_docs_check()
-        self.assertEqual(rc, 0)
-        self.assertFalse(self.legacy_path.exists())
-        data = json.loads(self.global_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["docs-dir"], "docs")
-        self.assertEqual(data["tests-dir"], "tests")
-        self.assertEqual(data["src-dir"], ["src", "lib"])
-        self.assertEqual(data["providers"], ["codex"])
-        self.assertIs(data["auto-install"], False)
-        self.assertNotIn("base-path", data)
-        self.assertNotIn("guidelines-dir", data)
+        global_data = json.loads(self.global_config.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(global_data), ["providers"])
 
-    def test_migration_bootstraps_absent_global_file(self) -> None:
-        """SRS-529/SRS-682: an absent user-global file is created with defaults plus legacy keys."""
-        self.write_legacy({"docs-dir": "docs"})
-        self.create_docs("docs")
-        self.assertFalse(self.global_path.exists())
-        rc, _stderr = self.run_docs_check()
-        self.assertEqual(rc, 0)
-        data = json.loads(self.global_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["docs-dir"], "docs")
-        self.assertEqual(data["src-dir"], ["src"])
-        self.assertEqual(data["providers"], [])
-        self.assertFalse(self.legacy_path.exists())
+    def test_static_check_flags_require_prj_base(self) -> None:
+        """SRS-415/SRS-772: static-check configuration commands exit with code 1 without --prj-base.
 
-    def test_migration_absent_legacy_file_is_noop(self) -> None:
-        """SRS-684: no legacy file means no user-global file is created or modified."""
-        before = self.write_global({"docs-dir": "docs"})
-        self.create_docs("docs")
-        rc, _stderr = self.run_docs_check()
-        self.assertEqual(rc, 0)
-        self.assertEqual(self.global_path.read_bytes(), before)
-        self.assertFalse((self.TEST_DIR / ".req").exists())
+        expected_output: exit code 1 with an English --prj-base diagnostic on stderr for
+        each static-check configuration flag, and no configuration file written.
+        """
+        with patch("shutil.which", side_effect=_which_resolves("pylint")):
+            for argv in (
+                ["--enable-static-check", "Python=Command,pylint"],
+                ["--disable-static-check", "Python"],
+                ["--reset-static-check", "Python"],
+            ):
+                with self.subTest(argv=argv):
+                    with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+                        rc = self.run_cli(argv)
+                    self.assertEqual(rc, 1)
+                    self.assertIn("--prj-base", mock_stderr.getvalue())
+        self.assertFalse(self.global_config.exists())
+        self.assertFalse(self.project_config.exists())
 
-    def test_migration_runs_only_when_prj_base_is_validated(self) -> None:
-        """SRS-679: a command that never validates `--prj-base` leaves the legacy file untouched."""
-        self.write_legacy({"providers": ["claude"]})
-        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "--enable", "pi"])
-        self.assertEqual(rc, 0)
-        self.assertTrue(self.legacy_path.is_file())
-        data = json.loads(self.global_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["providers"], ["pi"])
+    def test_config_schema_commands_route_by_scope(self) -> None:
+        """SRS-775..SRS-777: configuration schema commands route reads and writes by scope."""
+        # Project-scoped write requires --prj-base (SRS-772).
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            rc = self.run_cli(["--set", "Configuration:docs-dir", "handbook"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--prj-base", mock_stderr.getvalue())
+        # Project-scoped write lands in <prj-base>/.usereq.config (SRS-776).
+        self.assertEqual(
+            self.run_cli(self.base_argv + ["--set", "Configuration:docs-dir", "handbook"]),
+            0,
+        )
+        self.assertEqual(self.read_project_config(), {"docs-dir": "handbook"})
+        # Global-scoped write lands in ~/.config/cli-usereq/config.json (SRS-776).
+        self.assertEqual(
+            self.run_cli(self.base_argv + ["--set", "Configuration:auto-install", "false"]),
+            0,
+        )
+        self.assertIs(
+            json.loads(self.global_config.read_text(encoding="utf-8"))["auto-install"],
+            False,
+        )
+        self.assertNotIn("auto-install", self.read_project_config())
+        # Reads resolve project-scoped values only with --prj-base (SRS-775).
+        for argv, expected in (
+            (["--get", "Configuration:docs-dir"], "usereq/docs"),
+            (
+                self.base_argv + ["--get", "Configuration:docs-dir"],
+                "handbook",
+            ),
+        ):
+            with self.subTest(argv=argv):
+                with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+                    self.assertEqual(self.run_cli(argv), 0)
+                self.assertEqual(json.loads(mock_stdout.getvalue()), expected)
 
-    def test_migration_invalid_json_leaves_both_files_unchanged(self) -> None:
-        """SRS-683: invalid legacy JSON exits 11 with an English stderr diagnostic."""
-        before = self.write_global({"docs-dir": "docs"})
-        self.write_legacy("{not json")
-        rc, stderr = self.run_docs_check()
-        self.assertEqual(rc, 11)
-        self.assertIn("legacy configuration file", stderr)
-        self.assertIn("not valid JSON", stderr)
-        self.assertEqual(self.global_path.read_bytes(), before)
-        self.assertTrue(self.legacy_path.is_file())
+    def test_root_section_write_addresses_scope_by_prj_base_presence(self) -> None:
+        """SRS-777: root-section --set persists only the keys of the addressed scope."""
+        self.assertEqual(
+            self.run_cli(self.base_argv + ["--set", "Configuration", '{"docs-dir": "spec", "providers": ["pi"]}']),
+            0,
+        )
+        self.assertEqual(self.read_project_config(), {"docs-dir": "spec"})
+        self.assertFalse(self.global_config.exists())
+        self.assertEqual(
+            self.run_cli(["--set", "Configuration", '{"docs-dir": "spec", "providers": ["pi"]}']),
+            0,
+        )
+        global_data = json.loads(self.global_config.read_text(encoding="utf-8"))
+        self.assertEqual(global_data["providers"], ["pi"])
+        self.assertNotIn("docs-dir", global_data)
 
-    def test_migration_non_object_legacy_leaves_both_files_unchanged(self) -> None:
-        """SRS-683: a non-object legacy payload exits 11 without touching either file."""
-        before = self.write_global({"docs-dir": "docs"})
-        self.write_legacy([])
-        rc, stderr = self.run_docs_check()
-        self.assertEqual(rc, 11)
-        self.assertIn("must contain a JSON object", stderr)
-        self.assertEqual(self.global_path.read_bytes(), before)
-        self.assertTrue(self.legacy_path.is_file())
-
-    def test_migration_schema_invalid_value_leaves_both_files_unchanged(self) -> None:
-        """SRS-683: an SRS-530-invalid legacy value exits 11 without any value conversion."""
-        before = self.write_global({"docs-dir": "docs"})
-        self.write_legacy({"providers": ["pi:skills"]})
-        rc, stderr = self.run_docs_check()
-        self.assertEqual(rc, 11)
-        self.assertIn("providers", stderr)
-        self.assertEqual(self.global_path.read_bytes(), before)
-        self.assertTrue(self.legacy_path.is_file())
-
-    def test_migration_writes_global_before_removing_legacy(self) -> None:
-        """SRS-682: a failing legacy removal happens after the user-global write and exits 11."""
-        self.write_legacy({"docs-dir": "docs"})
-        with patch.object(Path, "unlink", side_effect=OSError("denied")):
-            rc, stderr = self.run_docs_check()
-        self.assertEqual(rc, 11)
-        self.assertIn("cannot remove legacy configuration file", stderr)
-        data = json.loads(self.global_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["docs-dir"], "docs")
-        self.assertTrue(self.legacy_path.is_file())
+    def test_install_renders_default_directory_tokens(self) -> None:
+        """SRS-500..SRS-502: install consumes no --prj-base and renders schema default tokens."""
+        self.write_project_config(
+            {"docs-dir": "docs", "src-dir": ["lib"], "tests-dir": "unit-tests"}
+        )
+        self.run_cli(["--enable", "claude"])
+        self.assertEqual(self.run_cli(["install"]), 0)
+        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
+        content = skill.read_text(encoding="utf-8")
+        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
+        self.assertIn("`src/`", content)
+        self.assertIn("`tests/`", content)
 
 
 class TestPrjBaseRequirements(HomeIsolatedTestCase):
@@ -2084,7 +2126,6 @@ class TestProviderLifecycleCommands(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
 
     def _read_config(self) -> dict:
         return json.loads(
@@ -2163,26 +2204,30 @@ class TestProviderLifecycleCommands(HomeIsolatedTestCase):
 class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
     """SRS-414/SRS-415/SRS-422: static-check configuration commands."""
 
+    def setUp(self) -> None:
+        super().setUp()
+        self.TEST_DIR = Path(tempfile.mkdtemp(prefix="usereq-sc-lifecycle-"))
+        self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
+        self.config_path = self.TEST_DIR / ".usereq.config"
+        self.global_config = self.HOME / ".config" / "cli-usereq" / "config.json"
+        self.base_argv = ["--prj-base", str(self.TEST_DIR)]
+
     def _read_config(self) -> dict:
-        return json.loads(
-            (self.HOME / ".config" / "cli-usereq" / "config.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        return json.loads(self.config_path.read_text(encoding="utf-8"))
 
     def _seed_static_check(self, static_check: dict, extra: dict | None = None) -> None:
-        """Persist a raw static-check section in the isolated user-global configuration."""
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
+        """Persist a raw static-check section in the isolated project-local configuration."""
         payload: dict = dict(extra or {})
         payload["static-check"] = static_check
-        config_path.write_text(json.dumps(payload), encoding="utf-8")
+        self.config_path.write_text(json.dumps(payload), encoding="utf-8")
 
     def test_enable_static_check_config_only(self) -> None:
-        """SRS-415: enable persists to config without --prj-base."""
+        """SRS-415: enable persists to `<prj-base>/.usereq.config` and installs nothing."""
         with patch("shutil.which", side_effect=_which_resolves("pyright")):
-            rc = self.run_cli(["--enable-static-check", "Python=Command,pyright,--outputjson"])
+            rc = self.run_cli(self.base_argv + ["--enable-static-check", "Python=Command,pyright,--outputjson"])
         self.assertEqual(rc, 0)
+        self.assertFalse(self.global_config.exists())
+        self.assertFalse((self.HOME / ".pi" / "agent" / "skills").exists())
         self.assertEqual(
             self._read_config()["static-check"],
             {
@@ -2197,17 +2242,28 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         for removed in ("Pylance", "Ruff", "Dummy"):
             with self.subTest(removed=removed):
                 with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-                    rc = self.run_cli(["--enable-static-check", f"Python={removed}"])
+                    rc = self.run_cli(self.base_argv + ["--enable-static-check", f"Python={removed}"])
                 self.assertEqual(rc, 1)
                 self.assertIn("unknown module", mock_stderr.getvalue())
-        self.assertFalse(
-            (self.HOME / ".config" / "cli-usereq" / "config.json").exists()
-        )
+        self.assertFalse(self.config_path.exists())
+        self.assertFalse(self.global_config.exists())
+
+    def test_enable_static_check_requires_prj_base(self) -> None:
+        """SRS-415/SRS-772: enable without --prj-base exits with code 1 and persists nothing."""
+        with (
+            patch("shutil.which", side_effect=_which_resolves("pyright")),
+            patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
+        ):
+            rc = self.run_cli(["--enable-static-check", "Python=Command,pyright"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--prj-base", mock_stderr.getvalue())
+        self.assertFalse(self.config_path.exists())
+        self.assertFalse(self.global_config.exists())
 
     def test_disable_static_check_exact_entry(self) -> None:
         """SRS-414: SPEC form removes only the identity-matching entry."""
         with patch("shutil.which", side_effect=_which_resolves("pyright", "ruff")):
-            self.run_cli(
+            self.run_cli(self.base_argv + 
                 [
                     "--enable-static-check",
                     "Python=Command,pyright,--outputjson",
@@ -2215,7 +2271,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
                     "Python=Command,ruff,check",
                 ]
             )
-        rc = self.run_cli(["--disable-static-check", "Python=Command,pyright,--outputjson"])
+        rc = self.run_cli(self.base_argv + ["--disable-static-check", "Python=Command,pyright,--outputjson"])
         self.assertEqual(rc, 0)
         self.assertEqual(
             self._read_config()["static-check"],
@@ -2225,7 +2281,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
     def test_disable_static_check_whole_language(self) -> None:
         """SRS-414: bare LANG removes the whole language key."""
         with patch("shutil.which", side_effect=_which_resolves("pyright", "clang-format")):
-            self.run_cli(
+            self.run_cli(self.base_argv + 
                 [
                     "--enable-static-check",
                     "Python=Command,pyright,--outputjson",
@@ -2233,7 +2289,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
                     "C=Command,clang-format",
                 ]
             )
-        rc = self.run_cli(["--disable-static-check", "Python"])
+        rc = self.run_cli(self.base_argv + ["--disable-static-check", "Python"])
         self.assertEqual(rc, 0)
         self.assertEqual(
             self._read_config()["static-check"],
@@ -2243,7 +2299,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
     def test_disable_static_check_unknown_language_fails(self) -> None:
         """SRS-422: unknown language token exits with code 1."""
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-            rc = self.run_cli(["--disable-static-check", "Klingon"])
+            rc = self.run_cli(self.base_argv + ["--disable-static-check", "Klingon"])
         self.assertEqual(rc, 1)
         self.assertIn("unknown static-check language", mock_stderr.getvalue())
 
@@ -2252,7 +2308,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         custom_python = [{"module": "Command", "cmd": "custom-lint"}]
         custom_java = [{"module": "Command", "cmd": "custom-java-lint"}]
         self._seed_static_check({"Python": custom_python, "Java": custom_java})
-        rc = self.run_cli(["--reset-static-check", "python"])
+        rc = self.run_cli(self.base_argv + ["--reset-static-check", "python"])
         self.assertEqual(rc, 0)
         config = self._read_config()["static-check"]
         self.assertEqual(config["Python"], cli.DEFAULT_STATIC_CHECK["Python"])
@@ -2264,7 +2320,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
             {"Python": [{"module": "Command", "cmd": "custom-lint"}]},
             extra={"docs-dir": "docs"},
         )
-        rc = self.run_cli(["--reset-static-check", "Python"])
+        rc = self.run_cli(self.base_argv + ["--reset-static-check", "Python"])
         self.assertEqual(rc, 0)
         config = self._read_config()
         self.assertNotIn("static-check", config)
@@ -2273,20 +2329,19 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
     def test_reset_static_check_removes_key_for_empty_object(self) -> None:
         """SRS-744: an empty static-check object collapses to key removal so defaults apply."""
         self._seed_static_check({})
-        rc = self.run_cli(["--reset-static-check", "C"])
+        rc = self.run_cli(self.base_argv + ["--reset-static-check", "C"])
         self.assertEqual(rc, 0)
         self.assertNotIn("static-check", self._read_config())
 
     def test_reset_static_check_unknown_language_fails(self) -> None:
         """SRS-422: unknown language token exits with code 1 without persisting changes."""
         self._seed_static_check({"Python": [{"module": "Command", "cmd": "custom-lint"}]})
-        config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
-        before = config_path.read_text(encoding="utf-8")
+        before = self.config_path.read_text(encoding="utf-8")
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-            rc = self.run_cli(["--reset-static-check", "Klingon"])
+            rc = self.run_cli(self.base_argv + ["--reset-static-check", "Klingon"])
         self.assertEqual(rc, 1)
         self.assertIn("unknown static-check language", mock_stderr.getvalue())
-        self.assertEqual(config_path.read_text(encoding="utf-8"), before)
+        self.assertEqual(self.config_path.read_text(encoding="utf-8"), before)
 
 
 class TestAutoInstallLifecycle(HomeIsolatedTestCase):
@@ -2298,7 +2353,6 @@ class TestAutoInstallLifecycle(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
 
     def _read_config(self) -> dict:
         return json.loads(
@@ -2364,7 +2418,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.seed_directory_config()
+        self.seed_directory_config(self.TEST_DIR)
 
     def test_install_and_uninstall_roundtrip(self) -> None:
         """SRS-418/SRS-419: install creates skill artifacts, uninstall removes them."""
@@ -2381,7 +2435,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
 
     def test_uninstall_without_config_fails(self) -> None:
         """SRS-419: uninstall requires the global configuration file."""
-        (self.HOME / ".config" / "cli-usereq" / "config.json").unlink()
+        (self.HOME / ".config" / "cli-usereq" / "config.json").unlink(missing_ok=True)
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
             rc = self.run_cli(["uninstall"])
         self.assertEqual(rc, 11)
@@ -2392,6 +2446,8 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
         with patch("shutil.which", side_effect=_which_resolves("ruff")):
             self.run_cli(
                 [
+                    "--prj-base",
+                    str(self.TEST_DIR),
                     "--enable",
                     "pi",
                     "--enable-static-check",
@@ -2400,7 +2456,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             )
         self.run_cli(["install"])
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["show"])
+            rc = self.run_cli(["show", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
         output = mock_stdout.getvalue()
         for token in (
@@ -2438,11 +2494,24 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
         """
         # Arrange: one enabled provider plus one static-check entry render all
         # four show tables with at least one content row.
-        self.run_cli(["--enable", "pi", "--enable-static-check", "Python=Ruff"])
+        with patch("shutil.which", side_effect=_which_resolves("pylint")):
+            self.run_cli(
+                [
+                    "--prj-base",
+                    str(self.TEST_DIR),
+                    "--enable",
+                    "pi",
+                    "--enable-static-check",
+                    "Python=Command,pylint",
+                ]
+            )
         # Act: capture the complete show output.
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["show"])
-        # Assert: all four section tables exist and follow the canonical style.
+        with patch(
+            "sys.stdout", new_callable=io.StringIO
+        ) as mock_stdout:
+            rc = self.run_cli(["show", "--prj-base", str(self.TEST_DIR)])
+        # Assert: all four section tables exist and follow the canonical style;
+        # the project-local static-check entry renders only with --prj-base (SRS-773).
         self.assertEqual(rc, 0)
         output = mock_stdout.getvalue()
         for token in (
@@ -2450,6 +2519,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             "Providers",
             "Installation Status",
             "Static Checks",
+            "pylint",
         ):
             self.assertIn(token, output)
         # SRS-636/SRS-637: one rounded top border, one rounded bottom border,
@@ -2577,9 +2647,10 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
         """
         # Arrange: seed a legacy SPEC entry persisted by the pre-1.20 CLI grammar.
         config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-        data["providers"] = ["antigravity:skills", "pi"]
-        config_path.write_text(json.dumps(data), encoding="utf-8")
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(
+            json.dumps({"providers": ["antigravity:skills", "pi"]}), encoding="utf-8"
+        )
         # Act: show must complete and render the Providers table.
         with (
             patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
@@ -2621,9 +2692,8 @@ class TestAuditCommand(HomeIsolatedTestCase):
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
 
     def seed_static_check_config(self, static_check: dict) -> None:
-        """Persist a raw static-check section in the isolated user-global configuration."""
-        config_path = cli.get_global_config_path()
-        config_path.parent.mkdir(parents=True, exist_ok=True)
+        """Persist a raw static-check section in the isolated project-local configuration."""
+        config_path = cli.get_project_config_path(self.TEST_DIR)
         payload: dict = {}
         if config_path.is_file():
             payload = json.loads(config_path.read_text(encoding="utf-8"))
@@ -2718,7 +2788,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
             }
         )
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         self.assertEqual(rc, 0)
         self.assertIn(
             ["C", "usereq-audit-full-cmd --error-exitcode=1 --std=c11", "no"],
@@ -2726,28 +2796,36 @@ class TestAuditCommand(HomeIsolatedTestCase):
         )
 
     def test_audit_runs_without_prj_base(self) -> None:
-        """SRS-621/SRS-625/SRS-627/SRS-628: bare audit prints one audit table.
+        """SRS-621/SRS-623/SRS-625/SRS-627/SRS-628: bare audit prints one audit table.
 
         expected_output: exit code 0 and exactly one table with the Language,
-        Static-Check, and Installed columns reporting the Command entry as no.
+        Static-Check, and Installed columns reporting the SRS-424 default entries;
+        the project-local entry renders only when --prj-base selects the project.
         """
-        # Arrange: persist one Command entry whose binary is not on PATH.
+        # Arrange: persist one Command entry in the project-local configuration.
         self.seed_static_check_config(
             {"Python": [{"module": "Command", "cmd": "usereq-audit-basic-cmd"}]}
         )
         # Act: run the audit without --prj-base.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["audit"])
-        # Assert: exit 0, one table, expected header and bare-cmd row.
+        # Assert: exit 0, one table, header row, default rows only (SRS-623).
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
         self.assertEqual(rows[0], ["Language", "Static-Check", "Installed"])
-        self.assertEqual(rows[1], ["Python", "usereq-audit-basic-cmd", "no"])
-        # SRS-636/SRS-637: rounded borders and double-line header separator render.
-        audit_output = mock_stdout.getvalue()
-        self.assertIn("╭", audit_output)
-        self.assertIn("╞", audit_output)
-        self.assertIn("╰", audit_output)
+        self.assertTrue(rows[1:])
+        self.assertEqual(
+            {row[0] for row in rows[1:]}, set(cli.DEFAULT_STATIC_CHECK)
+        )
+        self.assertNotIn(["Python", "usereq-audit-basic-cmd", "no"], rows)
+        # Act/Assert: --prj-base selects the project-local entry (SRS-623).
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
+        self.assertEqual(rc, 0)
+        self.assertIn(
+            ["Python", "usereq-audit-basic-cmd", "no"],
+            self.audit_table_rows(mock_stdout.getvalue()),
+        )
 
     def test_audit_loads_defaults_when_key_absent(self) -> None:
         """SRS-623/SRS-675: absent "static-check" key resolves the SRS-424 default entries.
@@ -2760,7 +2838,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         """
         # Act: run the audit on an isolated HOME without a configuration file.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         # Assert: exit 0 and the expected default Command rows are present.
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
@@ -2884,7 +2962,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         )
         # Act: run the audit and capture the physical table lines.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         # Assert: exit 0, multi-line row, width limit, lossless reconstruction.
         self.assertEqual(rc, 0)
         section = mock_stdout.getvalue().split(self.AUDIT_HEADING, 1)[1]
@@ -2924,7 +3002,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
             ),
             patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
         ):
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         # Assert: both default Python Command rows resolve as installed.
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
@@ -2951,7 +3029,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         with patch.dict(
             os.environ, {"PATH": f"{executable.parent}{os.pathsep}{path_env}"}
         ), patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         # Assert: yes for the present binary, no for the missing one, exit code 0.
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
@@ -2963,8 +3041,8 @@ class TestAuditCommand(HomeIsolatedTestCase):
 
         expected_output: a Command binary absent from PATH but present as an executable
         <prj-base>/node_modules/.bin/<cmd> regular file reports yes through both the
-        resolver API and the CLI table when --prj-base is provided, and stays no
-        without --prj-base; the exit code remains 0 in every case.
+        resolver API and the CLI table when --prj-base is provided, and stays no when
+        neither PATH nor the local bin resolves; the exit code remains 0 in every case.
         """
         # Arrange: local executable under <prj-base>/node_modules/.bin, PATH untouched.
         local_bin = self.TEST_DIR / "node_modules" / ".bin"
@@ -2982,10 +3060,15 @@ class TestAuditCommand(HomeIsolatedTestCase):
             audit_static_check_installation(entry),
             [("Python", "usereq-audit-local-cmd", False)],
         )
-        # Level 1: without --prj-base the CLI table reports no.
+        # Level 1: a project holding the same entry but no local bin reports no.
         self.seed_static_check_config(entry)
+        sibling_project = Path(tempfile.mkdtemp(prefix="usereq-audit-sibling-"))
+        self.addCleanup(shutil.rmtree, sibling_project, ignore_errors=True)
+        (sibling_project / ".usereq.config").write_text(
+            json.dumps({"static-check": entry}), encoding="utf-8"
+        )
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(sibling_project), "audit"])
         self.assertEqual(rc, 0)
         self.assertIn(
             ["Python", "usereq-audit-local-cmd", "no"],
@@ -3048,7 +3131,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         )
         # Act: run the audit.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         # Assert: grouped and ordered rows; non-Command languages are excluded.
         self.assertEqual(rc, 0)
         data_rows = self.audit_table_rows(mock_stdout.getvalue())[1:]
@@ -3105,7 +3188,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         # Arrange/Act/Assert: emptied static-check object suppresses the defaults.
         self.seed_static_check_config({})
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         self.assertEqual(rc, 0)
         self.assertIn(self.AUDIT_HEADING, mock_stdout.getvalue())
         self.assertIn("(none)", mock_stdout.getvalue())
@@ -3119,7 +3202,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
             }
         )
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["audit"])
+            rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         self.assertEqual(rc, 0)
         self.assertIn("(none)", mock_stdout.getvalue())
 

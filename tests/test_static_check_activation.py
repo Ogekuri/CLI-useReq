@@ -383,8 +383,10 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
     """!
     @brief Base class isolating the user HOME and building the activation fixture project.
     @details Patches `usereq.cli.home_dir` to a disposable directory so
-      `~/.config/cli-usereq/config.json` never touches the developer environment, and
-      materializes a unique temporary git repository from `FIXTURE_SOURCE` per test.
+      `~/.config/cli-usereq/config.json` never touches the developer environment, writes
+      the activation static-check configuration into the project-local
+      `<project>/.usereq.config` (SRS-768, SRS-692), and materializes a unique temporary
+      git repository from `FIXTURE_SOURCE` per test.
       Every inherited test fails in `setUp` with the SRS-698 diagnostic when the
       SRS-693 pre-flight audit reports a not-installed configured checker.
     """
@@ -404,20 +406,21 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
-        self.config_path = self.home / ".config" / "cli-usereq" / "config.json"
         failure_message = pre_flight_failure_message()
         if failure_message is not None:
             self.fail(failure_message)
 
-    def write_activation_config(self) -> None:
+    def write_activation_config(self, project: Path) -> None:
         """!
-        @brief Persist the activation global configuration driving both dispatch commands.
+        @brief Persist the activation project-local configuration driving both dispatch commands.
+        @param project {Path} Absolute project base receiving `.usereq.config`.
         @details Writes `src-dir` root `src`, `tests-dir` root `tests` (SRS-256, SRS-336,
-          SRS-691) and the full `static-check` section (SRS-692).
+          SRS-691) and the full `static-check` section (SRS-692) into
+          `<project>/.usereq.config` (SRS-768).
         @return {None} Function return value.
         """
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        self.config_path.write_text(
+        project.mkdir(parents=True, exist_ok=True)
+        (project / ".usereq.config").write_text(
             json.dumps(
                 {
                     "src-dir": ["src"],
@@ -504,13 +507,14 @@ class TestStaticCheckActivationPreFlight(StaticCheckActivationIsolatedTestCase):
 
     def run_audit_command(self) -> tuple[int, str]:
         """!
-        @brief Execute `cli.main(["audit"])` with the activation configuration and capture stdout.
+        @brief Execute `cli.main(["--prj-base", project, "audit"])` with the activation configuration and capture stdout.
         @return {Tuple[int, str]} Tuple `(exit_code, captured_stdout)` of the audit run.
         """
-        self.write_activation_config()
+        project = self.build_activation_project()
+        self.write_activation_config(project)
         buffer = StringIO()
         with redirect_stdout(buffer):
-            rc = cli.main(["audit"])
+            rc = cli.main(["--prj-base", str(project), "audit"])
         return rc, buffer.getvalue()
 
     def test_audit_reports_every_configured_checker_installed(self) -> None:
@@ -577,8 +581,8 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
         @brief Execute one real `static-check` project scan over the fixture project.
         @return {Tuple[int, str, Path]} Tuple `(exit_code, captured_stdout, project_base)`.
         """
-        self.write_activation_config()
         project = self.build_activation_project()
+        self.write_activation_config(project)
         self.chdir_to(project)
         buffer = StringIO()
         with redirect_stdout(buffer):
@@ -778,8 +782,8 @@ class TestFilesStaticCheckActivation(StaticCheckActivationIsolatedTestCase):
         @param ext {str} Dot-prefixed sample extension selecting the file language.
         @return {Tuple[int, str, Path]} Tuple `(exit_code, captured_stdout, project_base)`.
         """
-        self.write_activation_config()
         project = self.build_activation_project()
+        self.write_activation_config(project)
         self.chdir_to(project)
         sample = project / "src" / f"sample{ext}"
         buffer = StringIO()

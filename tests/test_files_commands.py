@@ -31,7 +31,7 @@ from usereq.source_analyzer import ElementType, SourceAnalyzer
 
 @pytest.fixture(autouse=True)
 def _isolated_user_home(tmp_path, monkeypatch):
-    """Isolate the user-global configuration file under a disposable HOME."""
+    """Isolate the user HOME so no real user-global configuration file is touched."""
     home = tmp_path / "usereq-isolated-home"
     home.mkdir()
     monkeypatch.setattr(cli_module, "home_dir", lambda: home)
@@ -1090,10 +1090,8 @@ class TestSummarizeCommand:
         src = repo_temp_dir / "empty_src"
         src.mkdir()
         (src / "notes.txt").write_text("documentation only\n", encoding="utf-8")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["empty_src"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1105,14 +1103,12 @@ class TestSummarizeCommand:
         assert captured.err == ""  # nosec B101
 
     def test_summarize_with_here(self, capsys, repo_temp_dir, monkeypatch):
-        """CMD-009: Must load src-dir from the global configuration."""
+        """CMD-009: Must load src-dir from the project-local configuration."""
         src = repo_temp_dir / "cfg_lib"
         src.mkdir()
         (src / "main.py").write_text("def hello():\n    pass\n")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_lib"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1134,10 +1130,8 @@ class TestSummarizeCommand:
         excluded = src / "__pycache__"
         excluded.mkdir()
         (excluded / "cached.py").write_text("x = 1\n")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1153,10 +1147,8 @@ class TestSummarizeCommand:
         src = repo_temp_dir / "lib"
         src.mkdir()
         (src / "code.py").write_text("x = 42\n")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["lib"]}
-        (req_dir / "config.json").write_text(json.dumps(config))
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config))
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1180,14 +1172,12 @@ class TestSummarizeCommand:
         copied_fixture = src / fixture_file.name
         shutil.copy(fixture_file, copied_fixture)
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         source_counts = _count_effective_exportable_doxygen_tags(copied_fixture)
 
@@ -1227,14 +1217,12 @@ class TestSummarizeCommand:
         copied_cli = src / "cli.py"
         shutil.copy(cli_source, copied_cli)
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1261,14 +1249,12 @@ class TestSummarizeCommand:
         source_file = src / "cmd_major_sample.py"
         _write_cmd_major_sample(source_file)
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1295,14 +1281,12 @@ class TestCompressCommand:
         assert "--prj-base" in captured.err  # nosec B101
 
     def test_compress_with_here(self, capsys, repo_temp_dir, monkeypatch):
-        """CMD-011: Must load src-dir from the global configuration."""
+        """CMD-011: Must load src-dir from the project-local configuration."""
         src = repo_temp_dir / "cfg_mylib"
         src.mkdir()
         (src / "main.py").write_text("# comment\nx = 1\n\ny = 2\n")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1320,10 +1304,8 @@ class TestCompressCommand:
         src = repo_temp_dir / "cfg_mylib"
         src.mkdir()
         (src / "main.py").write_text("x = 1\n")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1341,10 +1323,8 @@ class TestCompressCommand:
         (src / "main.py").write_text(
             "# header comment\nx = 1\n\ndef foo():\n    return 1\n", encoding="utf-8"
         )
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1387,10 +1367,8 @@ class TestTokensCommand:
         docs = repo_temp_dir / "cfg_docs"
         docs.mkdir()
         (docs / "REQUIREMENTS.md").write_text("# req\n", encoding="utf-8")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "cfg_docs", "tests-dir": "tests/", "src-dir": ["src"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1409,10 +1387,8 @@ class TestTokensCommand:
         nested = docs / "nested"
         nested.mkdir()
         (nested / "skip.md").write_text("# ignored\n", encoding="utf-8")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "cfg_docs", "tests-dir": "tests/", "src-dir": ["src"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1430,21 +1406,20 @@ class TestReferencesCommand:
     """SRS-705..SRS-712: references command tests.
 
     Level 1 (CLI dispatch): exercises `main(["references", ...])` end to end
-    against an isolated git repository fixture and an isolated user-global
+    against an isolated git repository fixture and an isolated project-local
     configuration file. Deterministic: no network, no clock, no shared state.
     """
 
     @staticmethod
-    def _write_config(src_dir: str, docs_dir: str = "docs") -> None:
-        """Persist the isolated user-global configuration used by the command.
+    def _write_config(project_base: Path, src_dir: str, docs_dir: str = "docs") -> None:
+        """Persist the isolated project-local configuration used by the command.
 
+        @param project_base Absolute project base receiving `.usereq.config`.
         @param src_dir Project-relative src-dir entry stored under "src-dir".
         @param docs_dir Project-relative docs-dir entry stored under "docs-dir".
         """
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": docs_dir, "tests-dir": "tests/", "src-dir": [src_dir]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (project_base / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
     def test_references_requires_prj_base(self, capsys):
         """SRS-395/SRS-705: references must require --prj-base.
@@ -1472,7 +1447,7 @@ class TestReferencesCommand:
         (src / "main.py").write_text("def hello():\n    return 1\n")
         docs = repo_temp_dir / "docs"
         docs.mkdir()
-        self._write_config("ref_src")
+        self._write_config(repo_temp_dir, "ref_src")
         monkeypatch.chdir(repo_temp_dir)
 
         summarize_buffer = io.StringIO()
@@ -1503,7 +1478,7 @@ class TestReferencesCommand:
         (src / "notes.txt").write_text("documentation only\n", encoding="utf-8")
         docs = repo_temp_dir / "docs"
         docs.mkdir()
-        self._write_config("empty_src")
+        self._write_config(repo_temp_dir, "empty_src")
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
@@ -1529,7 +1504,7 @@ class TestReferencesCommand:
         docs.mkdir()
         stale = "stale content\n"
         (docs / "REFERENCES.md").write_text(stale, encoding="utf-8")
-        self._write_config("ow_src")
+        self._write_config(repo_temp_dir, "ow_src")
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
@@ -1554,7 +1529,7 @@ class TestReferencesCommand:
         (src / "main.py").write_text("def broken():\n    return 3\n")
         docs_file = repo_temp_dir / "docs_file"
         docs_file.write_text("not a directory\n", encoding="utf-8")
-        self._write_config("fail_src", docs_dir="docs_file")
+        self._write_config(repo_temp_dir, "fail_src", docs_dir="docs_file")
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
@@ -1611,10 +1586,8 @@ class TestFindCommandVerbose:
         src_dir = repo_temp_dir / "cfg_src"
         src_dir.mkdir()
         (src_dir / "a.py").write_text("def foo():\n    return 1\n", encoding="utf-8")
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
             ["--verbose", "find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
@@ -1633,10 +1606,8 @@ class TestFindCommandVerbose:
         (src_dir / "a.py").write_text(
             "def foo():\n    # internal comment\n    return 1\n", encoding="utf-8"
         )
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
             ["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
@@ -1799,14 +1770,12 @@ class TestFindCommandsDoxygen:
         copied_fixture = src / fixture_file.name
         shutil.copy(fixture_file, copied_fixture)
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         tag_filter = _build_language_tag_filter(copied_fixture)
         pattern = _build_fixture_specific_pattern(copied_fixture, tag_filter)
@@ -1858,14 +1827,12 @@ class TestFindCommandsDoxygen:
             encoding="utf-8",
         )
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
@@ -1904,14 +1871,12 @@ class TestFindCommandsDoxygen:
             encoding="utf-8",
         )
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^inc$"])
@@ -1943,14 +1908,12 @@ class TestFindCommandsDoxygen:
         source_file = src / "cmd_major_sample.py"
         _write_cmd_major_sample(source_file)
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^cmd_major$"])
@@ -2105,14 +2068,12 @@ class TestProjectExamplesSummarizeDoxygenParity:
         copied = src / filepath.name
         shutil.copy(filepath, copied)
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         regex_counts = _count_source_doxygen_tags_with_regex(copied)
         expected_counts = _count_effective_exportable_doxygen_tags(copied)
@@ -2225,14 +2186,12 @@ class TestProjectExamplesFindDoxygenParity:
         copied = src / filepath.name
         shutil.copy(filepath, copied)
 
-        req_dir = cli_module.get_global_config_path().parent
-        req_dir.mkdir(parents=True, exist_ok=True)
         config = {
             "docs-dir": "docs/",
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (req_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
 
         tag_filter = _build_language_tag_filter(copied)
         constructs = _collect_expected_find_constructs(

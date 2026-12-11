@@ -28,7 +28,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 
 ### 1.2 Project Scope
 - Primary interface: CLI (`req`, `usereq`, `cli-usereq`).
-- Functional domains: user-level CLI resource generation, global configuration persistence, source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
+- Functional domains: user-level CLI resource generation, user-global and project-local configuration persistence, source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
 - Out-of-scope for this SRS rewrite: source-code modification.
 
 ### 1.3 Components and Dependencies
@@ -69,7 +69,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 ### 1.5 User Interface and Behavioral Overview
 - Implemented UI is CLI-only; no GUI behavior is implemented.
 - Output channels: stdout for normal payloads and stderr for warnings/errors/verbose status.
-- Configuration persistence: single user-global file `~/.config/cli-usereq/config.json`.
+- Configuration persistence: user-global file `~/.config/cli-usereq/config.json` (`providers`, `auto-install`) and project-local file `<prj-base>/.usereq.config` (`docs-dir`, `tests-dir`, `src-dir`, `static-check`; non-default values only).
 
 ### 1.6 Performance Evidence
 No explicit performance optimizations identified.
@@ -121,27 +121,33 @@ No explicit performance optimizations identified.
 - **SRS-349**: MUST persist a 3600-second idle-delay after a successful startup HTTP release-check; when the fetched version is newer than the installed version, it MUST print a bright-green stderr message `New version available: installed <installed_version>, latest <latest_version>.`.
 - **SRS-350**: MUST print a bright-red stderr diagnostic for every startup release-check failure and MUST rewrite `~/.cache/usereq/check_version_idle-time.json` with a newly calculated `idle_until_timestamp` on every failure.
 - **SRS-351**: MUST use an 86400-second idle-delay for startup release-check API call failures (`HTTPError`, `URLError`, `TimeoutError`); all other startup release-check failures MUST use the default 3600-second idle-delay.
-- **SRS-359**: MUST use `usereq/docs` as the `docs-dir` default value when `~/.config/cli-usereq/config.json` stores no `docs-dir` entry.
+- **SRS-359**: MUST use `usereq/docs` as the `docs-dir` default value when `<prj-base>/.usereq.config` stores no `docs-dir` entry.
 - **SRS-360**: MUST resolve `GUIDELINES_DIR` as the packaged `resources/guidelines` directory of the running installation, which MUST NOT be configurable.
-- **SRS-361**: MUST use `tests` as the `tests-dir` default value when `~/.config/cli-usereq/config.json` stores no `tests-dir` entry.
-- **SRS-362**: MUST use `src` as the sole `src-dir` list entry when `~/.config/cli-usereq/config.json` stores no `src-dir` entry.
+- **SRS-361**: MUST use `tests` as the `tests-dir` default value when `<prj-base>/.usereq.config` stores no `tests-dir` entry.
+- **SRS-362**: MUST use `src` as the sole `src-dir` list entry when `<prj-base>/.usereq.config` stores no `src-dir` entry.
 - **SRS-363**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-387**: MUST persist all configuration state in the single user-global file `~/.config/cli-usereq/config.json` and MUST create missing parent directories on first write.
-- **SRS-388**: MUST NOT create, require, or load configuration values from any per-project configuration file under the project base or git repository path; the only permitted read is the SRS-679 migration.
-- **SRS-398**: MUST support `set-docs-dir DOCS_DIR` as a bare subcommand that persists the project-relative `docs-dir` value in `~/.config/cli-usereq/config.json`.
-- **SRS-399**: MUST support the `set-src-dir` bare subcommand with one or more `SRC_DIR` positionals to persist the ordered project-relative `src-dir` list in `~/.config/cli-usereq/config.json`, replacing previous entries.
-- **SRS-400**: MUST support `set-tests-dir TESTS_DIR` as a bare subcommand that persists the project-relative `tests-dir` value in `~/.config/cli-usereq/config.json`.
-- **SRS-401**: MUST preserve all unrelated configuration keys when `set-docs-dir`, `set-src-dir`, or `set-tests-dir` writes `~/.config/cli-usereq/config.json`.
-- **SRS-678**: MUST resolve the legacy per-project configuration file as `<prj-base>/.req/config.json`, where `<prj-base>` is the command-line `--prj-base` value.
-- **SRS-679**: MUST implement the following behavior: The CLI MUST run the legacy configuration migration whenever a dispatched command validates a supplied `--prj-base` value, before that command reads any configuration value.
-- **SRS-680**: MUST implement the following behavior: The migration MUST copy each SRS-288 canonical key present in the legacy file into the user-global configuration file, replacing the stored value of that key.
-- **SRS-681**: MUST implement the following behavior: The migration MUST preserve every stored user-global key absent from the legacy file and MUST drop every non-canonical legacy key.
-- **SRS-682**: MUST implement the following behavior: The migration MUST validate the complete resulting configuration per SRS-530, persist it through the SRS-531 atomic writer, and then remove the legacy file.
-- **SRS-683**: MUST implement the following behavior: For an unreadable, non-object, or SRS-530-invalid legacy file, the migration MUST print an English stderr error, exit with code 11, and leave both files unchanged.
-- **SRS-684**: MUST implement the following behavior: An absent legacy file MUST leave the migration as a no-op that creates or modifies no file.
+- **SRS-387**: MUST create missing parent directories on first write of `~/.config/cli-usereq/config.json` and of `<prj-base>/.usereq.config`.
+- **SRS-388**: MUST load `docs-dir`, `tests-dir`, `src-dir`, and `static-check` exclusively from `<prj-base>/.usereq.config` and MUST NOT load them from `~/.config/cli-usereq/config.json`.
+- **SRS-398**: MUST support `set-docs-dir DOCS_DIR` as a bare subcommand that persists the project-relative `docs-dir` value in `<prj-base>/.usereq.config`.
+- **SRS-399**: MUST support the `set-src-dir` bare subcommand with one or more `SRC_DIR` positionals to persist the ordered project-relative `src-dir` list in `<prj-base>/.usereq.config`, replacing previous entries.
+- **SRS-400**: MUST support `set-tests-dir TESTS_DIR` as a bare subcommand that persists the project-relative `tests-dir` value in `<prj-base>/.usereq.config`.
+- **SRS-401**: MUST preserve all unrelated configuration keys when `set-docs-dir`, `set-src-dir`, or `set-tests-dir` writes `<prj-base>/.usereq.config`.
+- **SRS-768**: MUST resolve the project-local configuration file as `<prj-base>/.usereq.config`, where `<prj-base>` is the validated command-line `--prj-base` value, and MUST NOT create it for an empty write result.
+- **SRS-769**: MUST persist `docs-dir`, `tests-dir`, `src-dir`, and `static-check` in `<prj-base>/.usereq.config` with the same JSON key structure and MUST NOT persist them in `~/.config/cli-usereq/config.json`.
+- **SRS-770**: MUST implement the following behavior: every write to `<prj-base>/.usereq.config` MUST omit each project-scoped key whose value deep-equals its schema default and MUST remove every stored default-equal key.
+- **SRS-771**: MUST resolve each absent `docs-dir`, `tests-dir`, `src-dir`, or `static-check` key of `<prj-base>/.usereq.config`, including an absent file, to its SRS-359, SRS-361, SRS-362, or SRS-424 default.
+- **SRS-772**: MUST require `--prj-base` for every write of `docs-dir`, `tests-dir`, `src-dir`, or `static-check`, including `--set` and `--unset` on project-scoped paths, and MUST apply SRS-395 when absent.
+- **SRS-678**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-679**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-680**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-681**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-682**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-683**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-684**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-685**: MUST include unit tests in `tests/test_cli.py` verifying that the user-global configuration file resolves to `~/.config/cli-usereq/config.json`.
-- **SRS-686**: MUST include unit tests in `tests/test_cli.py` verifying the SRS-679 trigger, the SRS-680 and SRS-681 key handling, the SRS-682 write-before-removal order, and the SRS-683 and SRS-684 failure and no-op behavior.
-- **SRS-687**: MUST document in `README.md` the `~/.config/cli-usereq/config.json` user-global configuration file and the one-time `<prj-base>/.req/config.json` migration.
+- **SRS-686**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-780**: MUST include unit tests in `tests/test_cli.py` and `tests/test_config_cli.py` verifying SRS-770 default transparency, SRS-772 mandatory `--prj-base`, and SRS-776 scope routing.
+- **SRS-687**: MUST document in `README.md` the `~/.config/cli-usereq/config.json` user-global file, the `<prj-base>/.usereq.config` project-local file, and their SRS-769 and SRS-770 key split and default transparency.
 - **SRS-407**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-408**: MUST implement the following behavior: The CLI MUST accept exactly these eleven analysis subcommand tokens without the `--` prefix: `files-tokens`, `files-summarize`, `files-compress`, `files-find`, `tokens`, `summarize`, `compress`, `find`, `files-static-check`, `static-check`, `references`.
 - **SRS-409**: MUST NOT parse the legacy `--`-prefixed forms of the SRS-408 subcommands (`--files-tokens`, `--files-summarize`, `--files-compress`, `--files-find`, `--tokens`, `--summarize`, `--compress`, `--find`, `--files-static-check`, `--static-check`, `--references`).
@@ -155,12 +161,13 @@ No explicit performance optimizations identified.
 - **SRS-662**: MUST reference the SRS-657 bare subcommand forms, without any SRS-658 legacy form, in `README.md` and in every packaged prompt resource under `src/usereq/resources/prompts`.
 - **SRS-413**: MUST implement the following behavior: `--disable PROVIDER` MUST remove all persisted entries of `PROVIDER` from the `"providers"` array; absent entries MUST leave the configuration unchanged.
 - **SRS-414**: MUST implement the following behavior: `--disable-static-check LANG=MODULE[,CMD[,PARAM...]]` MUST remove entries matching the SRS-301 identity tuple; `--disable-static-check LANG` MUST remove the whole canonical language key.
-- **SRS-415**: MUST implement the following behavior: `--enable-static-check`, `--disable-static-check`, and `--reset-static-check` MUST only update the `"static-check"` key in `~/.config/cli-usereq/config.json` and MUST NOT require `--prj-base`.
+- **SRS-415**: MUST implement the following behavior: `--enable-static-check`, `--disable-static-check`, and `--reset-static-check` MUST only update the `"static-check"` key in `<prj-base>/.usereq.config` and MUST require `--prj-base`.
 - **SRS-741**: MUST accept `--reset-static-check LANG [LANG...]` requiring at least one canonical language token, resolved case-insensitively through the SRS-258 alias map, and MUST validate every token before persisting any change.
 - **SRS-742**: MUST implement the following behavior: For each `--reset-static-check` language holding a packaged SRS-424 default configuration, the command MUST replace the stored `"static-check"` entry array of that language with a deep copy of the packaged default entry array.
 - **SRS-743**: MUST implement the following behavior: `--reset-static-check` MUST preserve unchanged every stored `"static-check"` language entry not named by a passed language token.
 - **SRS-744**: MUST implement the following behavior: `--reset-static-check` MUST remove the persisted `"static-check"` key when the post-reset object holds only entries deep-equal to their packaged default arrays, including the empty object, and MUST persist the post-reset object otherwise.
 - **SRS-416**: MUST implement the following behavior: The `show` subcommand MUST print the active configuration in tabular form, including `docs-dir`, `tests-dir`, `src-dir`, `auto-install`, enabled providers, and enabled static-check entries.
+- **SRS-773**: MUST implement the following behavior: `show` MUST accept optional `--prj-base`, resolving `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.config` when supplied and from schema defaults otherwise.
 - **SRS-417**: MUST implement the following behavior: The `show` subcommand MUST print exactly one installation-status table titled `Installation Status` covering every enabled provider.
 - **SRS-462**: MUST implement the following behavior: The `show` Providers table MUST print every configurable provider with the `CLI`, `Enabled`, and `Skills Path` columns.
 - **SRS-463**: MUST implement the following behavior: Each `Skills Path` cell MUST render the home-relative `~/`-prefixed hardcoded provider skills root from SRS-382..SRS-386, SRS-486, and SRS-493.
@@ -215,6 +222,7 @@ No explicit performance optimizations identified.
 - **SRS-519**: MUST expose configuration display and mutation exclusively through `--print [Path]`, `--info [Path]`, `--print-raw`, `--get Path`, `--set Path Value`, `--unset Path`, and `--write-config`.
 - **SRS-520**: MUST resolve canonical configuration paths as colon-separated case-sensitive schema tokens and MUST NOT accept the virtual root label `Application_Configuration` inside any CLI path.
 - **SRS-521**: MUST define one canonical schema for the `Configuration` section containing `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, and `auto-install` that drives parsing, validation, defaults, display, and help.
+- **SRS-774**: MUST annotate every canonical top-level schema parameter with one storage scope: `global` for `providers` and `auto-install`; `project` for `docs-dir`, `tests-dir`, `src-dir`, and `static-check`.
 - **SRS-522**: MUST display every configuration node identifier as its exact canonical schema token, byte for byte, with descriptions and statuses appended after the token.
 - **SRS-523**: MUST render every section heading in `--print` and `--info` output as `Token - [Path: <full canonical path>]`.
 - **SRS-524**: MUST render `--print` and `--info` through one recursive renderer whose `├──`, `└──`, `│   `, and four-space prefixes derive only from real configuration node topology.
@@ -222,7 +230,7 @@ No explicit performance optimizations identified.
 - **SRS-526**: MUST render a requested subtree as its unconnected node heading followed only by that node's details and descendants.
 - **SRS-527**: MUST emit `--get` output as JSON only on stdout without labels, tree decoration, or prompts.
 - **SRS-528**: MUST emit `--print-raw` as the unmodified bytes of `~/.config/cli-usereq/config.json` without tree formatting, headings, or reformatting.
-- **SRS-529**: MUST create missing `~/.config/cli-usereq/config.json` parent directories and initialize the file from schema defaults before running a configuration command when the file is absent.
+- **SRS-529**: MUST create missing `~/.config/cli-usereq/config.json` parent directories and initialize the file from global-scoped schema defaults before a configuration command other than a project-scoped read or write when the file is absent.
 - **SRS-530**: MUST validate the complete resulting configuration against the schema before any `--set` or `--unset` write and MUST NOT mutate stored values when validation fails.
 - **SRS-531**: MUST persist `--set` and `--unset` atomically through a same-directory temporary file using flush, fsync, and atomic replacement while preserving the file mode.
 - **SRS-532**: MUST write valid `--get`, `--print`, `--print-raw`, and `--info` payloads to stdout and every diagnostic to stderr with exit code 1 on failure and 0 on success.
@@ -236,10 +244,15 @@ No explicit performance optimizations identified.
 - **SRS-540**: MUST document `static-check` entry fields through an `Item Schema` table and expose field-level `Configuration:static-check:<Language>:<Idx>:<Field>` write paths.
 - **SRS-541**: MUST render every published command example with shell quoting, a complete canonical path, and a value valid under the active schema.
 - **SRS-542**: MUST update the shared schema, CLI behavior, `--info` documentation, and tests together whenever configurable options, defaults, constraints, or storage change.
-- **SRS-593**: MUST support `--write-config` persisting into `~/.config/cli-usereq/config.json` the schema default value of every canonical top-level parameter missing from the stored payload.
+- **SRS-775**: MUST implement the following behavior: `--print`, `--info`, and `--get` MUST accept optional `--prj-base`, resolving project-scoped parameters from `<prj-base>/.usereq.config` when supplied and from schema defaults otherwise.
+- **SRS-776**: MUST implement the following behavior: `--set` and `--unset` MUST write global-scoped paths to `~/.config/cli-usereq/config.json` and project-scoped paths to `<prj-base>/.usereq.config`, requiring `--prj-base` only for project-scoped paths.
+- **SRS-777**: MUST implement the following behavior: root-section `--set Configuration` and `--unset Configuration` MUST address `<prj-base>/.usereq.config` when `--prj-base` is supplied and `~/.config/cli-usereq/config.json` otherwise, persisting only addressed-scope keys.
+- **SRS-778**: MUST implement the following behavior: `--print-raw` and `--write-config` MUST address only `~/.config/cli-usereq/config.json` and MUST ignore `--prj-base`.
+- **SRS-779**: MUST append `--prj-base <path>` to every published `--set` or `--unset` command example addressing a project-scoped parameter.
+- **SRS-593**: MUST support `--write-config` persisting into `~/.config/cli-usereq/config.json` the schema default value of every global-scoped canonical top-level parameter missing from the stored payload.
 - **SRS-594**: MUST implement the following behavior: `--write-config` MUST NOT alter the stored value of any parameter already present in `~/.config/cli-usereq/config.json`.
 - **SRS-595**: MUST implement the following behavior: `--write-config` MUST validate the complete resulting configuration per SRS-530 and MUST persist it through the SRS-531 atomic writer.
-- **SRS-596**: MUST implement the following behavior: `--write-config` MUST bootstrap an absent `~/.config/cli-usereq/config.json` from schema defaults per SRS-529 and MUST NOT require `--prj-base`.
+- **SRS-596**: MUST implement the following behavior: `--write-config` MUST bootstrap an absent `~/.config/cli-usereq/config.json` from global-scoped schema defaults per SRS-529 and MUST NOT require `--prj-base`.
 - **SRS-597**: MUST implement the following behavior: `--write-config` MUST emit no stdout payload and MUST exit with code 0 on success and 1 with an English stderr diagnostic on failure.
 
 ### 3.2.2 CLI Table Rendering Style
@@ -262,9 +275,9 @@ No explicit performance optimizations identified.
 - **SRS-402**: MUST render the `%%GUIDELINES_PATH%%` substitution as the home-relative `~/`-prefixed GUIDELINES_DIR path ending with `/`.
 - **SRS-403**: MUST render the `%%GUIDELINES_FILES%%` substitution as a comma-separated list of home-relative `~/`-prefixed guideline file paths.
 - **SRS-498**: MUST render the `%%TEMPLATE_PATH%%` substitution as the home-relative `~/`-prefixed packaged `resources/templates` directory path of the running installation, ending with `/`.
-- **SRS-500**: MUST render the `%%DOC_PATH%%` substitution as the configured `docs-dir` value from `~/.config/cli-usereq/config.json`, defaulting per SRS-359.
-- **SRS-501**: MUST render the `%%SRC_PATHS%%` substitution as comma-separated backticked `src-dir` entries from `~/.config/cli-usereq/config.json`, each ending with `/`.
-- **SRS-502**: MUST render the `%%TEST_PATH%%` substitution as the backticked `tests-dir` value from `~/.config/cli-usereq/config.json`, ending with `/`.
+- **SRS-500**: MUST render the `%%DOC_PATH%%` substitution as the SRS-359 schema default `docs-dir` value because `install` consumes no `--prj-base` (SRS-447).
+- **SRS-501**: MUST render the `%%SRC_PATHS%%` substitution as comma-separated backticked SRS-362 schema default `src-dir` entries, each ending with `/`.
+- **SRS-502**: MUST render the `%%TEST_PATH%%` substitution as the backticked SRS-361 schema default `tests-dir` value, ending with `/`.
 - **SRS-504**: MUST enumerate the `%%GUIDELINES_FILES%%` substitution without following symbolic links, excluding symbolic-link directory entries.
 - **SRS-505**: MUST render the `%%GUIDELINES_PATH%%` and `%%TEMPLATE_PATH%%` substitutions as lexical packaged directory paths without resolving symbolic links.
 - **SRS-404**: MUST NOT copy, create, update, or delete guideline files in project or user directories.
@@ -355,8 +368,8 @@ No explicit performance optimizations identified.
 - **SRS-608**: MUST keep the `files-compress` and `compress` compression pipeline removing comments, docstrings, blank lines, and extra whitespace from emitted code blocks.
 
 ### 3.10 Construct Extraction and Command Operations
-- **SRS-177**: MUST implement the following behavior: The `summarize` command MUST select candidate files from `git ls-files` output under `src-dir` values loaded from `~/.config/cli-usereq/config.json`, then keep only supported extensions from SRS-131.
-- **SRS-179**: MUST implement the following behavior: The `compress` command MUST select candidate files from `git ls-files` output under `src-dir` values loaded from `~/.config/cli-usereq/config.json`, then keep only supported extensions from SRS-131.
+- **SRS-177**: MUST implement the following behavior: The `summarize` command MUST select candidate files from `git ls-files` output under `src-dir` values loaded from `<prj-base>/.usereq.config`, then keep only supported extensions from SRS-131.
+- **SRS-179**: MUST implement the following behavior: The `compress` command MUST select candidate files from `git ls-files` output under `src-dir` values loaded from `<prj-base>/.usereq.config`, then keep only supported extensions from SRS-131.
 - **SRS-180**: MUST implement the following behavior: For `summarize`, `compress`, `find`, and `static-check`, `EXCLUDED_DIRS` MUST contain only directory names that are not already excluded by `.gitignore`.
 - **SRS-181**: MUST implement the following behavior: Source-file selection for `summarize` and `compress` MUST be derived from `git ls-files` relative paths and MUST NOT rely on recursive filesystem walking.
 - **SRS-581**: MUST implement the following behavior: When `summarize` selects zero supported source files, it MUST print the canonical empty-references system-directive payload to stdout and MUST exit with code 0.
@@ -415,12 +428,12 @@ No explicit performance optimizations identified.
 - **SRS-236**: MUST verify command-level `files-find` outputs Doxygen field bullets using original tags from SRS-213 (`@brief` ... `@post`) with SRS-220 placement and SRS-221 order, never converted labels.
 - **SRS-237**: MUST verify command-level `find` outputs Doxygen field bullets using original tags from SRS-213 (`@brief` ... `@post`) with SRS-220 placement, SRS-221 order, and no converted labels.
 - **SRS-405**: MUST include unit tests in `tests/test_cli.py` verifying that commands requiring `--prj-base` or `--git-base` exit with code 1 when the required argument is absent.
-- **SRS-406**: MUST include unit tests in `tests/test_cli.py` verifying that `set-docs-dir`, `set-src-dir`, and `set-tests-dir` persist their keys and preserve unrelated configuration keys.
+- **SRS-406**: MUST include unit tests in `tests/test_cli.py` verifying that `set-docs-dir`, `set-src-dir`, and `set-tests-dir` persist their keys in `<prj-base>/.usereq.config`, remove default-equal values, and preserve unrelated keys.
 - **SRS-284**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that `--enable PROVIDER` parsing accepts valid provider names and rejects unknown providers with exit code 1.
 - **SRS-285**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that multiple `--enable PROVIDER` occurrences enable distinct providers independently.
 - **SRS-286**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that `--enable` provider names are persisted to `~/.config/cli-usereq/config.json` under the `"providers"` key and restored by the `install` command.
 - **SRS-287**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-288**: MUST persist only the configuration keys `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, and `auto-install` in `~/.config/cli-usereq/config.json`.
+- **SRS-288**: MUST persist only `providers` and `auto-install` in `~/.config/cli-usereq/config.json` and only `docs-dir`, `tests-dir`, `src-dir`, and `static-check` in `<prj-base>/.usereq.config`.
 - **SRS-293**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that `Skills Installed` content wraps with a maximum display width of 50 characters.
 - **SRS-294**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that the installation summary table renders exactly the `Provider` and `Skills Installed` columns.
 - **SRS-297**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -439,8 +452,8 @@ No explicit performance optimizations identified.
 - **SRS-492**: MUST include unit tests in `tests/test_cli.py` verifying the single `Installation Status` table with `Type`, `Name`, `CLI`, `Enabled`, and `Installed` columns reporting only enabled providers with `OK` and `MISSING` rows.
 - **SRS-494**: MUST include unit tests in `tests/test_cli.py` verifying that `codex` skills install to `~/.codex/skills` and `copilot` skills install to `~/.copilot/skills`.
 - **SRS-499**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%TEMPLATE_PATH%%` token and rendered template and guideline paths target the packaged resources of the running installation.
-- **SRS-503**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%DOC_PATH%%`, `%%SRC_PATHS%%`, or `%%TEST_PATH%%` token and render configured directory values.
-- **SRS-506**: MUST render the `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` substitutions from configured values without filesystem resolution.
+- **SRS-503**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%DOC_PATH%%`, `%%SRC_PATHS%%`, or `%%TEST_PATH%%` token and render the SRS-500, SRS-501, and SRS-502 schema default directory values.
+- **SRS-506**: MUST render the `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` substitutions from the SRS-500..SRS-502 values without filesystem resolution.
 - **SRS-507**: MUST include unit tests in `tests/test_cli.py` verifying substitution sources exclude or do not resolve symbolic links.
 - **SRS-517**: MUST include unit tests in `tests/test_cli.py` verifying that the installation completion report prints guidelines and templates directory paths followed by bare file-name lists without symbolic-link resolution.
 - **SRS-543**: MUST include unit tests in `tests/test_config_cli.py` verifying exact renderer output for single child, root siblings, nested siblings, detail-bearing leaves, branch details, empty collections, and requested subtrees.
@@ -484,14 +497,14 @@ No explicit performance optimizations identified.
 - **SRS-670**: MUST include `tests/test_static_check.py` unit tests for glob pattern resolution including `**` recursive expansion, direct-children-only directory resolution, and empty-file-list warning behavior.
 
 ### 5.3 Static Analysis Configuration Requirements
-- **SRS-248**: MUST implement the following behavior: The CLI MUST support repeatable `--enable-static-check SPEC` (`LANG=MODULE[,CMD[,PARAM...]]`), and each SPEC occurrence MUST append one static-check entry under the canonical language key in `~/.config/cli-usereq/config.json` key `"static-check"`.
+- **SRS-248**: MUST implement the following behavior: The CLI MUST support repeatable `--enable-static-check SPEC` (`LANG=MODULE[,CMD[,PARAM...]]`), and each SPEC occurrence MUST append one static-check entry under the canonical language key in `<prj-base>/.usereq.config` key `"static-check"`.
 - **SRS-249**: MUST implement the following behavior: `--enable-static-check` MUST accept language names case-insensitively; the 20 valid canonical language names are: Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir; any unknown language name MUST produce a `ReqError` with exit code 1.
 - **SRS-250**: MUST accept `Command` as the only module name (case-insensitive) after `=`; the second comma-separated token is the mandatory `cmd` binary; unknown module names MUST produce a `ReqError` with exit code 1.
 - **SRS-671**: MUST resolve Command `cmd` parsed from command-line SPECs to an executable program (`shutil.which`) or fail with `ReqError` exit code 1 before persisting configuration.
 - **SRS-672**: MUST store tokens after `cmd` as the `params` JSON array; commas inside single-quoted or double-quoted tokens MUST NOT split parameters; surrounding quotes MUST be stripped before persistence.
 - **SRS-251**: MUST implement the following behavior: When `--enable-static-check` is specified multiple times, entries MUST be preserved in insertion order per canonical language; an entry structurally identical (`module`, `cmd`, and `params` fields all equal) to an already-accumulated entry for the same canonical language MUST be silently discarded.
-- **SRS-301**: MUST implement the following behavior: When `--enable-static-check` is invoked against an existing global configuration file, the command MUST load and preserve all pre-existing `"static-check"` entries without removal; for each new CLI-specified entry, presence MUST be decided by exact tuple match `(canonical language, module, cmd, params)` in the loaded config; if present discard, otherwise append.
-- **SRS-252**: MUST implement the following behavior: When `--enable-static-check` is used during installation or update, the global configuration file key `"static-check"` MUST be a JSON object keyed by canonical language name, and each language value MUST be a non-empty JSON array of entry objects with required `"module"` and optional `"cmd"`/`"params"`/`"scan-by-dir"`/`"config-file"`/`"config-args"`/`"file-args"` fields.
+- **SRS-301**: MUST implement the following behavior: When `--enable-static-check` is invoked against an existing `<prj-base>/.usereq.config` file, the command MUST load and preserve all pre-existing `"static-check"` entries without removal; for each new CLI-specified entry, presence MUST be decided by exact tuple match `(canonical language, module, cmd, params)` in the loaded config; if present discard, otherwise append.
+- **SRS-252**: MUST implement the following behavior: When `--enable-static-check` is used during installation or update, the `<prj-base>/.usereq.config` key `"static-check"` MUST be a JSON object keyed by canonical language name, and each language value MUST be a non-empty JSON array of entry objects with required `"module"` and optional `"cmd"`/`"params"`/`"scan-by-dir"`/`"config-file"`/`"config-args"`/`"file-args"` fields.
 - **SRS-584**: MUST resolve each static-check entry's directory-scan capability: a `Command` entry MUST be capable exactly when `cmd` is `cargo`, `cppcheck`, `eslint`, `ruff`, or `pyright`; every other entry MUST NOT be capable.
 - **SRS-585**: MUST persist optional boolean `"scan-by-dir"` per static-check entry; an absent value MUST resolve to true exactly for SRS-584-capable entries and to false otherwise.
 - **SRS-586**: MUST reject `"scan-by-dir": true` on an SRS-584-incapable entry with an English error and no configuration mutation.
@@ -503,11 +516,11 @@ No explicit performance optimizations identified.
 
 ### 5.4 Static Analysis Execution Commands
 - **SRS-253**: MUST support `files-static-check FILE [FILE ...]` as a subcommand per SRS-408 requiring `--prj-base`; for each FILE it MUST resolve the absolute path, detect the language, load the language array from `"static-check"`, and execute all configured entries sequentially with the SRS-673 command-report mode active and a dispatch context containing the mandatory `--prj-base` value.
-- **SRS-254**: MUST implement the following behavior: When `files-static-check` cannot locate `~/.config/cli-usereq/config.json`, the command MUST print a warning to stderr, apply the SRS-424 default static-check configuration, and continue with SRS-255 exit-code semantics.
+- **SRS-254**: MUST implement the following behavior: When `<prj-base>/.usereq.config` is absent, `files-static-check` MUST apply the SRS-424 default static-check configuration silently and continue with SRS-255 exit-code semantics.
 - **SRS-255**: MUST implement the following behavior: The `files-static-check` command exit code MUST be 0 when all checked files pass (or no files are checked), and 1 when at least one file fails static analysis.
 - **SRS-256**: MUST support `static-check` as a project-scan subcommand per SRS-408 requiring `--prj-base`, with file selection from `git ls-files` under configured `src-dir` values and the `tests-dir` value plus SRS-131/SRS-180 filtering; all checks MUST execute with the SRS-673 command-report mode active and dispatch context containing `--prj-base`.
 - **SRS-257**: MUST implement the following behavior: The `static-check` command exit code MUST be 0 when all checked files pass (or no files are checked), and 1 when at least one file fails static analysis.
-- **SRS-336**: MUST implement the following behavior: The `static-check` command MUST load the `tests-dir` value from `~/.config/cli-usereq/config.json` and append it to the `src-dir` list for file selection; if `tests-dir` is missing or invalid the command MUST skip test directory inclusion without error.
+- **SRS-336**: MUST implement the following behavior: The `static-check` command MUST load the `tests-dir` value from `<prj-base>/.usereq.config`, applying the SRS-361 default when the key is absent, and append it to the `src-dir` list for file selection; an invalid `tests-dir` value MUST skip test directory inclusion without error.
 - **SRS-424**: MUST apply the SRS-425, SRS-426, SRS-618, SRS-619, SRS-620, SRS-631, and SRS-714 through SRS-727 default static-check configuration when the configuration stores no `"static-check"` entry; a present entry, including an empty object, MUST suppress the defaults.
 - **SRS-425**: MUST default language `C` to Command `cppcheck --error-exitcode=1 --enable=warning,style,performance,portability --std=c11 --quiet --template='{file}:{line}:{column}: {severity}: {message} [{id}]' --template-location='{file}:{line}:{column}: note: {info}'`, Command `clang-format --dry-run --Werror --fno-color-diagnostics --ferror-limit=0 --fail-on-incomplete-format`, Command `flawfinder --minlevel=3 --error-level=3 --singleline --columns --quiet --dataonly --omittime`, and Command `clang-tidy --checks='-*,clang-analyzer-*,cert-*' --quiet --use-color=false`.
 - **SRS-426**: MUST default language `JavaScript` to Command `node --check` plus Command `eslint --format stylish --no-color`.
@@ -604,7 +617,7 @@ No explicit performance optimizations identified.
 ### 5.7 Static Analysis Installation Audit
 - **SRS-621**: MUST implement the following behavior: The CLI MUST accept `audit` as a bare subcommand executable without `--prj-base`; its absence MUST NOT trigger the SRS-395 missing-argument error.
 - **SRS-622**: MUST implement the following behavior: The `audit` subcommand MUST accept optional `--prj-base`; when provided, it MUST be validated per SRS-395 existence semantics and supplied as the project-base context of the audit; `--prj-base` MUST NOT be mandatory.
-- **SRS-623**: MUST implement the following behavior: The `audit` subcommand MUST load static-check entries from the `"static-check"` key of `~/.config/cli-usereq/config.json`, resolving the SRS-424 default configuration when the key is absent.
+- **SRS-623**: MUST implement the following behavior: The `audit` subcommand MUST load static-check entries from the `"static-check"` key of `<prj-base>/.usereq.config` when `--prj-base` is supplied, resolving the SRS-424 default configuration when `--prj-base` or the key is absent.
 - **SRS-675**: MUST render one audit row per SRS-424 default `Command` entry when the `"static-check"` key is absent, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
 - **SRS-624**: MUST verify every configured `Command` static-check entry, resolving each entry installation per SRS-643 through `shutil.which` on the user `PATH` with the optional project-local bin fallback.
 - **SRS-625**: MUST implement the following behavior: `audit` MUST print exactly one audit table with columns `Language`, `Static-Check`, and `Installed`, one row per configured `Command` static-check entry, without inter-row separator lines between content rows.
@@ -621,11 +634,11 @@ No explicit performance optimizations identified.
 - **SRS-391**: MUST execute every git-integration operation with the mandatory `--git-base` directory as working directory and MUST NOT derive git context from the current working directory.
 - **SRS-392**: MUST accept `--prj-base PATH` as the sole command-line source of the project base used for project file operations.
 - **SRS-393**: MUST accept `--git-base PATH` as the sole command-line source of the git repository base used for git operations.
-- **SRS-394**: MUST NOT persist `--prj-base` or `--git-base` in `~/.config/cli-usereq/config.json` and MUST NOT load them from it.
+- **SRS-394**: MUST NOT persist `--prj-base` or `--git-base` in `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.config` and MUST NOT load them from either file.
 - **SRS-395**: MUST print an English error to stderr and exit with code 1 when a dispatched command requires `--prj-base` or `--git-base` and that argument is absent.
 - **SRS-396**: MUST require `--prj-base` for the `summarize`, `references`, `compress`, `tokens`, `find`, `static-check`, `files-static-check`, `docs-check`, `set-docs-dir`, `set-src-dir`, and `set-tests-dir` commands.
 - **SRS-397**: MUST require `--git-base` for `git-check`, `git-wt-name`, `git-wt-create`, and `git-wt-delete`.
-- **SRS-310**: MUST implement the following behavior: When the global configuration file is loaded, ALL key-value parameters MUST be loaded and available to CLI command functions.
+- **SRS-310**: MUST implement the following behavior: When `<prj-base>/.usereq.config` is loaded, ALL key-value parameters stored in that file MUST be loaded and available to CLI command functions.
 
 ### 6.2 Git Check Command
 - **SRS-311**: MUST support `git-check` as a bare subcommand that requires the mandatory `--git-base` argument.
@@ -633,7 +646,7 @@ No explicit performance optimizations identified.
 
 ### 6.3 Docs Check Command
 - **SRS-313**: MUST support `docs-check` as a bare subcommand that requires the mandatory `--prj-base` argument.
-- **SRS-314**: MUST construct `DOC_PATH` as the `--prj-base` directory joined with the `docs-dir` value from `~/.config/cli-usereq/config.json` and verify existence of `REQUIREMENTS.md`, `WORKFLOW.md`, and `REFERENCES.md` in sequential order.
+- **SRS-314**: MUST construct `DOC_PATH` as the `--prj-base` directory joined with the `docs-dir` value from `<prj-base>/.usereq.config` and verify existence of `REQUIREMENTS.md`, `WORKFLOW.md`, and `REFERENCES.md` in sequential order.
 - **SRS-315**: MUST implement the following behavior: If `DOC_PATH/REQUIREMENTS.md` does not exist, `docs-check` MUST print `ERROR: File <DOC_PATH>/REQUIREMENTS.md does not exist, generate it with the /req-write prompt!\n` to stdout and exit with non-zero code.
 - **SRS-316**: MUST implement the following behavior: If `DOC_PATH/WORKFLOW.md` does not exist, `docs-check` MUST print `ERROR: File <DOC_PATH>/WORKFLOW.md does not exist, generate it with the /req-workflow prompt!\n` to stdout and exit with non-zero code.
 - **SRS-317**: MUST implement the following behavior: If `DOC_PATH/REFERENCES.md` does not exist, `docs-check` MUST print `ERROR: File <DOC_PATH>/REFERENCES.md does not exist, generate it with the /req-references prompt!\n` to stdout and exit with non-zero code.

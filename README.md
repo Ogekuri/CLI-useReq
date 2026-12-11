@@ -47,7 +47,7 @@ The highlights below are what give the most value day-to-day:
 - **LLM-optimized documentation**: creates and maintains a *Software Requirements Specification* (SRS) plus `WORKFLOW.md`, `REFERENCES.md`, and `FLOWCHART.md` for new or existing projects, tuned for LLM-agent reasoning.
 - **Embedded source analysis** for 20 languages (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir): token counting, reference markdown, compression, and construct extraction.
 - **Configurable static analysis** with Command-Line checkers resolved on your `PATH` — sensible defaults included (`pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit`, and more), with per-checker pre-flight validation that never blocks the run.
-- **Declarative provider configuration**: enable/disable providers and static checkers in one global config; `install`/`uninstall`/`show` lifecycle subcommands report exactly what is deployed where.
+- **Declarative provider configuration**: enable/disable providers in the user-global config and static checkers in the project-local `<prj-base>/.usereq.config`; `install`/`uninstall`/`show` lifecycle subcommands report exactly what is deployed where.
 - **Self-maintaining**: optional auto-install re-provisions your providers after every self-upgrade.
 - **Git worktree support** to parallelize tasks on clean repositories.
 - Compatible with [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) and [release-changelog-builder-action](https://github.com/mikepenz/release-changelog-builder-action); integrates with [G/Git-Alias CLI](https://github.com/Ogekuri/G).
@@ -148,25 +148,21 @@ req --uninstall     # executes `uv tool uninstall cli-usereq` on Linux and clean
 
 - `req install` — installs or updates the skills of the providers persisted in the configuration into user-level directories and prints a Unicode installation summary report (`Provider` / `Skills Installed` columns). Requires at least one enabled provider, otherwise an English error is printed and the exit code is 4. Skills are the only supported artifact type: prompts and agents are no longer installed.
 - `req uninstall` — reciprocal of `install`: removes the `req-*` skill artifacts of the configured providers from the user-level skills directories.
-- `req show` — prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters).
+- `req show` — prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters); `--prj-base` is optional and resolves `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.config` instead of the schema defaults.
 - `req check` — verifies the skills installed for the enabled providers against the packaged prompts and the running cli-usereq version and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only the anomalies: `MISSING` skills (no `SKILL.md` on disk) and `VERSION MISMATCH` skills whose front matter `version` differs from the packaged prompt `version` or whose `compatibility.cli-usereq` differs from the running version. It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported, and requires at least one enabled provider (exit code 4 otherwise). It requires neither `--prj-base` nor `--git-base`.
 
 Skills are always installed into **user-level CLI configuration directories under your HOME** (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/config/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`); nothing is ever written into the project repository.
 
 ## Configuration
 
-All configuration lives in a single user-global file: `~/.config/cli-usereq/config.json`. No configuration files are written to the project home or git repository path, and no per-project configuration is read or written: the same global values apply to every project the tool is used on.
+Configuration is split by storage scope between two files:
+
+- User-global file `~/.config/cli-usereq/config.json`: `providers`, `auto-install`. The same values apply to every project the tool is used on.
+- Project-local file `<prj-base>/.usereq.config`: `docs-dir`, `tests-dir`, `src-dir`, `static-check`. The file is resolved from the mandatory `--prj-base` of every command that configures those parameters, and its values apply only to that project.
 
 Canonical keys: `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, `auto-install`.
 
-### Legacy per-project configuration migration
-
-A project created by older releases may still hold a per-project configuration file at `<prj-base>/.req/config.json`. It is never loaded as configuration. Instead, the first command that validates a supplied `--prj-base` (for example `req --prj-base <P> docs-check` or `req --prj-base <P> tokens`) moves it once:
-
-- every canonical key stored in the legacy file (`docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, `auto-install`) replaces the stored value of that key in `~/.config/cli-usereq/config.json`; every other stored global key is preserved; non-canonical legacy keys (such as `base-path`, `git-path`, or `guidelines-dir`) are dropped;
-- the merged result is validated as a whole and written atomically, and only then is the legacy file removed;
-- when the legacy file is unreadable, is not a JSON object, or holds a value the schema rejects, the command prints an English error to stderr and exits with code 11, leaving both files unchanged (fix or delete the legacy file manually);
-- commands that do not validate `--prj-base` (for example `req --enable pi` or `req install`) never trigger the migration. No legacy value is converted, and the previous `~/.config/usereq/` location is not read.
+Project-local storage is default-transparent: a `docs-dir`, `tests-dir`, `src-dir`, or `static-check` value is written only when it differs from its default, and every write to `<prj-base>/.usereq.config` removes stored values that equal their default. A project using only default values therefore has no `.usereq.config` file, and an absent file or key resolves to the default (`usereq/docs`, `tests`, `["src"]`, and the packaged static-check configuration). `--prj-base` and `--git-base` are never persisted in either file, and no legacy per-project configuration file is read or migrated.
 
 ### Configuration commands
 
@@ -176,7 +172,7 @@ The configuration file is inspected and edited exclusively through these command
 req --print [PATH]           # render the configuration tree, or one subtree/parameter
 req --info [PATH]            # render schema documentation, defaults, and copyable commands
 req --print-raw              # print the unmodified bytes of ~/.config/cli-usereq/config.json
-req --write-config           # add the schema default of every parameter missing from the file
+req --write-config           # add the schema default of every global-scoped parameter missing from the file
 req --get PATH               # print the JSON value stored at PATH
 req --set PATH VALUE         # validate and store VALUE at PATH
 req --unset PATH             # restore the schema default or remove the addressed element
@@ -185,15 +181,17 @@ req --unset PATH             # restore the schema default or remove the addresse
 - Example paths: `Configuration`, `Configuration:docs-dir`, `Configuration:providers`, `Configuration:static-check`, `Configuration:static-check:Python:0:module`.
 - Arrays accept `:<Idx>` (0-based), `:append`, `:+`, and `:insert:<Idx>` writes; single-item writes take one item, whole-array writes take a JSON array (e.g. `req --set Configuration:providers:+ pi`, `req --set Configuration:src-dir '["src","lib"]'`).
 - Booleans, arrays, dictionaries, and sections require JSON text; plain strings are taken verbatim.
-- `--write-config` persists the schema default of every canonical top-level parameter missing from the configuration file without altering any stored value; it emits no stdout and exits with code 0 on success and 1 with an English stderr diagnostic on failure.
-- A missing configuration file is created from the schema defaults before the command runs; each write is validated as a whole and persisted atomically, so a rejected operation leaves stored values unchanged.
+- `--write-config` persists the schema default of every global-scoped canonical top-level parameter (`providers`, `auto-install`) missing from `~/.config/cli-usereq/config.json` without altering any stored value; it emits no stdout and exits with code 0 on success and 1 with an English stderr diagnostic on failure.
+- Storage routing of `--set` and `--unset`: global-scoped paths (`Configuration:providers`, `Configuration:auto-install`) are written to `~/.config/cli-usereq/config.json`; project-scoped paths (`Configuration:docs-dir`, `Configuration:tests-dir`, `Configuration:src-dir`, `Configuration:static-check`) are written to `<prj-base>/.usereq.config` and require `--prj-base` (exit code 1 without it). A root-section `--set Configuration ...` or `--unset Configuration` addresses the project-local file when `--prj-base` is supplied and the user-global file otherwise, persisting only the keys of that scope.
+- `--print`, `--info`, and `--get` accept optional `--prj-base`: project-scoped parameters resolve from `<prj-base>/.usereq.config` when it is supplied and from the schema defaults otherwise. `--print-raw` and `--write-config` address only the user-global file.
+- A missing user-global file is created from the global-scoped schema defaults before a non-project-scoped command runs; the project-local file is never created for default values. Each write is validated as a whole and persisted atomically, so a rejected operation leaves stored values unchanged.
 - Valid payloads go to stdout, every diagnostic goes to stderr, and the exit code is 0 on success and 1 on failure.
 
 ### Project directories
 
-- The `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, and `set-tests-dir TESTS_DIR` subcommands persist project-relative directory values (each requires `--prj-base`; values must resolve under it). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from these values, defaulting to `usereq/docs`, `src`, and `tests` when unset.
-- The same values are readable and writable through `Configuration:docs-dir`, `Configuration:src-dir`, and `Configuration:tests-dir` (`set-docs-dir` and `--set Configuration:docs-dir` are equivalent storage operations).
-- Defaults when the configuration stores no value: `usereq/docs` (documentation), `src` (sources), `tests` (tests).
+- The `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, and `set-tests-dir TESTS_DIR` subcommands persist project-relative directory values in `<prj-base>/.usereq.config` (each requires `--prj-base`; values must resolve under it; default-equal values are removed). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from the schema defaults `usereq/docs`, `src`, and `tests`, because `install` consumes no `--prj-base`.
+- The same values are readable and writable through `Configuration:docs-dir`, `Configuration:src-dir`, and `Configuration:tests-dir` with `--prj-base` (`set-docs-dir` and `--set Configuration:docs-dir` are equivalent storage operations on `<prj-base>/.usereq.config`).
+- Defaults when the project-local file stores no value: `usereq/docs` (documentation), `src` (sources), `tests` (tests).
 - `install` never creates project directories; configured paths are resolved only by the commands that consume them.
 
 Typical project layout:
@@ -238,10 +236,12 @@ Provider skills paths:
 ### Static checks
 
 ```bash
-req --enable-static-check SPEC    # repeatable, config-only, no --prj-base required
-req --disable-static-check SPEC   # reciprocal removal
-req --reset-static-check LANG [LANG ...] # restore packaged defaults for the named languages; config-only, no --prj-base required
+req --prj-base <P> --enable-static-check SPEC    # repeatable, config-only, requires --prj-base
+req --prj-base <P> --disable-static-check SPEC   # reciprocal removal, requires --prj-base
+req --prj-base <P> --reset-static-check LANG [LANG ...] # restore packaged defaults, requires --prj-base
 ```
+
+- Static-check configuration is project-scoped: it is stored under the `"static-check"` key of `<prj-base>/.usereq.config`. Without `--prj-base` these commands print an English error and exit with code 1.
 
 - `SPEC` format: `LANG=MODULE[,CMD[,PARAM...]]`.
 - `MODULE`: `Command` (the only module; case-insensitive); `CMD` is the mandatory binary resolved on `PATH` and the remaining tokens are `params`. Tokens containing commas must be wrapped in single or double quotes.
@@ -250,7 +250,7 @@ req --reset-static-check LANG [LANG ...] # restore packaged defaults for the nam
 - Disabling: `LANG=MODULE[,CMD[,PARAM...]]` removes the exact matching entry; bare `LANG` removes the whole language key. Explicitly disabling everything persists an empty `"static-check"` object, which keeps the defaults switched off.
 - `--reset-static-check LANG [LANG ...]` requires at least one canonical language token, resolved case-insensitively through the same alias map, and validates every token before persisting any change: each named language gets its packaged default entries back, languages not named are preserved, and the `"static-check"` key is removed whenever the post-reset configuration holds only default-identical entries so the packaged defaults apply. Unknown tokens print an English error and exit with code 1.
 
-Default static-check configuration (applied when the configuration stores no `"static-check"` entry; any present entry — including an empty object — suppresses the defaults):
+Default static-check configuration (applied when `<prj-base>/.usereq.config` stores no `"static-check"` entry; any present entry — including an empty object — suppresses the defaults):
 
 | Language | Default checkers |
 | --- | --- |
@@ -287,9 +287,9 @@ A standalone testbed is available: `req test-static-check command <cmd> [FILES..
 req audit    # audit static-check tool installation; --prj-base is optional
 ```
 
-- `req audit` loads the configured static-check entries from `~/.config/cli-usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 31 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
+- `req audit` loads the configured static-check entries from `<prj-base>/.usereq.config` when `--prj-base` is supplied (applying the default static-check configuration when `--prj-base` or the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 31 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
-- `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
+- `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit and selects the project-local static-check configuration. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
 
 ### Skills version check
 
@@ -306,10 +306,10 @@ req check    # verify installed skill versions; no base argument
 
 `req` can be run from any directory. Two path arguments drive location resolution:
 
-- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`); the `install` subcommand neither requires nor accepts it, while `audit` accepts it as optional context.
+- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`), for the static-check configuration flags (`--enable-static-check`, `--disable-static-check`, `--reset-static-check`), and for `--set`/`--unset` on project-scoped paths; the `install` subcommand neither requires nor accepts it, while `audit`, `show`, `--print`, `--info`, and `--get` accept it as optional context.
 - `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); not required by any analysis subcommand.
-- `--prj-base` and `--git-base` are never persisted in `~/.config/cli-usereq/config.json`.
-- The configuration commands `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset` require neither base argument; paths are resolved from the configuration schema, not from a project.
+- `--prj-base` and `--git-base` are never persisted in `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.config`.
+- The configuration commands `--print`, `--info`, `--print-raw`, `--write-config`, and `--get` require neither base argument; `--set` and `--unset` require `--prj-base` exactly for project-scoped paths; paths are resolved from the configuration schema, not from a project.
 
 ### Analysis subcommands
 
@@ -474,7 +474,7 @@ This section describes the Git behavior when executing the commands provided by 
   - Execute commands from a working branch (not in detached HEAD).
   - Preferably, the working tree should be clean: avoid unintended changes in the repository before starting the scripts.
   - Save all files and verify that you are in the correct project directory.
-  - **IMPORTANT:** `useReq/req` stores its configuration in the user-global file `~/.config/cli-usereq/config.json`; no configuration is written to the project repository, so git worktree checkouts need no configuration tracking.
+  - **IMPORTANT:** `useReq/req` stores provider configuration in the user-global file `~/.config/cli-usereq/config.json` and project directory/static-check configuration in the project-local file `<prj-base>/.usereq.config` (present only when non-default values are configured).
 
 - What the scripts do to the repository:
   - The scripts may modify, create, or remove files in the working tree (files on disk).

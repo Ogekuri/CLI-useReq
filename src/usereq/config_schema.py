@@ -1,11 +1,15 @@
 """!
 @file config_schema.py
-@brief Canonical configuration schema for the user-global useReq configuration file.
+@brief Canonical configuration schema for the user-global and project-local useReq configuration files.
 @details Single source of truth for the persisted configuration parameter set: section and
-parameter tokens, node kinds, defaults, constraints, and canonical paths. The path resolver,
-typed value parser, tree renderer, and help generator of `usereq.config_cli` consume this
-schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain duplicated
-parameter lists (SRS-521, SRS-542). The default `static-check` map is not declared in code:
+parameter tokens, node kinds, defaults, constraints, canonical paths, and storage scope. The
+path resolver, typed value parser, tree renderer, and help generator of `usereq.config_cli`
+consume this schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain
+duplicated parameter lists (SRS-521, SRS-542, SRS-774). Storage scopes: `providers` and
+`auto-install` are global-scoped and persist in `~/.config/cli-usereq/config.json`;
+`docs-dir`, `tests-dir`, `src-dir`, and `static-check` are project-scoped and persist in
+`<prj-base>/.usereq.config` holding non-default values only (SRS-288, SRS-769, SRS-770).
+The default `static-check` map is not declared in code:
 it is loaded once at application bootstrap from the packaged resource
 `static-check-default-config.json` beside this module (SRS-728, SRS-729).
 @author useReq
@@ -36,6 +40,15 @@ KIND_MAP = "map"
 
 KIND_DICTIONARY = "dictionary"
 """! @brief Schema node kind for a fixed-field dictionary value (SRS-540)."""
+
+SCOPE_GLOBAL = "global"
+"""! @brief Storage scope of parameters persisted in `~/.config/cli-usereq/config.json` (SRS-774)."""
+
+SCOPE_PROJECT = "project"
+"""! @brief Storage scope of parameters persisted in `<prj-base>/.usereq.config` (SRS-774)."""
+
+PROJECT_CONFIG_FILENAME = ".usereq.config"
+"""! @brief Project-local configuration filename resolved directly under `--prj-base` (SRS-768)."""
 
 NO_DEFAULT: Any = object()
 """! @brief Sentinel marking a schema node without a declared default value (SRS-536)."""
@@ -220,7 +233,8 @@ class SchemaNode:
     canonical token, the node kind, a concise English description, the textual type label and
     constraints used by `--info`, the typed default (or `NO_DEFAULT`), enumeration metadata,
     and the child collection definitions used by validation and rendering
-    (SRS-521, SRS-522, SRS-538).
+    (SRS-521, SRS-522, SRS-538). Top-level parameters carry the storage scope selecting
+    their persisted file (SRS-774).
     """
 
     token: str
@@ -238,6 +252,7 @@ class SchemaNode:
     item: SchemaNode | None = None
     fields: tuple[SchemaNode, ...] = ()
     children: tuple[SchemaNode, ...] = ()
+    scope: str = SCOPE_GLOBAL
 
     @property
     def has_default(self) -> bool:
@@ -362,7 +377,7 @@ _STATIC_CHECK_ENTRY_ARRAY = SchemaNode(
 CONFIG_SECTION = SchemaNode(
     token="Configuration",  # nosec B106
     kind=KIND_SECTION,
-    description="User-global useReq configuration.",
+    description="User-global and project-local useReq configuration.",
     type_label="Section",
     constraints="",
     children=(
@@ -374,6 +389,7 @@ CONFIG_SECTION = SchemaNode(
             constraints="non-empty",
             default=DEFAULT_DOCS_DIR,
             non_empty=True,
+            scope=SCOPE_PROJECT,
         ),
         SchemaNode(
             token="tests-dir",  # nosec B106
@@ -383,6 +399,7 @@ CONFIG_SECTION = SchemaNode(
             constraints="non-empty",
             default=DEFAULT_TESTS_DIR,
             non_empty=True,
+            scope=SCOPE_PROJECT,
         ),
         SchemaNode(
             token="src-dir",  # nosec B106
@@ -391,6 +408,7 @@ CONFIG_SECTION = SchemaNode(
             type_label="Array[String]",
             constraints="non-empty items",
             default=list(DEFAULT_SRC_DIRS),
+            scope=SCOPE_PROJECT,
             item=SchemaNode(
                 token="",  # nosec B106
                 kind=KIND_STRING,
@@ -423,6 +441,7 @@ CONFIG_SECTION = SchemaNode(
             default=DEFAULT_STATIC_CHECK,
             key_enum=STATIC_CHECK_LANGUAGES,
             item=_STATIC_CHECK_ENTRY_ARRAY,
+            scope=SCOPE_PROJECT,
         ),
         SchemaNode(
             token="auto-install",  # nosec B106
@@ -441,6 +460,42 @@ ROOT_LABEL = "Application_Configuration"
 
 CONFIG_KEYS: tuple[str, ...] = tuple(child.token for child in CONFIG_SECTION.children)
 """! @brief Canonical persisted configuration keys in schema order (SRS-288, SRS-521)."""
+
+GLOBAL_CONFIG_KEYS: tuple[str, ...] = tuple(
+    child.token for child in CONFIG_SECTION.children if child.scope == SCOPE_GLOBAL
+)
+"""! @brief Canonical keys persisted in `~/.config/cli-usereq/config.json` (SRS-288, SRS-774)."""
+
+PROJECT_CONFIG_KEYS: tuple[str, ...] = tuple(
+    child.token for child in CONFIG_SECTION.children if child.scope == SCOPE_PROJECT
+)
+"""! @brief Canonical keys persisted in `<prj-base>/.usereq.config` (SRS-288, SRS-769, SRS-774)."""
+
+
+def schema_parameter(token: str) -> SchemaNode | None:
+    """
+    @brief Resolve one canonical top-level parameter node by its exact token.
+    @param token {str} Exact canonical top-level parameter token.
+    @return {Optional[SchemaNode]} Matching top-level parameter node, or None for an unknown token.
+    @details Matching is case-sensitive and byte-exact against `CONFIG_SECTION.children`; the
+      returned node carries the `scope` selecting the persisted file (SRS-774). Complexity:
+      O(K) over K canonical parameters. No side effects.
+    """
+    return find_field(CONFIG_SECTION, token)
+
+
+def parameter_scope(token: str) -> str | None:
+    """
+    @brief Resolve the storage scope of one canonical top-level parameter token.
+    @param token {str} Exact canonical top-level parameter token.
+    @return {Optional[str]} `SCOPE_GLOBAL` or `SCOPE_PROJECT`; None for an unknown token.
+    @details Scope selects the persisted file: global-scoped tokens persist in
+      `~/.config/cli-usereq/config.json` and project-scoped tokens in
+      `<prj-base>/.usereq.config` (SRS-774, SRS-776). Complexity: O(K). No side effects.
+    """
+    node = schema_parameter(token)
+    return None if node is None else node.scope
+
 
 
 def find_field(node: SchemaNode, token: str) -> SchemaNode | None:

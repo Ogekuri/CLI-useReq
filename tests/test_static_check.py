@@ -82,23 +82,36 @@ def _make_temp_file(
 
 class GlobalConfigIsolatedTestCase(unittest.TestCase):
     """!
-    @brief Base class isolating the user HOME for global-config CLI tests.
+    @brief Base class isolating the user HOME and the project-local configuration file.
     @details Patches `usereq.cli.home_dir` to a disposable directory so
-    `~/.config/cli-usereq/config.json` never touches the developer environment.
+    `~/.config/cli-usereq/config.json` never touches the developer environment, and
+    resolves `config_path` as `<project>/.usereq.config`, where `<project>` is the
+    subclass-assigned `self.tmp` passed as `--prj-base` or, without one, a disposable
+    default project directory (SRS-768).
     """
 
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp(prefix="usereq-sc-home-"))
+        self.default_project = Path(tempfile.mkdtemp(prefix="usereq-sc-prj-"))
         patcher = patch("usereq.cli.home_dir", return_value=self.home)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
-        self.config_path = self.home / ".config" / "cli-usereq" / "config.json"
+        self.addCleanup(shutil.rmtree, self.default_project, ignore_errors=True)
         super().setUp()
 
-    def write_global_config(self, payload: dict) -> None:
-        """Write the user-global configuration file with the given payload."""
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+    @property
+    def project(self) -> Path:
+        """Return the active project base: the subclass `tmp` directory or the default one."""
+        return getattr(self, "tmp", None) or self.default_project
+
+    @property
+    def config_path(self) -> Path:
+        """Return the isolated project-local configuration path `<project>/.usereq.config`."""
+        return self.project / ".usereq.config"
+
+    def write_project_config(self, payload: dict) -> None:
+        """Write the project-local configuration file `<project>/.usereq.config`."""
         self.config_path.write_text(json.dumps(payload), encoding="utf-8")
 
 
@@ -1310,7 +1323,7 @@ class TestDispatchStaticCheckForFile(unittest.TestCase):
 class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
     """!
     @brief Tests for files-static-check CLI subcommand (SRS-253, SRS-254, SRS-255, SRS-262).
-    @details Covers: files with known/unknown extensions, missing global config file,
+    @details Covers: files with known/unknown extensions, missing project-local config file,
       dispatch per extension language, exit code propagation.
     """
 
@@ -1327,14 +1340,14 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             shutil.rmtree(self.tmp)
 
     def _write_config(self, sc_config: dict) -> None:
-        """Write the user-global config file with base fields and given static-check section."""
+        """Write the project-local config file with base fields and given static-check section."""
         payload = {
             "docs-dir": "docs",
             "tests-dir": "tests",
             "src-dir": ["src"],
             "static-check": sc_config,
         }
-        self.write_global_config(payload)
+        self.write_project_config(payload)
 
     def test_files_static_check_command_language(self) -> None:
         """!
@@ -1369,11 +1382,11 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             )
         self.assertEqual(rc, 0)
 
-    def test_files_static_check_no_config_warns_and_uses_defaults(self) -> None:
+    def test_files_static_check_no_config_silently_uses_defaults(self) -> None:
         """!
-        @brief SRS-254/SRS-424/SRS-674: missing config file warns and applies the Command defaults.
-        expected_output: the stderr warning names the default static-check configuration and
-          the command exits 0 with no stdout when no default checker resolves on PATH.
+        @brief SRS-254/SRS-424/SRS-674: absent project config applies the Command defaults silently.
+        expected_output: no stderr warning, and the command exits 0 with no stdout when no
+          default checker resolves on PATH.
         """
         from usereq import cli
 
@@ -1388,8 +1401,7 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
             patch("sys.stdout", new_callable=StringIO) as mock_out,
         ):
             rc = cli.main(["files-static-check", "--prj-base", str(self.tmp), str(f)])
-        self.assertIn("Warning", mock_err.getvalue())
-        self.assertIn("default static-check configuration", mock_err.getvalue())
+        self.assertEqual(mock_err.getvalue(), "")
         self.assertEqual(rc, 0)
         self.assertEqual(mock_out.getvalue(), "")
 
@@ -1570,7 +1582,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
     """!
     @brief Tests for static-check project-scan subcommand (SRS-256, SRS-257, SRS-262).
     @details Covers: file collection from src-dir, language dispatch, skip when not configured,
-      exit code propagation, missing global config behavior.
+      exit code propagation, missing project-local config behavior.
     """
 
     def setUp(self) -> None:
@@ -1594,7 +1606,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         }
         if sc_config:
             payload["static-check"] = sc_config
-        self.write_global_config(payload)
+        self.write_project_config(payload)
 
     @staticmethod
     def _checker_result_passthrough(result: MagicMock):
@@ -2720,7 +2732,7 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
             "src-dir": ["src"],
             "static-check": sc_config,
         }
-        self.write_global_config(payload)
+        self.write_project_config(payload)
 
     def _run_static_check(
         self,
@@ -2851,7 +2863,7 @@ class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
             shutil.rmtree(self.tmp)
         self.tmp.mkdir(parents=True, exist_ok=True)
         target = _make_temp_file(self.tmp, "one.py")
-        self.write_global_config(
+        self.write_project_config(
             {
                 "docs-dir": "docs",
                 "tests-dir": "tests",
@@ -3229,7 +3241,7 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
             "src-dir": ["src"],
             "static-check": sc_config,
         }
-        self.write_global_config(payload)
+        self.write_project_config(payload)
 
     def test_config_file_entry_dispatches_once_project_scoped(self) -> None:
         """!
@@ -3397,7 +3409,7 @@ class TestEnableStaticCheckExecutableValidation(GlobalConfigIsolatedTestCase):
     """!
     @brief Tests executable validation for Command entries from --enable-static-check.
     @details Verifies non-update install flow rejects non-executable Command `cmd`
-      before writing the user-global configuration file.
+      before writing the project-local configuration file.
     """
 
     def setUp(self) -> None:
@@ -3419,6 +3431,8 @@ class TestEnableStaticCheckExecutableValidation(GlobalConfigIsolatedTestCase):
         from usereq import cli
 
         argv = [
+            "--prj-base",
+            str(self.tmp),
             "--enable-static-check",
             "C=Command,nonexistent_tool_xyz_12345",
         ]
@@ -3437,8 +3451,8 @@ class TestEnableStaticCheckExecutableValidation(GlobalConfigIsolatedTestCase):
 class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
     """!
     @brief Tests for --enable-static-check config persistence (SRS-248, SRS-251, SRS-252, SRS-262, SRS-301).
-    @details Verifies that static-check config is correctly written to the user-global
-      configuration file via `save_config()`, that identical entries are deduplicated within
+    @details Verifies that static-check config is correctly written to the project-local
+      `<prj-base>/.usereq.config` file via `save_config()`, that identical entries are deduplicated within
       a single invocation (SRS-251), and that update merges preserve pre-existing entries
       while discarding identical duplicates (SRS-301).
       Uses direct API calls to `save_config` and `load_static_check_from_config` to avoid
@@ -3465,8 +3479,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
             ]
         }
-        save_config("docs", "tests", ["src"], static_check_config=sc)
-        result = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
+        result = load_static_check_from_config(self.tmp)
         self.assertIn("Python", result)
         self.assertEqual(result["Python"][0]["module"], "Command")
         self.assertEqual(result["Python"][0]["cmd"], "pyright")
@@ -3480,8 +3494,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 {"module": "Command", "cmd": "cppcheck", "params": ["--check-library"]}
             ]
         }
-        save_config("docs", "tests", ["src"], static_check_config=sc)
-        result = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
+        result = load_static_check_from_config(self.tmp)
         self.assertIn("C", result)
         self.assertEqual(result["C"][0]["module"], "Command")
         self.assertEqual(result["C"][0]["cmd"], "cppcheck")
@@ -3495,8 +3509,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             "Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}],
             "C": [{"module": "Command", "cmd": "mytool"}],
         }
-        save_config("docs", "tests", ["src"], static_check_config=sc)
-        result = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
+        result = load_static_check_from_config(self.tmp)
         self.assertIn("Python", result)
         self.assertIn("C", result)
 
@@ -3511,8 +3525,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         for spec in specs:
             lang, cfg = parse_enable_static_check(spec)
             merged.setdefault(lang, []).append(cfg)
-        save_config("docs", "tests", ["src"], static_check_config=merged)
-        result = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=merged)
+        result = load_static_check_from_config(self.tmp)
         self.assertEqual(
             [entry["cmd"] for entry in result["Python"]], ["pyright", "ruff"]
         )
@@ -3531,7 +3545,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
         from usereq.cli import save_config
 
-        save_config("docs", "tests", ["src"])
+        save_config(self.tmp, "docs", "tests", ["src"])
         payload = json.loads(self.config_path.read_text())
         self.assertNotIn("static-check", payload)
 
@@ -3543,8 +3557,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             save_config,
         )
 
-        save_config("docs", "tests", ["src"])
-        result = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"])
+        result = load_static_check_from_config(self.tmp)
         self.assertEqual(result, DEFAULT_STATIC_CHECK)
 
     def test_load_static_check_returns_defaults_when_no_config_file(self) -> None:
@@ -3552,7 +3566,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         from usereq.cli import DEFAULT_STATIC_CHECK, load_static_check_from_config
 
         # No config.json written in setUp for this test
-        result = load_static_check_from_config()
+        result = load_static_check_from_config(self.tmp)
         self.assertEqual(result, DEFAULT_STATIC_CHECK)
 
     def test_enable_static_check_deduplicates_identical_entries_same_invocation(
@@ -3608,9 +3622,9 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         )
 
         existing_sc = {"Python": [{"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}]}
-        save_config("docs", "tests", ["src"], static_check_config=existing_sc)
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
         # Simulate merge logic: load existing then add identical new entry.
-        loaded = load_static_check_from_config()
+        loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
         existing_identities = {
@@ -3636,8 +3650,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
             ]
         }
-        save_config("docs", "tests", ["src"], static_check_config=existing_sc)
-        loaded = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
+        loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "ruff", "params": ["check"]}
         existing_identities = {
@@ -3663,8 +3677,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 {"module": "Command", "cmd": "cppcheck", "params": ["--check-library"]}
             ]
         }
-        save_config("docs", "tests", ["src"], static_check_config=existing_sc)
-        loaded = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
+        loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "cppcheck", "params": ["--enable=all"]}
         existing_identities = {
@@ -3696,8 +3710,8 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 }
             ]
         }
-        save_config("docs", "tests", ["src"], static_check_config=existing_sc)
-        loaded = load_static_check_from_config()
+        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
+        loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
         existing_identities = {
@@ -3733,9 +3747,11 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         subprocess.run(  # nosec B603 B607
             ["git", "init"], cwd=self.tmp, check=True, stdout=subprocess.DEVNULL
         )
-        self.write_global_config(existing_payload)
+        self.write_project_config(existing_payload)
 
         argv = [
+            "--prj-base",
+            str(self.tmp),
             "--enable-static-check",
             "JavaScript=Command,node,--check",
         ]
@@ -3772,7 +3788,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         """SRS-424..SRS-426, SRS-618..SRS-620, SRS-631: missing file or key resolves to the default set."""
         from usereq import cli
 
-        sc = cli.load_static_check_from_config()
+        sc = cli.load_static_check_from_config(self.default_project)
         self.assertEqual(
             set(sc),
             {
@@ -4069,7 +4085,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         """
         from usereq import cli
 
-        sc = cli.load_static_check_from_config()
+        sc = cli.load_static_check_from_config(self.default_project)
         self.assertEqual(
             sum(len(entries) for entries in sc.values()),
             4 + 4 + 2 + 3 + 2 + 2 + 14,
@@ -4084,10 +4100,10 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         """SRS-424: resolved defaults must not alias the module constant."""
         from usereq import cli
 
-        sc = cli.load_static_check_from_config()
+        sc = cli.load_static_check_from_config(self.default_project)
         sc["Python"].append({"module": "Command", "cmd": "mytool"})
         self.assertEqual(
-            cli.load_static_check_from_config()["Python"],
+            cli.load_static_check_from_config(self.default_project)["Python"],
             [
                 {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]},
                 {
@@ -4114,11 +4130,11 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         """SRS-424: a present `"static-check"` entry, including `{}`, suppresses defaults."""
         from usereq import cli
 
-        self.write_global_config({"static-check": {}})
-        self.assertEqual(cli.load_static_check_from_config(), {})
-        self.write_global_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
+        self.write_project_config({"static-check": {}})
+        self.assertEqual(cli.load_static_check_from_config(self.default_project), {})
+        self.write_project_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
         self.assertEqual(
-            cli.load_static_check_from_config(),
+            cli.load_static_check_from_config(self.default_project),
             {"Python": [{"module": "Command", "cmd": "mytool"}]},
         )
 
@@ -4126,8 +4142,10 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         """SRS-414/SRS-424: explicit disable persists an empty object."""
         from usereq import cli
 
-        self.write_global_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
-        rc = cli.main(["--disable-static-check", "Python"])
+        self.write_project_config({"static-check": {"Python": [{"module": "Command", "cmd": "mytool"}]}})
+        rc = cli.main(
+            ["--prj-base", str(self.default_project), "--disable-static-check", "Python"]
+        )
         self.assertEqual(rc, 0)
         payload = json.loads(self.config_path.read_text(encoding="utf-8"))
         self.assertEqual(payload["static-check"], {})
