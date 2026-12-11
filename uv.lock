@@ -101,7 +101,7 @@ wheels = [
 
 [[package]]
 name = "cli-usereq"
-version = "0.76.12"
+version = "0.77.0"
 source = { editable = "." }
 dependencies = [
     { name = "bandit" },

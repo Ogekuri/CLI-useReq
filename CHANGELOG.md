@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.76.12](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.12) - 2026-12-04
+## [0.77.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0) - 2026-12-11
 ### ⛰️  Features
 - distribute Google Rust Style Guide packaged resource [useReq] *(guidelines)*
   Add Google_Rust_Style_Guide.md to src/usereq/resources/guidelines so built distributions ship it through the existing resources/guidelines/* package-data glob and the dynamic skill substitution and installation report enumeration (SRS-746, SRS-272, SRS-274, SRS-403, SRS-513, SRS-516).
@@ -46,6 +46,10 @@
   0 errors, pytest 2126 passed; requirements unchanged.
 
 ### 🚜  Changes
+- add check command and cli-usereq version skill metadata [useReq] *(check)*
+  Substitute %%CLIUSEREQVERSION%% in installed skills with the running cli-usereq version.; Copy the prompt version entry and compatibility block verbatim into every generated SKILL.md front matter.; Add the check subcommand reporting MISSING and VERSION MISMATCH skills in one Skills Check table.; Update requirements (SRS-095, SRS-751..SRS-767), README, WORKFLOW, REFERENCES, and unit tests.
+- Update bundled prompts from v0.38.22 to v0.39.0 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.38.22 to v0.39.0.
 - quote default clang-tidy checks param and strip argv quotes [useReq] *(static-check)*
   SRS-425/SRS-618: default C/C++ clang-tidy command now uses --checks='-*,-*...' with a single-quoted value in the packaged default config.; SRS-748/SRS-749: direct-argv Command execution strips the value-wrapping quote delimiter pair via _strip_quote_delimiters in _execute; shell-operator argv is forwarded verbatim to /bin/sh -c.; SRS-750: new unit tests for quote-delimiter stripping and verbatim shell-mode execution; audit-table and default-config test expectations updated to the quoted command.
 - drop inter-row separators from audit table body [useReq] *(audit)*
@@ -2013,7 +2017,7 @@
 - \[0.74.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.74.0
 - \[0.75.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.75.0
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
-- \[0.76.12\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.12
+- \[0.77.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.77.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2090,4 +2094,4 @@
 [0.74.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.73.0..v0.74.0
 [0.75.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.74.0..v0.75.0
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
-[0.76.12]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.76.12
+[0.77.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0
