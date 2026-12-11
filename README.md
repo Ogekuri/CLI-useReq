@@ -149,6 +149,7 @@ req --uninstall     # executes `uv tool uninstall cli-usereq` on Linux and clean
 - `req install` — installs or updates the skills of the providers persisted in the configuration into user-level directories and prints a Unicode installation summary report (`Provider` / `Skills Installed` columns). Requires at least one enabled provider, otherwise an English error is printed and the exit code is 4. Skills are the only supported artifact type: prompts and agents are no longer installed.
 - `req uninstall` — reciprocal of `install`: removes the `req-*` skill artifacts of the configured providers from the user-level skills directories.
 - `req show` — prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters).
+- `req check` — verifies the skills installed for the enabled providers against the packaged prompts and the running cli-usereq version and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only the anomalies: `MISSING` skills (no `SKILL.md` on disk) and `VERSION MISMATCH` skills whose front matter `version` differs from the packaged prompt `version` or whose `compatibility.cli-usereq` differs from the running version. It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported, and requires at least one enabled provider (exit code 4 otherwise). It requires neither `--prj-base` nor `--git-base`.
 
 Skills are always installed into **user-level CLI configuration directories under your HOME** (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/config/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`); nothing is ever written into the project repository.
 
@@ -289,6 +290,17 @@ req audit    # audit static-check tool installation; --prj-base is optional
 - `req audit` loads the configured static-check entries from `~/.config/cli-usereq/config.json` (applying the default static-check configuration when the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 31 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
 - `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
+
+### Skills version check
+
+```bash
+req check    # verify installed skill versions; no base argument
+```
+
+- Every installed `SKILL.md` carries the prompt `version` entry verbatim and a `compatibility.cli-usereq` entry holding the cli-usereq version that performed the installation: the `%%CLIUSEREQVERSION%%` token of each bundled prompt is replaced with the running version by `install`, the implicit installation flow, and the post-`--upgrade` auto-install, while the prompt `version` entry is copied unaltered.
+- `req check` loads the enabled providers from `~/.config/cli-usereq/config.json` and evaluates every packaged prompt and enabled provider pair, ordered by prompt name then provider name, against `{skills root}/req-<prompt>/SKILL.md`.
+- The single `Skills Check` table lists one row per anomaly with the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` columns. `Status` is `MISSING` when the `SKILL.md` file is absent (`Installed` renders `-`) or `VERSION MISMATCH` when the installed `version` or `compatibility.cli-usereq` value differs from the packaged prompt `version` or the running cli-usereq version. Version cells render as `<version> (cli-usereq <version>)`.
+- Exit code is 0 when every skill is present and conforming (`(none)` is printed instead of the table) and 1 when at least one anomaly is reported; without an enabled provider an English error is printed and the exit code is 4.
 
 ## Command Reference
 

@@ -65,6 +65,9 @@ DEBUG = False
 REQUIREMENTS_TEMPLATE_NAME = "Requirements_Template.md"
 """! @brief Name of the packaged requirements template file."""
 
+CLI_USEREQ_VERSION_PLACEHOLDER = "%%CLIUSEREQVERSION%%"
+"""! @brief Prompt document placeholder substituted with the running cli-usereq version at skill installation (SRS-751, SRS-095)."""
+
 PERSISTED_CONFIG_KEYS = (
     "docs-dir",
     "tests-dir",
@@ -965,6 +968,20 @@ def build_parser() -> argparse.ArgumentParser:
             "Audit the installation of every configured static-check tool and "
             "print one table with Language, Static-Check, and Installed columns; "
             "--prj-base is optional context."
+        ),
+    )
+
+    # check (SRS-755..SRS-763): reports missing and non-conforming installed skills
+    # against the packaged prompts and the running cli-usereq version; no base argument.
+    sub = subparsers.add_parser(
+        "check",
+        usage="req check",
+        help=(
+            "Check the skills of the configured providers against the packaged "
+            "prompts and the running cli-usereq version; prints one Skills Check "
+            "table with Type, Name, CLI, Status, Installed, and Expected columns "
+            "listing MISSING and VERSION MISMATCH skills (or (none)); exits 1 when "
+            "at least one anomaly is reported."
         ),
     )
     return parser
@@ -2854,6 +2871,87 @@ def extract_frontmatter(content: str) -> tuple[str, str]:
     return match.group(1), match.group(2)
 
 
+def extract_frontmatter_entry(frontmatter: str, key: str) -> str:
+    """!
+    @brief Extract the verbatim text block of one top-level front matter entry.
+    @details Scans `frontmatter` line by line for the first line whose leading token equals
+    `key` at column zero (`^<key>\\s*:`), so a key nested inside another mapping never matches.
+    The block spans the matched line plus every following line that is blank or
+    indentation-prefixed (the nested mapping body); trailing blank lines are dropped, so a
+    `version: "0.39.0"` scalar and a `compatibility:` mapping block both return as written in
+    the prompt (SRS-752, SRS-753). Complexity: O(L) over L front matter lines.
+    Side effects: none (pure text extraction).
+    @param frontmatter {str} YAML front matter text without the `---` delimiters.
+    @param key {str} Top-level entry key such as `version` or `compatibility`.
+    @return {str} Verbatim entry block without a trailing newline; empty string when the
+    top-level key is absent (SRS-754).
+    @satisfies SRS-752, SRS-753, SRS-754
+    """
+    lines = frontmatter.splitlines()
+    key_pattern = re.compile(rf"^{re.escape(key)}\s*:")
+    for index, line in enumerate(lines):
+        if not key_pattern.match(line):
+            continue
+        block = [line]
+        for nested in lines[index + 1 :]:
+            if nested.strip() and not nested[0].isspace():
+                break
+            block.append(nested)
+        while block and not block[-1].strip():
+            block.pop()
+        return "\n".join(block)
+    return ""
+
+
+def _version_text(value: object) -> str:
+    """!
+    @brief Normalize one parsed YAML version scalar to a stripped string.
+    @details None resolves to an empty string and every other value resolves to its
+    whitespace-stripped string form (SRS-759). Complexity: O(1). Side effects: none.
+    @param value {object} Parsed YAML scalar or None.
+    @return {str} Stripped version text; empty string when the value is absent.
+    """
+    return "" if value is None else str(value).strip()
+
+
+def read_skill_version_pair(frontmatter: str) -> tuple[str, str]:
+    """!
+    @brief Read the `version` and `compatibility.cli-usereq` string values of one front matter.
+    @details Parses `frontmatter` with `yaml.safe_load`; a YAML error or a non-mapping
+    payload resolves to an empty pair, a non-mapping `compatibility` value resolves the
+    cli-usereq element to an empty string, and absent keys resolve the affected element to an
+    empty string, so absent installed and expected values compare equal (SRS-759).
+    Complexity: O(L) over L front matter lines. Side effects: none.
+    @param frontmatter {str} YAML front matter text without the `---` delimiters.
+    @return {tuple[str, str]} `(prompt_version, cli_usereq_version)` pair holding the stripped
+    `version` and `compatibility.cli-usereq` values; each element is empty when absent.
+    @satisfies SRS-759
+    """
+    try:
+        data = yaml.safe_load(frontmatter)
+    except yaml.YAMLError:
+        return "", ""
+    if not isinstance(data, dict):
+        return "", ""
+    compatibility = data.get("compatibility")
+    cli_version = (
+        compatibility.get("cli-usereq") if isinstance(compatibility, dict) else None
+    )
+    return _version_text(data.get("version")), _version_text(cli_version)
+
+
+def format_skill_version_pair(prompt_version: str, cli_version: str) -> str:
+    """!
+    @brief Render one `<version> (cli-usereq <version>)` cell of the `check` table.
+    @details Each empty value renders as `-` (SRS-761). Complexity: O(1). Side effects: none.
+    @param prompt_version {str} Prompt `version` value; empty when absent.
+    @param cli_version {str} `compatibility.cli-usereq` value; empty when absent.
+    @return {str} Rendered pair such as `0.39.0 (cli-usereq 0.76.12)`.
+    @satisfies SRS-761
+    """
+    return f"{prompt_version or '-'} (cli-usereq {cli_version or '-'})"
+
+
 def extract_purpose_first_bullet(body: str) -> str:
     """!
     @brief Returns the first bullet of the Purpose section.
@@ -3173,6 +3271,143 @@ def _packaged_prompt_names() -> list[str]:
     if not prompts_dir.is_dir():
         return []
     return sorted(path.stem for path in prompts_dir.glob("*.md"))
+
+
+def _read_installed_skill_version_pair(skill_file: Path) -> tuple[str, str]:
+    """!
+    @brief Read the version pair recorded in one installed `SKILL.md` front matter.
+    @details Reads `skill_file` as UTF-8 and parses its leading front matter; an I/O error, a
+    missing `---` block (`ReqError` from `extract_frontmatter`), or a YAML defect resolves to
+    an empty pair, which never equals a declared expected pair and therefore reports as a
+    version mismatch (SRS-759). Complexity: O(S) over S file bytes. Side effects: none
+    (read-only filesystem probe).
+    @param skill_file {Path} Absolute `{skills_root}/req-<prompt_name>/SKILL.md` path.
+    @return {tuple[str, str]} `(prompt_version, cli_usereq_version)` pair; both elements are
+    empty strings when the file or its front matter is unreadable.
+    @see read_skill_version_pair
+    @satisfies SRS-759
+    """
+    try:
+        content = skill_file.read_text(encoding="utf-8")
+    except OSError:
+        return "", ""
+    try:
+        frontmatter, _ = extract_frontmatter(content)
+    except ReqError:
+        return "", ""
+    return read_skill_version_pair(frontmatter)
+
+
+def collect_skill_check_anomalies(
+    prompt_names: list[str], enabled_providers: list[str], cli_version: str
+) -> list[list[str]]:
+    """!
+    @brief Build the `check` anomaly rows of every packaged prompt and enabled provider pair.
+    @details Resolves the expected prompt `version` of each packaged prompt from
+    `resources/prompts/<prompt_name>.md` (an unreadable prompt resolves to an empty expected
+    version), then evaluates every pair in prompt-name then provider-name order (SRS-757): a
+    pair whose `{skills_root}/req-<prompt_name>/SKILL.md` is not a regular file yields a
+    `MISSING` row whose `Installed` cell is `-` (SRS-758); a pair whose installed `version` or
+    `compatibility.cli-usereq` differs from the expected prompt version or `cli_version`
+    yields a `VERSION MISMATCH` row (SRS-759); a conforming pair yields no row. Every row
+    renders the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` cells per SRS-761.
+    Complexity: O(P * V) filesystem probes over P packaged prompts and V enabled providers.
+    Side effects: read-only filesystem probes; no write.
+    @param prompt_names {list[str]} Sorted packaged prompt stem names.
+    @param enabled_providers {list[str]} Sorted enabled provider names.
+    @param cli_version {str} Running cli-usereq version resolved by `load_package_version()`.
+    @return {list[list[str]]} Anomaly rows in evaluation order; empty when every skill is
+    present and conforming.
+    @see read_skill_version_pair, format_skill_version_pair, provider_skills_root
+    @satisfies SRS-757, SRS-758, SRS-759, SRS-761
+    """
+    expected_versions: dict[str, str] = {}
+    for prompt_name in prompt_names:
+        prompt_file = RESOURCE_ROOT / "prompts" / f"{prompt_name}.md"
+        try:
+            frontmatter, _ = extract_frontmatter(
+                prompt_file.read_text(encoding="utf-8")
+            )
+        except (OSError, ReqError):
+            frontmatter = ""
+        expected_versions[prompt_name] = read_skill_version_pair(frontmatter)[0]
+
+    rows: list[list[str]] = []
+    for prompt_name in prompt_names:
+        expected_prompt_version = expected_versions[prompt_name]
+        expected_cell = format_skill_version_pair(expected_prompt_version, cli_version)
+        for provider_name in enabled_providers:
+            skill_name = f"req-{prompt_name}"
+            skill_file = provider_skills_root(provider_name) / skill_name / "SKILL.md"
+            if not skill_file.is_file():
+                rows.append(
+                    ["Skill", skill_name, provider_name, "MISSING", "-", expected_cell]
+                )
+                continue
+            installed_pair = _read_installed_skill_version_pair(skill_file)
+            if installed_pair != (expected_prompt_version, cli_version):
+                rows.append(
+                    [
+                        "Skill",
+                        skill_name,
+                        provider_name,
+                        "VERSION MISMATCH",
+                        format_skill_version_pair(*installed_pair),
+                        expected_cell,
+                    ]
+                )
+    return rows
+
+
+SKILL_CHECK_TABLE_TITLE = "Skills Check"
+"""! @brief Title of the single table printed by the `check` subcommand (SRS-760)."""
+
+SKILL_CHECK_TABLE_COLUMNS = ("Type", "Name", "CLI", "Status", "Installed", "Expected")
+"""! @brief Column headers of the `Skills Check` table in rendering order (SRS-760)."""
+
+
+def run_check(args: Namespace) -> int:
+    """!
+    @brief Execute check: report missing and non-conforming installed skills as one table.
+    @details Loads the persisted `"providers"` names (SRS-064) and requires at least one
+    enabled provider, raising `ReqError` exit code 4 otherwise (SRS-756); resolves the running
+    cli-usereq version through `load_package_version()` and delegates the evaluation to
+    `collect_skill_check_anomalies` over every packaged prompt and enabled provider pair
+    (SRS-757, SRS-758, SRS-759); prints one blank line, the `Skills Check` title, then either
+    the anomaly table with the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected`
+    columns rendered by `_render_simple_table` or the `(none)` marker (SRS-760, SRS-636,
+    SRS-637). Returns 0 when no anomaly is reported and 1 otherwise (SRS-762). No file is
+    written and no base argument is consumed (SRS-755).
+    Complexity: O(P * V) filesystem probes over P packaged prompts and V enabled providers.
+    Side effects: one stdout report emission.
+    @param args {Namespace} Parsed CLI namespace; `check` defines no positional and no base argument (SRS-755).
+    @return {int} Process exit code: 0 when every skill is present and conforming, 1 when at
+    least one anomaly is reported.
+    @throws ReqError If no provider is enabled (exit code 4) or the package version is
+    undeterminable (exit code 6).
+    @see collect_skill_check_anomalies, _render_simple_table
+    @satisfies SRS-636, SRS-637, SRS-755, SRS-756, SRS-757, SRS-758, SRS-759, SRS-760, SRS-761, SRS-762
+    """
+    provider_configs = resolve_provider_configs(load_persisted_providers())
+    enabled_providers = sorted(
+        name for name, enabled in provider_configs.items() if enabled
+    )
+    if not enabled_providers:
+        raise ReqError(
+            "Error: at least one enabled provider is required in "
+            "~/.config/cli-usereq/config.json (configure it with --enable PROVIDER)",
+            4,
+        )
+    anomaly_rows = collect_skill_check_anomalies(
+        _packaged_prompt_names(), enabled_providers, load_package_version()
+    )
+    print()
+    print(SKILL_CHECK_TABLE_TITLE)
+    if anomaly_rows:
+        print(_render_simple_table(list(SKILL_CHECK_TABLE_COLUMNS), anomaly_rows))
+    else:
+        print("(none)")
+    return 1 if anomaly_rows else 0
 
 
 def run_install(args: Namespace) -> None:
@@ -3498,13 +3733,18 @@ def run(args: Namespace) -> None:
     `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` (SRS-360, SRS-402, SRS-403,
     SRS-498, SRS-500, SRS-501, SRS-502), never following or resolving symbolic links in
     substitution sources (SRS-504, SRS-505, SRS-506), and never rewrites the user-global
-    configuration file (SRS-448). Install does not consume `--prj-base` (SRS-447); project
+    configuration file (SRS-448). Every `%%CLIUSEREQVERSION%%` occurrence of each packaged
+    prompt document is substituted with the running cli-usereq version resolved by
+    `load_package_version()` before front matter extraction (SRS-751), and the prompt
+    top-level `version` entry line and `compatibility` entry block are copied verbatim
+    after the `name` and `description` entries of the generated front matter, each omitted
+    when absent (SRS-752, SRS-753, SRS-754). Install does not consume `--prj-base` (SRS-447); project
     scaffolding, containment validation, and directory persistence are removed legacy
     behaviors (SRS-363, SRS-407, SRS-449).
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError If no provider is enabled.
-    @satisfies SRS-035, SRS-064, SRS-279, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506
+    @satisfies SRS-035, SRS-064, SRS-279, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-751, SRS-752, SRS-753, SRS-754
     """
     global VERBOSE, DEBUG
     VERBOSE = getattr(args, "verbose", False)
@@ -3556,6 +3796,11 @@ def run(args: Namespace) -> None:
     dlog(f"SRC_PATHS={src_paths_value}")
     dlog(f"TEST_PATH={test_path_value}")
 
+    # Resolve the running cli-usereq version for the %%CLIUSEREQVERSION%% substitution
+    # (SRS-751).
+    cli_version = load_package_version()
+    dlog(f"CLIUSEREQVERSION={cli_version}")
+
     # Resolve user-level skills roots under the user HOME (SRS-381..SRS-386, SRS-486).
     skills_roots: dict[str, Path] = {
         provider_name: provider_skills_root(provider_name)
@@ -3580,7 +3825,12 @@ def run(args: Namespace) -> None:
     }
     for prompt_path in sorted(prompts_dir.glob("*.md")):
         prompt_name = prompt_path.stem
-        content = prompt_path.read_text(encoding="utf-8")
+        # SRS-751: every %%CLIUSEREQVERSION%% occurrence of the prompt document is
+        # substituted before front matter extraction.
+        content = apply_replacements(
+            prompt_path.read_text(encoding="utf-8"),
+            {CLI_USEREQ_VERSION_PLACEHOLDER: cli_version},
+        )
         frontmatter, prompt_body = extract_frontmatter(content)
         prompt_body = prompt_body if prompt_body.endswith("\n") else prompt_body + "\n"
 
@@ -3602,12 +3852,20 @@ def run(args: Namespace) -> None:
         skill_body = apply_replacements(prompt_body, skill_replacements)
         if not skill_body.endswith("\n"):
             skill_body += "\n"
-        skill_text = (
-            "---\n"
-            f"name: req-{prompt_name}\n"
-            f'description: "{skill_desc_yaml}"\n'
-            "---\n\n" + skill_body
-        )
+        # SRS-752..SRS-754: the prompt top-level version entry line and compatibility
+        # entry block are copied verbatim (after the SRS-751 substitution) immediately
+        # after the name and description entries; an absent entry is omitted.
+        skill_frontmatter_lines = [
+            "---",
+            f"name: req-{prompt_name}",
+            f'description: "{skill_desc_yaml}"',
+        ]
+        for entry_key in ("version", "compatibility"):
+            entry_block = extract_frontmatter_entry(frontmatter, entry_key)
+            if entry_block:
+                skill_frontmatter_lines.extend(entry_block.splitlines())
+        skill_frontmatter_lines.append("---")
+        skill_text = "\n".join(skill_frontmatter_lines) + "\n\n" + skill_body
         for provider_name in enabled_providers:
             skill_dir = skills_roots[provider_name] / f"req-{prompt_name}"
             skill_dir.mkdir(parents=True, exist_ok=True)
@@ -5241,6 +5499,8 @@ def main(argv: list[str] | None = None) -> int:
         if command == "audit":
             run_audit(args)
             return 0
+        if command == "check":
+            return run_check(args)
         # Bare analysis subcommands (SRS-408); --prj-base is enforced by the handlers
         # that consume it (SRS-396, SRS-410) and no subcommand requires --git-base.
         if command is not None:

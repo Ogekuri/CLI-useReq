@@ -191,6 +191,16 @@ No explicit performance optimizations identified.
 - **SRS-489**: MUST implement the following behavior: The installation-status table MUST contain one row for every packaged prompt name and enabled provider pair, ordered by prompt name then provider name.
 - **SRS-490**: MUST implement the following behavior: Each installation-status `Installed` cell MUST print `OK` when `req-<prompt_name>` exists under the provider skills root and `MISSING` otherwise.
 - **SRS-491**: MUST implement the following behavior: Each installation-status row MUST report `Type` `Skill`, the skill name `req-<prompt_name>`, the provider CLI name, and the provider enabled state.
+- **SRS-755**: MUST support `check` as a bare subcommand without the `--` prefix; the `check` subparser MUST NOT define or consume `--prj-base` or `--git-base`.
+- **SRS-756**: MUST implement the following behavior: `check` MUST require at least one enabled provider persisted under `"providers"`; otherwise it MUST print an English error and exit with code 4.
+- **SRS-757**: MUST implement the following behavior: `check` MUST evaluate every packaged prompt name and enabled provider pair, ordered by prompt name then provider name, against `{skills_root}/req-<prompt_name>/SKILL.md`.
+- **SRS-758**: MUST implement the following behavior: `check` MUST report status `MISSING` for a pair whose `SKILL.md` is not a regular file.
+- **SRS-759**: MUST implement the following behavior: `check` MUST report status `VERSION MISMATCH` when the installed front matter `version` or `compatibility.cli-usereq` value differs from the packaged prompt `version` or the running cli-usereq version.
+- **SRS-760**: MUST implement the following behavior: `check` MUST print exactly one table titled `Skills Check` with columns `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected`, one row per anomaly, or `(none)` when no anomaly exists.
+- **SRS-761**: MUST implement the following behavior: `check` rows MUST render `Type` `Skill`, `Name` `req-<prompt_name>`, `CLI` as the provider name, and `Installed`/`Expected` as `<version> (cli-usereq <version>)` pairs, using `-` for absent values or a missing skill.
+- **SRS-762**: MUST implement the following behavior: `check` MUST exit with code 0 when no anomaly is reported and with code 1 when at least one anomaly is reported.
+- **SRS-763**: MUST document `check` in CLI inline help, including its columns, anomaly statuses, and exit codes.
+- **SRS-764**: MUST document `check` in `README.md`, including that it requires an enabled provider, prints anomalies, and exits 1 on anomalies.
 - **SRS-508**: MUST implement the following behavior: `--upgrade` MUST accept the auxiliary `--force` argument that forces full package download and complete reinstallation.
 - **SRS-509**: MUST implement the following behavior: `--upgrade --force` MUST execute `uv tool install cli-usereq --force --reinstall --refresh` on Linux only; on non-Linux it MUST print this command and MUST NOT execute `uv`.
 - **SRS-510**: MUST implement the following behavior: `--upgrade --develop --force` MUST execute `uv tool install cli-usereq --force --reinstall --refresh --from git+https://github.com/Ogekuri/CLI-useReq.git@<TAG>` on Linux; non-Linux MUST print this manual command and MUST NOT execute `uv`.
@@ -246,7 +256,7 @@ No explicit performance optimizations identified.
 - **SRS-384**: MUST install provider `antigravity` skills to `~/.gemini/config/skills`.
 - **SRS-385**: MUST install provider `opencode` skills to `~/.config/opencode/skills`.
 - **SRS-386**: MUST install provider `pi` skills to `~/.pi/agent/skills`.
-- **SRS-095**: MUST generate `SKILL.md` for each skill subdirectory of every enabled provider using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%DOC_PATH%%`, `%%SRC_PATHS%%`, `%%TEST_PATH%%`, and `%%ARGS%%` tokens, and provider-resolved YAML front matter.
+- **SRS-095**: MUST generate `SKILL.md` for each skill subdirectory of every enabled provider using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%DOC_PATH%%`, `%%SRC_PATHS%%`, `%%TEST_PATH%%`, `%%ARGS%%`, and `%%CLIUSEREQVERSION%%` tokens, and provider-resolved YAML front matter.
 - **SRS-368**: MUST set `SKILL.md` YAML `name` to `req-<prompt_name>` and `description` to the YAML-escaped output of `extract_skill_description(prompt_frontmatter)`.
 - **SRS-389**: MUST NOT emit `model`, `tools`, or `allowed-tools` fields in generated skill artifacts.
 - **SRS-402**: MUST render the `%%GUIDELINES_PATH%%` substitution as the home-relative `~/`-prefixed GUIDELINES_DIR path ending with `/`.
@@ -275,6 +285,10 @@ No explicit performance optimizations identified.
 - **SRS-470**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-486**: MUST install provider `openclaw` skills to `~/.openclaw/workspace/skills`.
 - **SRS-493**: MUST install provider `copilot` skills to `~/.copilot/skills`.
+- **SRS-751**: MUST substitute every `%%CLIUSEREQVERSION%%` occurrence of a packaged prompt document with the running cli-usereq version resolved by `load_package_version()` before front matter extraction.
+- **SRS-752**: MUST copy the prompt front matter top-level `version` entry line verbatim into the generated `SKILL.md` front matter immediately after the `description` entry.
+- **SRS-753**: MUST copy the prompt front matter top-level `compatibility` entry block verbatim, after SRS-751 substitution, into the generated `SKILL.md` front matter immediately after the `version` entry.
+- **SRS-754**: MUST omit the `version` or `compatibility` entry from the generated `SKILL.md` front matter when the prompt front matter declares no such top-level entry.
 
 ### 3.4 Removal and Cleanup
 - **SRS-390**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -449,6 +463,9 @@ No explicit performance optimizations identified.
 - **SRS-644**: MUST include unit tests in `tests/test_cli.py` verifying that the `Installed` cell resolves `yes` through the SRS-643 `--prj-base` local-bin fallback and `no` when neither `PATH` nor the local bin resolves.
 - **SRS-639**: MUST include unit tests verifying every CLI-generated table renders the rounded corner borders of SRS-636 and the double-line header separator of SRS-637.
 - **SRS-747**: MUST include unit tests in `tests/test_cli.py` verifying that the packaged guidelines directory contains `Google_Rust_Style_Guide.md` as a non-hidden regular file enumerated by the `%%GUIDELINES_FILES%%` substitution.
+- **SRS-765**: MUST include unit tests in `tests/test_cli.py` verifying that installed skills carry the prompt `version` entry verbatim and `compatibility.cli-usereq` equal to the running version, with no residual `%%CLIUSEREQVERSION%%` token.
+- **SRS-766**: MUST include unit tests in `tests/test_cli.py` verifying that `check` prints `(none)` with exit code 0 when every skill is present and conforming.
+- **SRS-767**: MUST include unit tests in `tests/test_cli.py` verifying that `check` reports `MISSING` and `VERSION MISMATCH` rows with canonical borders, exit code 1 on anomalies, and exit code 4 without an enabled provider.
 
 ## 5. Static Code Analysis Requirements
 

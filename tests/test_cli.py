@@ -21,9 +21,11 @@ order, skills path), SRS-495 (packaged templates directory), SRS-513..SRS-517
 (compact post-installation resource report), SRS-621..SRS-630, SRS-643/SRS-644 (audit
 static-check installation audit), SRS-678..SRS-687 (user-global `cli-usereq`
 configuration path and legacy `.req/config.json` migration),
-SRS-746/SRS-747 (packaged Google Rust Style Guide distribution).
+SRS-746/SRS-747 (packaged Google Rust Style Guide distribution),
+SRS-751..SRS-767 (skill version metadata propagation and `check` subcommand).
 """
 
+import argparse
 import io
 import json
 import os
@@ -32,6 +34,7 @@ import subprocess  # nosec B404
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 # Imports the CLI module to test.
@@ -3119,6 +3122,372 @@ class TestAuditCommand(HomeIsolatedTestCase):
             rc = self.run_cli(["audit"])
         self.assertEqual(rc, 0)
         self.assertIn("(none)", mock_stdout.getvalue())
+
+
+class TestFrontmatterEntryExtraction(unittest.TestCase):
+    """SRS-751..SRS-754, SRS-759, SRS-761: pure front matter entry and version helpers."""
+
+    def test_extract_frontmatter_entry_returns_scalar_and_nested_block(self) -> None:
+        """expected_output: the top-level version line and compatibility block return verbatim."""
+        # Arrange
+        frontmatter = (
+            'description: "d"\n'
+            'version: "1.2.3"\n'
+            "compatibility:\n"
+            '  cli-usereq: "%%CLIUSEREQVERSION%%"\n'
+            "usage: >\n"
+            "  text\n"
+        )
+        # Act / Assert
+        self.assertEqual(
+            cli.extract_frontmatter_entry(frontmatter, "version"),
+            'version: "1.2.3"',
+        )
+        self.assertEqual(
+            cli.extract_frontmatter_entry(frontmatter, "compatibility"),
+            'compatibility:\n  cli-usereq: "%%CLIUSEREQVERSION%%"',
+        )
+
+    def test_extract_frontmatter_entry_ignores_nested_and_absent_keys(self) -> None:
+        """expected_output: a nested key and an absent key yield an empty string (SRS-754)."""
+        # Arrange
+        frontmatter = (
+            "outer:\n  version: \"9.9.9\"\ncompatibility:\n  cli-usereq: \"1.0.0\"\n"
+        )
+        # Act / Assert
+        self.assertEqual(cli.extract_frontmatter_entry(frontmatter, "version"), "")
+        self.assertEqual(cli.extract_frontmatter_entry(frontmatter, "absent"), "")
+        self.assertEqual(cli.extract_frontmatter_entry("", "version"), "")
+
+    def test_extract_frontmatter_entry_stops_at_next_top_level_key(self) -> None:
+        """expected_output: the block ends before the next top-level key without trailing blank lines."""
+        # Arrange
+        frontmatter = "compatibility:\n  cli-usereq: \"1.0.0\"\n\n\nusage: x\n"
+        # Act / Assert
+        self.assertEqual(
+            cli.extract_frontmatter_entry(frontmatter, "compatibility"),
+            'compatibility:\n  cli-usereq: "1.0.0"',
+        )
+
+    def test_read_skill_version_pair_parses_values(self) -> None:
+        """expected_output: version and compatibility.cli-usereq resolve as stripped strings."""
+        self.assertEqual(
+            cli.read_skill_version_pair(
+                'version: "0.39.0"\ncompatibility:\n  cli-usereq: "0.76.12"\n'
+            ),
+            ("0.39.0", "0.76.12"),
+        )
+
+    def test_read_skill_version_pair_degrades_to_empty_values(self) -> None:
+        """expected_output: absent keys, non-mapping payloads, non-mapping compatibility, and YAML errors yield empty elements."""
+        self.assertEqual(cli.read_skill_version_pair("description: d\n"), ("", ""))
+        self.assertEqual(cli.read_skill_version_pair("- a\n- b\n"), ("", ""))
+        self.assertEqual(
+            cli.read_skill_version_pair("version: 1\ncompatibility: cli-usereq\n"),
+            ("1", ""),
+        )
+        self.assertEqual(cli.read_skill_version_pair("version: [unclosed\n"), ("", ""))
+
+    def test_format_skill_version_pair_renders_dash_for_absent_values(self) -> None:
+        """expected_output: `<version> (cli-usereq <version>)` with `-` for absent values (SRS-761)."""
+        self.assertEqual(
+            cli.format_skill_version_pair("0.39.0", "0.76.12"),
+            "0.39.0 (cli-usereq 0.76.12)",
+        )
+        self.assertEqual(cli.format_skill_version_pair("", ""), "- (cli-usereq -)")
+
+
+class TestSkillVersionMetadata(HomeIsolatedTestCase):
+    """SRS-751..SRS-754, SRS-765: version and compatibility propagation into SKILL.md."""
+
+    def test_installed_skills_carry_version_and_running_cli_version(self) -> None:
+        """expected_output: every SKILL.md front matter holds the prompt `version` entry
+        verbatim and `cli-usereq: "<running version>"`; no residual
+        `%%CLIUSEREQVERSION%%` token remains (SRS-751, SRS-752, SRS-753, SRS-765).
+        """
+        # Arrange: one enabled provider and one installation run.
+        cli_version = cli.load_package_version()
+        self.run_cli(["--enable", "pi"])
+        # Act
+        rc = self.run_cli(["install"])
+        # Assert
+        self.assertEqual(rc, 0)
+        for prompt in EXPECTED_PROMPTS:
+            prompt_front = cli.extract_frontmatter(
+                (cli.RESOURCE_ROOT / "prompts" / f"{prompt}.md").read_text(
+                    encoding="utf-8"
+                )
+            )[0]
+            version_block = cli.extract_frontmatter_entry(prompt_front, "version")
+            compatibility_block = cli.extract_frontmatter_entry(
+                prompt_front, "compatibility"
+            )
+            self.assertTrue(version_block, "bundled prompts must declare version")
+            self.assertTrue(
+                compatibility_block, "bundled prompts must declare compatibility"
+            )
+            skill = self.HOME / ".pi" / "agent" / "skills" / f"req-{prompt}" / "SKILL.md"
+            content = skill.read_text(encoding="utf-8")
+            self.assertNotIn("%%CLIUSEREQVERSION%%", content)
+            lines = cli.extract_frontmatter(content)[0].splitlines()
+            # SRS-368: name and description stay first; SRS-752/SRS-753: version and
+            # compatibility follow verbatim after the SRS-751 substitution.
+            self.assertEqual(lines[0], f"name: req-{prompt}")
+            self.assertTrue(lines[1].startswith('description: "'))
+            self.assertEqual(lines[2], version_block)
+            self.assertEqual(
+                lines[3:],
+                compatibility_block.replace("%%CLIUSEREQVERSION%%", cli_version).splitlines(),
+            )
+            self.assertEqual(lines[4], f'  cli-usereq: "{cli_version}"')
+
+
+class TestSkillCheckAnomalies(HomeIsolatedTestCase):
+    """SRS-757..SRS-759, SRS-761: anomaly collection over installed skills."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.cli_version = cli.load_package_version()
+        self.run_cli(["--enable", "claude", "--enable", "pi"])
+        rc = self.run_cli(["install"])
+        self.assertEqual(rc, 0)
+
+    def prompt_version(self, prompt_name: str) -> str:
+        """Resolve the packaged prompt version used as the expected value."""
+        frontmatter = cli.extract_frontmatter(
+            (cli.RESOURCE_ROOT / "prompts" / f"{prompt_name}.md").read_text(
+                encoding="utf-8"
+            )
+        )[0]
+        return cli.read_skill_version_pair(frontmatter)[0]
+
+    def test_conforming_skills_yield_no_row(self) -> None:
+        """expected_output: an empty row list when every skill is present and conforming."""
+        rows = cli.collect_skill_check_anomalies(
+            ["fix", "flowchart"], ["claude", "pi"], self.cli_version
+        )
+        self.assertEqual(rows, [])
+
+    def test_missing_and_version_mismatch_rows_are_reported_in_order(self) -> None:
+        """expected_output: one MISSING row then one VERSION MISMATCH row in prompt then provider order."""
+        # Arrange: remove req-fix for pi; rewrite the req-flowchart version for claude.
+        shutil.rmtree(self.HOME / ".pi" / "agent" / "skills" / "req-fix")
+        skill = self.HOME / ".claude" / "skills" / "req-flowchart" / "SKILL.md"
+        current_version = self.prompt_version("flowchart")
+        skill.write_text(
+            skill.read_text(encoding="utf-8").replace(
+                f'version: "{current_version}"', 'version: "0.0.1"', 1
+            ),
+            encoding="utf-8",
+        )
+        # Act
+        rows = cli.collect_skill_check_anomalies(
+            ["fix", "flowchart"], ["claude", "pi"], self.cli_version
+        )
+        # Assert
+        self.assertEqual(
+            rows,
+            [
+                [
+                    "Skill",
+                    "req-fix",
+                    "pi",
+                    "MISSING",
+                    "-",
+                    f"{self.prompt_version('fix')} (cli-usereq {self.cli_version})",
+                ],
+                [
+                    "Skill",
+                    "req-flowchart",
+                    "claude",
+                    "VERSION MISMATCH",
+                    f"0.0.1 (cli-usereq {self.cli_version})",
+                    f"{current_version} (cli-usereq {self.cli_version})",
+                ],
+            ],
+        )
+
+    def test_cli_version_mismatch_is_reported(self) -> None:
+        """expected_output: a differing running cli-usereq version yields one VERSION MISMATCH row (SRS-759)."""
+        fix_version = self.prompt_version("fix")
+        rows = cli.collect_skill_check_anomalies(["fix"], ["pi"], "0.0.0")
+        self.assertEqual(
+            rows,
+            [
+                [
+                    "Skill",
+                    "req-fix",
+                    "pi",
+                    "VERSION MISMATCH",
+                    f"{fix_version} (cli-usereq {self.cli_version})",
+                    f"{fix_version} (cli-usereq 0.0.0)",
+                ]
+            ],
+        )
+
+
+class TestCheckCommand(HomeIsolatedTestCase):
+    """SRS-755..SRS-762, SRS-766, SRS-767: check subcommand."""
+
+    HEADING = "Skills Check"
+
+    def check_rows(self, output: str) -> list[list[str]]:
+        """Extract the Skills Check table rows (header first) from captured stdout."""
+        section = output.split(self.HEADING, 1)[1]
+        return [
+            [cell.strip() for cell in line.split("│")[1:-1]]
+            for line in section.splitlines()
+            if line.startswith("│ ")
+        ]
+
+    def test_check_prints_none_with_exit_zero_when_conforming(self) -> None:
+        """expected_output: exit code 0, one Skills Check heading, the (none) marker, and no table (SRS-766)."""
+        # Arrange
+        self.run_cli(["--enable", "pi"])
+        self.run_cli(["install"])
+        # Act
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["check"])
+        # Assert
+        self.assertEqual(rc, 0)
+        output = mock_stdout.getvalue()
+        self.assertEqual(output.count(self.HEADING), 1)
+        self.assertIn("(none)", output)
+        self.assertNotIn("╭", output)
+
+    def test_check_reports_missing_and_mismatch_with_exit_code_one(self) -> None:
+        """expected_output: exit code 1 with one canonical table listing a MISSING row and a VERSION MISMATCH row (SRS-767)."""
+        # Arrange: remove req-fix and rewrite the req-flowchart version for pi.
+        self.run_cli(["--enable", "pi"])
+        self.run_cli(["install"])
+        shutil.rmtree(self.HOME / ".pi" / "agent" / "skills" / "req-fix")
+        skill = self.HOME / ".pi" / "agent" / "skills" / "req-flowchart" / "SKILL.md"
+        frontmatter, body = cli.extract_frontmatter(skill.read_text(encoding="utf-8"))
+        prompt_front = cli.extract_frontmatter(
+            (cli.RESOURCE_ROOT / "prompts" / "flowchart.md").read_text(encoding="utf-8")
+        )[0]
+        version_line = cli.extract_frontmatter_entry(prompt_front, "version")
+        rewritten_frontmatter = frontmatter.replace(
+            version_line, 'version: "0.0.1"', 1
+        )
+        skill.write_text(
+            f"---\n{rewritten_frontmatter}\n---\n{body}",
+            encoding="utf-8",
+        )
+        cli_version = cli.load_package_version()
+        flowchart_version = cli.read_skill_version_pair(prompt_front)[0]
+        # Act
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            rc = self.run_cli(["check"])
+        # Assert
+        self.assertEqual(rc, 1)
+        output = mock_stdout.getvalue()
+        self.assertNotIn("(none)", output)
+        rows = self.check_rows(output)
+        self.assertEqual(
+            rows,
+            [
+                ["Type", "Name", "CLI", "Status", "Installed", "Expected"],
+                [
+                    "Skill",
+                    "req-fix",
+                    "pi",
+                    "MISSING",
+                    "-",
+                    f"{self.prompt_version('fix')} (cli-usereq {cli_version})",
+                ],
+                [
+                    "Skill",
+                    "req-flowchart",
+                    "pi",
+                    "VERSION MISMATCH",
+                    f"0.0.1 (cli-usereq {cli_version})",
+                    f"{flowchart_version} (cli-usereq {cli_version})",
+                ],
+            ],
+        )
+        # SRS-636/SRS-637: one rounded top border, one rounded bottom border, and
+        # one double-line header separator.
+        self.assertEqual(output.count("╭"), 1)
+        self.assertEqual(output.count("╰"), 1)
+        self.assertEqual(output.count("╞"), 1)
+        self.assertEqual(output.count("╡"), 1)
+        for square_corner in ("┌", "┐", "└", "┘"):
+            self.assertNotIn(square_corner, output)
+
+    def prompt_version(self, prompt_name: str) -> str:
+        """Resolve the packaged prompt version used as the expected value."""
+        frontmatter = cli.extract_frontmatter(
+            (cli.RESOURCE_ROOT / "prompts" / f"{prompt_name}.md").read_text(
+                encoding="utf-8"
+            )
+        )[0]
+        return cli.read_skill_version_pair(frontmatter)[0]
+
+    def test_check_without_enabled_provider_exits_four(self) -> None:
+        """expected_output: English stderr diagnostic and exit code 4 (SRS-756)."""
+        # Arrange: an emptied providers array.
+        config_path = cli.get_global_config_path()
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(json.dumps({"providers": []}), encoding="utf-8")
+        # Act
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            rc = self.run_cli(["check"])
+        # Assert
+        self.assertEqual(rc, 4)
+        self.assertIn("at least one enabled provider", mock_stderr.getvalue())
+
+    def test_check_subparser_defines_no_base_arguments(self) -> None:
+        """expected_output: `check` parses without --prj-base/--git-base and `--check` is rejected (SRS-755)."""
+        args = cli.parse_args(["check"])
+        self.assertEqual(args.command, "check")
+        # The check subparser itself defines no base argument (SRS-755); the main
+        # parser keeps its global optional --prj-base/--git-base flags.
+        parser = cli.build_parser()
+        subparsers = next(
+            action
+            for action in parser._actions
+            if action.dest == "command"
+            and "check" in (getattr(action, "choices", None) or {})
+        )
+        choices = cast(
+            "dict[str, argparse.ArgumentParser]", subparsers.choices
+        )
+        option_strings = {
+            option
+            for action in choices["check"]._actions
+            for option in action.option_strings
+        }
+        self.assertNotIn("--prj-base", option_strings)
+        self.assertNotIn("--git-base", option_strings)
+        with (
+            patch("sys.stderr", new_callable=io.StringIO),
+            self.assertRaises(SystemExit) as context,
+        ):
+            cli.parse_args(["--check"])
+        self.assertEqual(context.exception.code, 2)
+
+    def test_check_is_documented_in_inline_help(self) -> None:
+        """expected_output: the main help documents check with its columns, statuses, and exit code (SRS-763)."""
+        with (
+            patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
+            self.assertRaises(SystemExit),
+        ):
+            cli.build_parser().parse_args(["--help"])
+        lines = mock_stdout.getvalue().splitlines()
+        start = next(
+            index
+            for index, line in enumerate(lines)
+            if line.startswith("    check ")
+        )
+        block: list[str] = []
+        for line in lines[start:]:
+            if block and not line.startswith("        "):
+                break
+            block.append(line)
+        check_help = " ".join(block)
+        for token in ("Installed", "Expected", "MISSING", "VERSION", "MISMATCH", "exits"):
+            self.assertIn(token, check_help)
 
 
 if __name__ == "__main__":
