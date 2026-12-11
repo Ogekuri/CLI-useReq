@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Audit every requirement against source and static-analysis evidence without changing files."
 argument-hint: "Optional, context to focus the audit (can be empty)"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Audit every requirement against source and static-analysis evidence without changing files. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

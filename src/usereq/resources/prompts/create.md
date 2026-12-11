@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Create or complete REQUIREMENTS.md from existing source evidence; change only the SRS."
 argument-hint: "No arguments utilized by the prompt logic (English only)"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Create or complete REQUIREMENTS.md from existing source evidence; change only the SRS. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

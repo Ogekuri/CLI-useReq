@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Renumber SRS identifiers and internal cross-references while preserving all other text and order."
 argument-hint: "No arguments utilized by the prompt logic (English only)"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Renumber SRS identifiers and internal cross-references while preserving all other text and order. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

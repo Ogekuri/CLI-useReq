@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Update existing requirements first, then implement and verify the corresponding changes."
 argument-hint: "Description of the requirements changes to implement"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Update existing requirements first, then implement and verify the corresponding changes. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

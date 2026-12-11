@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Implement focused gaps in existing requirement coverage without changing the SRS."
 argument-hint: "Optional, context to focus coverage work (can be empty)"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Implement focused gaps in existing requirement coverage without changing the SRS. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

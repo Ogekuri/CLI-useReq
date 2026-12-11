@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Reorganize and complete the source-derived SRS while preserving existing requirement IDs and intent."
 argument-hint: "No arguments utilized by the prompt logic (English only)"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Reorganize and complete the source-derived SRS while preserving existing requirement IDs and intent. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

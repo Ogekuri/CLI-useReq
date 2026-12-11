@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Maintain only root README.md from user-visible implementation evidence or explicit editorial requests."
 argument-hint: "Description of additional edits to perform on README.md file"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Maintain only root README.md from user-visible implementation evidence or explicit editorial requests. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Build and verify an end-to-end implementation from the authoritative SRS without changing it."
 argument-hint: "User request for SRS-scoped implementation"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Build and verify an end-to-end implementation from the authoritative SRS without changing it. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

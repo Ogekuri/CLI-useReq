@@ -1,6 +1,9 @@
 ---
 description: "Orchestrate software-development workflows until no follow-up tasks remain. Use for project investigation, explanation, diagnosis, root-cause analysis, compliance audits, requirement coverage, defect fixes, behavior-preserving refactoring, changing existing requirements with implementation, additive features, and end-to-end implementation from an SRS. Also use for drafting requirements from user text or source evidence, reorganizing an SRS while preserving IDs, renumbering IDs, README maintenance or editorial edits, and generating WORKFLOW.md, REFERENCES.md, or Mermaid FLOWCHART.md. Route explicit requests for any executive workflow through this parent; enforce read-only analysis before change, fix, new, and refactor."
 argument-hint: "Software-development request, investigation, requirement task, or documentation task"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Orchestrate software-development workflows until no follow-up tasks remain. Use for project investigation, explanation, diagnosis, root-cause analysis, compliance audits, requirement coverage, defect fixes, behavior-preserving refactoring, changing existing requirements with implementation, additive features, and end-to-end implementation from an SRS. Also use for drafting requirements from user text or source evidence, reorganizing an SRS while preserving IDs, renumbering IDs, README maintenance or editorial edits, and generating WORKFLOW.md, REFERENCES.md, or Mermaid FLOWCHART.md. Route explicit requests for any executive workflow through this parent; enforce read-only analysis before change, fix, new, and refactor.
 ---

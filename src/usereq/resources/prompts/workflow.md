@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Generate and commit only WORKFLOW.md as a source-derived execution-unit and communication model."
 argument-hint: "No arguments utilized by the prompt logic"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Generate and commit only WORKFLOW.md as a source-derived execution-unit and communication model. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

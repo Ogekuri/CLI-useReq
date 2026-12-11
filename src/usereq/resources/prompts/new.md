@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Append strictly additive requirements, then implement and verify them."
 argument-hint: "Description of the new requirement/feature to implement"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Append strictly additive requirements, then implement and verify them. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

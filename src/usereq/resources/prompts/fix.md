@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Correct an evidenced defect without changing requirements or adding features."
 argument-hint: "Description of the defect/bug to fix"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Correct an evidenced defect without changing requirements or adding features. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

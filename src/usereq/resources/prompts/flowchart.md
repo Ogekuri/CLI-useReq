@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Maintain only FLOWCHART.md as a source-derived Mermaid runtime diagram and commit it."
 argument-hint: "No arguments utilized by the prompt logic"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Maintain only FLOWCHART.md as a source-derived Mermaid runtime diagram and commit it. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

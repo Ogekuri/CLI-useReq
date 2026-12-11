@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Draft or update only REQUIREMENTS.md from user-request text without source-code evidence."
 argument-hint: "Description of the application to be drafted from scratch (English only)"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Draft or update only REQUIREMENTS.md from user-request text without source-code evidence. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

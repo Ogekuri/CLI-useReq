@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Generate and commit only REFERENCES.md as a source-derived navigation and symbol index."
 argument-hint: "No arguments utilized by the prompt logic"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Generate and commit only REFERENCES.md as a source-derived navigation and symbol index. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---

@@ -1,6 +1,9 @@
 ---
 description: "Executive skill delegated only by orchestrate.md: Produce a read-only, evidence-backed investigation and identify any actionable follow-up."
 argument-hint: "Description of the analysis/investigation to perform"
+version: "0.39.0"
+compatibility:
+  cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
   Use only when orchestrate.md delegates this executive workflow. Produce a read-only, evidence-backed investigation and identify any actionable follow-up. Direct user requests must enter through the orchestration skill; do not select this executive independently.
 ---
