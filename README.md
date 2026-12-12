@@ -22,7 +22,7 @@
 
 <p align="center">
 <strong>The `req` CLI provisions requirements-driven development skills for LLM agents.</strong><br>
-In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as user-level skills for the CLIs and agents you already use — exposed as `/skill:req-<name>` or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 20 programming languages, plus git-worktree helpers for parallel task execution. Everything is driven by one user-global configuration file (`~/.config/cli-usereq/config.json`); nothing is written into your project repository. It runs as a Python package (installed as `req` or `cli-usereq`) or directly via `uvx`.
+In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as project-level skills under `<prj-base>` for the CLIs and agents you already use — exposed as `/skill:req-<name>` or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 20 programming languages, plus git-worktree helpers for parallel task execution. Provider preferences are stored in `~/.config/cli-usereq/config.json`, while project directories and static-check overrides live in `<prj-base>/.usereq.config`. It runs as a Python package (installed as `req` or `cli-usereq`) or directly via `uvx`.
 </p>
 
 <p align="center">
@@ -47,8 +47,7 @@ The highlights below are what give the most value day-to-day:
 - **LLM-optimized documentation**: creates and maintains a *Software Requirements Specification* (SRS) plus `WORKFLOW.md`, `REFERENCES.md`, and `FLOWCHART.md` for new or existing projects, tuned for LLM-agent reasoning.
 - **Embedded source analysis** for 20 languages (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir): token counting, reference markdown, compression, and construct extraction.
 - **Configurable static analysis** with Command-Line checkers resolved on your `PATH` — sensible defaults included (`pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit`, and more), with per-checker pre-flight validation that never blocks the run.
-- **Declarative provider configuration**: enable/disable providers in the user-global config and static checkers in the project-local `<prj-base>/.usereq.config`; `install`/`uninstall`/`show` lifecycle subcommands report exactly what is deployed where.
-- **Self-maintaining**: optional auto-install re-provisions your providers after every self-upgrade.
+- **Declarative provider configuration**: enable/disable providers in the user-global config and static checkers in the project-local `<prj-base>/.usereq.config`; `install`/`uninstall`/`show`/`check` lifecycle subcommands operate on `<prj-base>` and report exactly what is deployed where.
 - **Git worktree support** to parallelize tasks on clean repositories.
 - Compatible with [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) and [release-changelog-builder-action](https://github.com/mikepenz/release-changelog-builder-action); integrates with [G/Git-Alias CLI](https://github.com/Ogekuri/G).
 
@@ -78,13 +77,13 @@ uvx --from git+https://github.com/Ogekuri/CLI-useReq.git req --help
 req --enable pi
 ```
 
-**3. Run** — install the skills for the configured providers:
+**3. Run** — install the skills for the configured providers into your project:
 
 ```bash
-req install
+req install --prj-base /path/to/your/project
 ```
 
-Skills are installed under your HOME (e.g. `~/.pi/agent/skills/` for the `pi` provider) and are immediately available as `/skill:req-<name>` skills. Start with `req-orchestrate` (for example `/skill:req-orchestrate` on pi), the parent skill that routes every executive workflow: it delegates to `req-write` to draft the SRS of a new project, `req-create` to derive it from existing source code, and to the implementation skills such as `req-implement`, `req-change`, and `req-new`.
+Skills are installed under `<prj-base>` (e.g. `<prj-base>/.pi/skills/` for the `pi` provider) and are immediately available as `/skill:req-<name>` skills. Start with `req-orchestrate` (for example `/skill:req-orchestrate` on pi), the parent skill that routes every executive workflow: it delegates to `req-write` to draft the SRS of a new project, `req-create` to derive it from existing source code, and to the implementation skills such as `req-implement`, `req-change`, and `req-new`.
 
 <!-- Legacy section anchor retained for SRS-342 tooling: ## Requirements -->
 # Requirements
@@ -110,7 +109,7 @@ PyPI is the canonical distribution channel (project [`cli-usereq`](https://pypi.
 
 This exposes the CLI as `req` (also callable as `cli-usereq` or `python -m usereq`). After installation, verify with `req --version`.
 
-### Tool upgrade and auto-install
+### Tool upgrade
 
 ```bash
 req --upgrade
@@ -119,7 +118,7 @@ req --upgrade
 req --upgrade --force
 ```
 
-On Linux this executes `uv tool install cli-usereq --upgrade` from the PyPI index, so an outdated installation is actually upgraded to the latest published version; when the installed tool was provisioned from a non-PyPI source (for example by `req --upgrade --develop`), the command additionally carries `--force` so `uv` discards the recorded git source and installs the production PyPI release, downgrading when that release is older; on other platforms the manual command is printed and `uv` is not executed. Adding `--force` forces full package download and complete reinstallation: `req --upgrade --force` executes `uv tool install cli-usereq --force --reinstall --refresh`. Use `req --upgrade --develop` (or the equivalent `req --upgrade --dev`) to install the latest tagged GitHub release instead of PyPI. When the upgrade succeeds and `auto-install` is enabled (the default), the persisted providers are automatically re-provisioned — equivalent to running `install`; no `--prj-base` is required. When no provider is enabled, a warning is printed and the automatic installation is skipped. Disable the behavior persistently with `--disable-auto-install` and re-enable it with `--enable-auto-install`.
+On Linux this executes `uv tool install cli-usereq --upgrade` from the PyPI index, so an outdated installation is actually upgraded to the latest published version; when the installed tool was provisioned from a non-PyPI source (for example by `req --upgrade --develop`), the command additionally carries `--force` so `uv` discards the recorded git source and installs the production PyPI release, downgrading when that release is older; on other platforms the manual command is printed and `uv` is not executed. Adding `--force` forces full package download and complete reinstallation: `req --upgrade --force` executes `uv tool install cli-usereq --force --reinstall --refresh`. Use `req --upgrade --develop` (or the equivalent `req --upgrade --dev`) to install the latest tagged GitHub release instead of PyPI. After upgrading, run `req install --prj-base <P>` on each project to refresh its project-level skills (use `req check --prj-base <P>` to detect version mismatches).
 
 ### Install from GitHub (alternative channel)
 
@@ -146,21 +145,21 @@ req --uninstall     # executes `uv tool uninstall cli-usereq` on Linux and clean
 
 ### Provider artifacts
 
-- `req install` — installs or updates the skills of the providers persisted in the configuration into user-level directories and prints a Unicode installation summary report (`Provider` / `Skills Installed` columns). Requires at least one enabled provider, otherwise an English error is printed and the exit code is 4. Skills are the only supported artifact type: prompts and agents are no longer installed.
-- `req uninstall` — reciprocal of `install`: removes the `req-*` skill artifacts of the configured providers from the user-level skills directories.
-- `req show` — prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters); `--prj-base` is optional and resolves `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.config` instead of the schema defaults.
-- `req check` — verifies the skills installed for the enabled providers against the packaged prompts and the running cli-usereq version and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only the anomalies: `MISSING` skills (no `SKILL.md` on disk) and `VERSION MISMATCH` skills whose front matter `version` differs from the packaged prompt `version` or whose `compatibility.cli-usereq` differs from the running version. It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported, and requires at least one enabled provider (exit code 4 otherwise). It requires neither `--prj-base` nor `--git-base`.
+- `req install --prj-base <P>` — installs or updates the skills of the providers persisted in the configuration into project-level directories under `<P>` and prints a Unicode installation summary report (`Provider` / `Skills Installed` columns). Requires `--prj-base` (exit code 1 when absent, exit code 2 when missing or not a directory) and at least one enabled provider (exit code 4 otherwise). Skills are the only supported artifact type: prompts and agents are no longer installed.
+- `req uninstall --prj-base <P>` — reciprocal of `install`: requires `--prj-base` and removes the `req-*` skill artifacts of the configured providers from the project-level skills directories under `<P>`, pruning emptied skills roots without touching unrelated project files.
+- `req show --prj-base <P>` — requires `--prj-base` and prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and project-relative `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill under `<P>`, and `Static Checks` (configured language, module, command, and parameters resolved from `<P>/.usereq.config`).
+- `req check --prj-base <P>` — requires `--prj-base` (never `--git-base`), verifies the project-level skills installed under `<P>` for the enabled providers against the packaged prompts and the running cli-usereq version, and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only the anomalies: `MISSING` skills (no `SKILL.md` on disk) and `VERSION MISMATCH` skills whose front matter `version` differs from the packaged prompt `version` or whose `compatibility.cli-usereq` differs from the running version. It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported or `--prj-base` is absent, and requires at least one enabled provider (exit code 4 otherwise).
 
-Skills are always installed into **user-level CLI configuration directories under your HOME** (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/config/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`); nothing is ever written into the project repository.
+Skills are always installed into **project-level CLI configuration directories under `--prj-base`** (`<prj-base>/.claude/skills`, `<prj-base>/.codex/skills`, `<prj-base>/.github/skills`, `<prj-base>/.gemini/skills`, `<prj-base>/.openclaw/skills`, `<prj-base>/.opencode/skills`, `<prj-base>/.pi/skills`); user HOME CLI directories are never read, written, or deleted.
 
 ## Configuration
 
 Configuration is split by storage scope between two files:
 
-- User-global file `~/.config/cli-usereq/config.json`: `providers`, `auto-install`. The same values apply to every project the tool is used on.
+- User-global file `~/.config/cli-usereq/config.json`: `providers`. The same enabled provider list applies to every project the tool is used on.
 - Project-local file `<prj-base>/.usereq.config`: `docs-dir`, `tests-dir`, `src-dir`, `static-check`. The file is resolved from the mandatory `--prj-base` of every command that configures those parameters, and its values apply only to that project.
 
-Canonical keys: `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, `auto-install`.
+Canonical keys: `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`.
 
 Project-local storage is default-transparent: a `docs-dir`, `tests-dir`, `src-dir`, or `static-check` value is written only when it differs from its default, and every write to `<prj-base>/.usereq.config` removes stored values that equal their default. A project using only default values therefore has no `.usereq.config` file, and an absent file or key resolves to the default (`usereq/docs`, `tests`, `["src"]`, and the packaged static-check configuration). `--prj-base` and `--git-base` are never persisted in either file, and no legacy per-project configuration file is read or migrated.
 
@@ -181,18 +180,18 @@ req --unset PATH             # restore the schema default or remove the addresse
 - Example paths: `Configuration`, `Configuration:docs-dir`, `Configuration:providers`, `Configuration:static-check`, `Configuration:static-check:Python:0:module`.
 - Arrays accept `:<Idx>` (0-based), `:append`, `:+`, and `:insert:<Idx>` writes; single-item writes take one item, whole-array writes take a JSON array (e.g. `req --set Configuration:providers:+ pi`, `req --set Configuration:src-dir '["src","lib"]'`).
 - Booleans, arrays, dictionaries, and sections require JSON text; plain strings are taken verbatim.
-- `--write-config` persists the schema default of every global-scoped canonical top-level parameter (`providers`, `auto-install`) missing from `~/.config/cli-usereq/config.json` without altering any stored value; it emits no stdout and exits with code 0 on success and 1 with an English stderr diagnostic on failure.
-- Storage routing of `--set` and `--unset`: global-scoped paths (`Configuration:providers`, `Configuration:auto-install`) are written to `~/.config/cli-usereq/config.json`; project-scoped paths (`Configuration:docs-dir`, `Configuration:tests-dir`, `Configuration:src-dir`, `Configuration:static-check`) are written to `<prj-base>/.usereq.config` and require `--prj-base` (exit code 1 without it). A root-section `--set Configuration ...` or `--unset Configuration` addresses the project-local file when `--prj-base` is supplied and the user-global file otherwise, persisting only the keys of that scope.
+- `--write-config` persists the schema default of every global-scoped canonical top-level parameter (`providers`) missing from `~/.config/cli-usereq/config.json` without altering any stored value; it emits no stdout and exits with code 0 on success and 1 with an English stderr diagnostic on failure.
+- Storage routing of `--set` and `--unset`: global-scoped paths (`Configuration:providers`) are written to `~/.config/cli-usereq/config.json`; project-scoped paths (`Configuration:docs-dir`, `Configuration:tests-dir`, `Configuration:src-dir`, `Configuration:static-check`) are written to `<prj-base>/.usereq.config` and require `--prj-base` (exit code 1 without it). A root-section `--set Configuration ...` or `--unset Configuration` addresses the project-local file when `--prj-base` is supplied and the user-global file otherwise, persisting only the keys of that scope.
 - `--print`, `--info`, and `--get` accept optional `--prj-base`: project-scoped parameters resolve from `<prj-base>/.usereq.config` when it is supplied and from the schema defaults otherwise. `--print-raw` and `--write-config` address only the user-global file.
 - A missing user-global file is created from the global-scoped schema defaults before a non-project-scoped command runs; the project-local file is never created for default values. Each write is validated as a whole and persisted atomically, so a rejected operation leaves stored values unchanged.
 - Valid payloads go to stdout, every diagnostic goes to stderr, and the exit code is 0 on success and 1 on failure.
 
 ### Project directories
 
-- The `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, and `set-tests-dir TESTS_DIR` subcommands persist project-relative directory values in `<prj-base>/.usereq.config` (each requires `--prj-base`; values must resolve under it; default-equal values are removed). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from the schema defaults `usereq/docs`, `src`, and `tests`, because `install` consumes no `--prj-base`.
+- The `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, and `set-tests-dir TESTS_DIR` subcommands persist project-relative directory values in `<prj-base>/.usereq.config` (each requires `--prj-base`; values must resolve under it; default-equal values are removed). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from `<prj-base>/.usereq.config`, falling back to the schema defaults `usereq/docs`, `src`, and `tests` when absent.
 - The same values are readable and writable through `Configuration:docs-dir`, `Configuration:src-dir`, and `Configuration:tests-dir` with `--prj-base` (`set-docs-dir` and `--set Configuration:docs-dir` are equivalent storage operations on `<prj-base>/.usereq.config`).
 - Defaults when the project-local file stores no value: `usereq/docs` (documentation), `src` (sources), `tests` (tests).
-- `install` never creates project directories; configured paths are resolved only by the commands that consume them.
+- `install` creates only the enabled providers' project-level skills directories under `<prj-base>` and never creates `docs-dir`, `src-dir`, or `tests-dir` directories or modifies `.usereq.config`.
 
 Typical project layout:
 
@@ -219,19 +218,19 @@ Behavior:
 - `--enable` only updates `~/.config/cli-usereq/config.json`; it never installs artifacts. Enabling a provider again replaces all its previously persisted entries while preserving every other provider.
 - `--disable PROVIDER` removes all persisted entries of that provider (unknown tokens exit with code 1).
 - Unknown or invalid tokens print an English error identifying the invalid token and exit with code 1.
-- Configuration flags may be combined with the `install` subcommand in one invocation (`req --enable pi install`): configuration is applied first, then installation proceeds.
+- Configuration flags may be combined with the `install` subcommand in one invocation (`req --enable pi install --prj-base <P>`): configuration is applied first, then project-level installation proceeds.
 
-Provider skills paths:
+Provider skills paths (relative to `--prj-base`):
 
 | Provider | Skills path |
 | --- | --- |
-| antigravity | `~/.gemini/config/skills` |
-| claude | `~/.claude/skills` |
-| codex | `~/.codex/skills` |
-| copilot | `~/.copilot/skills` |
-| openclaw | `~/.openclaw/workspace/skills` |
-| opencode | `~/.config/opencode/skills` |
-| pi | `~/.pi/agent/skills` |
+| antigravity | `<prj-base>/.gemini/skills` |
+| claude | `<prj-base>/.claude/skills` |
+| codex | `<prj-base>/.codex/skills` |
+| copilot | `<prj-base>/.github/skills` |
+| openclaw | `<prj-base>/.openclaw/skills` |
+| opencode | `<prj-base>/.opencode/skills` |
+| pi | `<prj-base>/.pi/skills` |
 
 ### Static checks
 
@@ -294,19 +293,19 @@ req audit    # audit static-check tool installation; --prj-base is optional
 ### Skills version check
 
 ```bash
-req check    # verify installed skill versions; no base argument
+req check --prj-base <P>    # verify project-level installed skill versions; requires --prj-base
 ```
 
-- Every installed `SKILL.md` carries the prompt `version` entry verbatim and a `compatibility.cli-usereq` entry holding the cli-usereq version that performed the installation: the `%%CLIUSEREQVERSION%%` token of each bundled prompt is replaced with the running version by `install`, the implicit installation flow, and the post-`--upgrade` auto-install, while the prompt `version` entry is copied unaltered.
-- `req check` loads the enabled providers from `~/.config/cli-usereq/config.json` and evaluates every packaged prompt and enabled provider pair, ordered by prompt name then provider name, against `{skills root}/req-<prompt>/SKILL.md`.
+- Every installed `SKILL.md` carries the prompt `version` entry verbatim and a `compatibility.cli-usereq` entry holding the cli-usereq version that performed the installation: the `%%CLIUSEREQVERSION%%` token of each bundled prompt is replaced with the running version by `install` and the implicit installation flow, while the prompt `version` entry is copied unaltered.
+- `req check --prj-base <P>` loads the enabled providers from `~/.config/cli-usereq/config.json` and evaluates every packaged prompt and enabled provider pair, ordered by prompt name then provider name, against `{project skills root}/req-<prompt>/SKILL.md` under `<P>`.
 - The single `Skills Check` table lists one row per anomaly with the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` columns. `Status` is `MISSING` when the `SKILL.md` file is absent (`Installed` renders `-`) or `VERSION MISMATCH` when the installed `version` or `compatibility.cli-usereq` value differs from the packaged prompt `version` or the running cli-usereq version. Version cells render as `<version> (cli-usereq <version>)`.
-- Exit code is 0 when every skill is present and conforming (`(none)` is printed instead of the table) and 1 when at least one anomaly is reported; without an enabled provider an English error is printed and the exit code is 4.
+- Exit code is 0 when every skill is present and conforming (`(none)` is printed instead of the table) and 1 when at least one anomaly is reported (or `--prj-base` is absent); without an enabled provider an English error is printed and the exit code is 4.
 
 ## Command Reference
 
 `req` can be run from any directory. Two path arguments drive location resolution:
 
-- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`), for the static-check configuration flags (`--enable-static-check`, `--disable-static-check`, `--reset-static-check`), and for `--set`/`--unset` on project-scoped paths; the `install` subcommand neither requires nor accepts it, while `audit`, `show`, `--print`, `--info`, and `--get` accept it as optional context.
+- `--prj-base <project-folder>` — mandatory for skill lifecycle commands (`install`, `uninstall`, `show`, `check`), commands that read or write project files (`docs-check`, `git-wt-create`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`), static-check configuration flags (`--enable-static-check`, `--disable-static-check`, `--reset-static-check`), and `--set`/`--unset` on project-scoped paths; `audit`, `--print`, `--info`, and `--get` accept it as optional context.
 - `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); not required by any analysis subcommand.
 - `--prj-base` and `--git-base` are never persisted in `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.config`.
 - The configuration commands `--print`, `--info`, `--print-raw`, `--write-config`, and `--get` require neither base argument; `--set` and `--unset` require `--prj-base` exactly for project-scoped paths; paths are resolved from the configuration schema, not from a project.
@@ -404,13 +403,13 @@ A startup release check queries the latest PyPI release (idle-gated to at most o
 
 ### High-Level Assessment
 
-- 🌟 **pi.dev CLI** 🌟 - Supports user-level Agent Skills from `~/.pi/agent/skills/`.
-- 🌟 **Antigravity CLI** 🌟 - Evolution of Gemini CLI; supports user-level skills from `~/.gemini/config/skills/`.
-- 👍 **OpenClaw** 👍 - Supports user-level skills from `~/.openclaw/workspace/skills/`.
-- 👍 **OpenCode** 👍 - Many models available; supports user-level skills from `~/.config/opencode/skills/`.
-- ⚖️ **Claude Code** ⚖️ - Only supports Claude/Anthropic models; supports user-level skills from `~/.claude/skills/`.
-- ⚖️ **GitHub Copilot** ⚖️ - Supports user-level skills from `~/.copilot/skills/`.
-- 🆘 **OpenAI Codex** 🆘 - Only supports OpenAI models; supports user-level skills from `~/.codex/skills/`.
+- 🌟 **pi.dev CLI** 🌟 - Supports project-level Agent Skills from `<prj-base>/.pi/skills/`.
+- 🌟 **Antigravity CLI** 🌟 - Evolution of Gemini CLI; supports project-level skills from `<prj-base>/.gemini/skills/`.
+- 👍 **OpenClaw** 👍 - Supports project-level skills from `<prj-base>/.openclaw/skills/`.
+- 👍 **OpenCode** 👍 - Many models available; supports project-level skills from `<prj-base>/.opencode/skills/`.
+- ⚖️ **Claude Code** ⚖️ - Only supports Claude/Anthropic models; supports project-level skills from `<prj-base>/.claude/skills/`.
+- ⚖️ **GitHub Copilot** ⚖️ - Supports project-level skills from `<prj-base>/.github/skills/`.
+- 🆘 **OpenAI Codex** 🆘 - Only supports OpenAI models; supports project-level skills from `<prj-base>/.codex/skills/`.
 
 ### useReq/req Support
 
@@ -428,15 +427,15 @@ The supported provider set is exactly the seven CLI names listed above and in th
 
 ### Skills Details
 
-Every enabled provider receives `req-<name>/SKILL.md` skill directories under its hardcoded skills root:
+Every enabled provider receives `req-<name>/SKILL.md` skill directories under its hardcoded project-level skills root inside `--prj-base`:
 
-- ✅ pi.dev CLI: [`/skill:req-create`] — `~/.pi/agent/skills/req-create/SKILL.md`; pi discovers user skills from `~/.pi/agent/skills/` and registers them as `/skill:name` commands; arguments after the command are appended to the skill content as `User: <args>`.
-- ✅ Antigravity CLI: [`$req-create`] — `~/.gemini/config/skills/req-create/SKILL.md`.
-- ✅ OpenAI Codex: [`$req-create`] — `~/.codex/skills/req-create/SKILL.md`.
-- ✅ Claude Code: [`/req-create`] — `~/.claude/skills/req-create/SKILL.md`.
-- ✅ GitHub Copilot: [`/req-create`] — `~/.copilot/skills/req-create/SKILL.md`.
-- ✅ OpenClaw: [`$req-create`] — `~/.openclaw/workspace/skills/req-create/SKILL.md`.
-- ✅ OpenCode: [`/req-create`] — `~/.config/opencode/skills/req-create/SKILL.md`.
+- ✅ pi.dev CLI: [`/skill:req-create`] — `<prj-base>/.pi/skills/req-create/SKILL.md`; pi discovers project skills from `.pi/skills/` and registers them as `/skill:name` commands; arguments after the command are appended to the skill content as `User: <args>`.
+- ✅ Antigravity CLI: [`$req-create`] — `<prj-base>/.gemini/skills/req-create/SKILL.md`.
+- ✅ OpenAI Codex: [`$req-create`] — `<prj-base>/.codex/skills/req-create/SKILL.md`.
+- ✅ Claude Code: [`/req-create`] — `<prj-base>/.claude/skills/req-create/SKILL.md`.
+- ✅ GitHub Copilot: [`/req-create`] — `<prj-base>/.github/skills/req-create/SKILL.md`.
+- ✅ OpenClaw: [`$req-create`] — `<prj-base>/.openclaw/skills/req-create/SKILL.md`.
+- ✅ OpenCode: [`/req-create`] — `<prj-base>/.opencode/skills/req-create/SKILL.md`.
 
 ## Default Workflow
 
@@ -446,7 +445,7 @@ Click to zoom flowchart image.
 
 ## Guidelines
 
-`GUIDELINES_DIR` is fixed to the packaged `resources/guidelines` directory of the running installation and is not configurable. Generated prompts and skills reference the packaged resources of the active installation through home-relative paths, including `%%TEMPLATE_PATH%%` for templates; guideline files themselves are never copied, created, or modified in project or user directories. Re-run `req install` after an upgrade so rendered paths follow the active installation.
+`GUIDELINES_DIR` is fixed to the packaged `resources/guidelines` directory of the running installation and is not configurable. Generated prompts and skills reference the packaged resources of the active installation through home-relative paths, including `%%TEMPLATE_PATH%%` for templates; guideline files themselves are never copied, created, or modified in project or user directories. Re-run `req install --prj-base <P>` after an upgrade so rendered paths follow the active installation.
 
 ## Repository Documentation
 
@@ -460,7 +459,7 @@ Requirements-driven projects keep their normative documentation under the config
 ## Development Notes
 
 - `scripts/cli-usereq.sh` runs the CLI via `uv run cli-usereq` from the repository root, forwarding all user arguments unchanged.
-- `scripts/test-install.sh` performs an isolated-HOME smoke installation (`--enable pi` + `install`).
+- `scripts/test-install.sh` performs an isolated-HOME project-level smoke installation (`--enable pi` + `install --prj-base <folder>`).
 - `scripts/prompts-update.sh` synchronizes the bundled prompts and document templates from the upstream [Ogekuri/CLI-Prompts](https://github.com/Ogekuri/CLI-Prompts) releases into `src/usereq/resources/prompts` and `src/usereq/resources/templates`, and persists the release version marker.
 - `scripts/build.sh` performs a clean release build into `dist/`: it verifies `uv` and `git`, removes non-tracked and old-version `dist/` entries, builds the sdist and wheel with the frozen lockfile, prunes build intermediates, and prints the artifact and cleanup summary.
 - `scripts/pre-release-check.sh` runs the release gate in order: environment, worktree cleanliness (skippable with `--allow-dirty`), the system-installed `cli-usereq` pre-flight static check, `uv sync --frozen`, a temporary-directory sdist/wheel build, `static-check`, and `uv run pytest`, cleaning every generated intermediate on exit.

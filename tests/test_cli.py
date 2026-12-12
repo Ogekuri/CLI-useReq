@@ -27,7 +27,6 @@ SRS-746/SRS-747 (packaged Google Rust Style Guide distribution),
 SRS-751..SRS-767 (skill version metadata propagation and `check` subcommand).
 """
 
-import argparse
 import io
 import json
 import os
@@ -36,7 +35,6 @@ import subprocess  # nosec B404
 import tempfile
 import unittest
 from pathlib import Path
-from typing import cast
 from unittest.mock import patch
 
 # Imports the CLI module to test.
@@ -62,15 +60,15 @@ ALL_PROVIDERS = [
 """Repeatable --enable PROVIDER names that enable every supported provider."""
 
 EXPECTED_SKILL_ROOTS = {
-    "antigravity": (".gemini", "config", "skills"),
+    "antigravity": (".gemini", "skills"),
     "claude": (".claude", "skills"),
     "codex": (".codex", "skills"),
-    "copilot": (".copilot", "skills"),
-    "openclaw": (".openclaw", "workspace", "skills"),
-    "opencode": (".config", "opencode", "skills"),
-    "pi": (".pi", "agent", "skills"),
+    "copilot": (".github", "skills"),
+    "openclaw": (".openclaw", "skills"),
+    "opencode": (".opencode", "skills"),
+    "pi": (".pi", "skills"),
 }
-"""Hardcoded user-level skills roots per provider (SRS-382..SRS-386, SRS-486, SRS-493)."""
+"""Project-relative skills roots per provider under `<prj-base>` (SRS-382..SRS-386, SRS-354, SRS-486, SRS-493)."""
 
 EXPECTED_PROMPTS = sorted(
     path.stem for path in (cli.RESOURCE_ROOT / "prompts").glob("*.md")
@@ -136,7 +134,7 @@ class HomeIsolatedTestCase(unittest.TestCase):
 
 
 class TestUserLevelInstall(HomeIsolatedTestCase):
-    """SRS-381..SRS-389: single install run with every provider (skills only)."""
+    """SRS-381..SRS-389: single project-level install run with every provider (skills only)."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -153,6 +151,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
             patch("usereq.cli.home_dir", return_value=cls.CLASS_HOME),
+            patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
         ):
             cli.update_directory_config(cls.TEST_DIR, "docs", "tests", ["src"])
             cls.exit_code = cli.main(
@@ -163,6 +162,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
                 + ALL_PROVIDERS
                 + ["install"]
             )
+            cls.install_output = mock_stdout.getvalue()
         cls.prompts_snapshot_after = {
             p.name: p.read_text(encoding="utf-8")
             for p in sorted((cli.RESOURCE_ROOT / "prompts").iterdir())
@@ -177,6 +177,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
     def setUp(self) -> None:
         self.HOME = self.CLASS_HOME
         self.TEST_DIR = type(self).TEST_DIR
+        self.install_output = type(self).install_output
         patcher = patch("usereq.cli.home_dir", return_value=self.HOME)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -190,7 +191,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertEqual(self.prompts_snapshot_before, self.prompts_snapshot_after)
 
     def test_no_project_local_files_are_created(self) -> None:
-        """SRS-388: no `.req` directory or provider dirs are created in the project."""
+        """SRS-381/SRS-388: no `req-*` skill artifact is created under HOME; no `.req` directory is created in the project."""
         self.assertFalse((self.TEST_DIR / ".req").exists())
         for hidden in (
             ".claude",
@@ -200,29 +201,30 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
             ".openclaw",
             ".pi",
             ".opencode",
+            ".github",
         ):
             self.assertFalse(
-                (self.TEST_DIR / hidden).exists(),
-                f"The project must not contain {hidden}",
+                (self.HOME / hidden).exists(),
+                f"The user HOME must not contain {hidden}",
             )
 
     def test_skills_roots_created_for_every_provider(self) -> None:
-        """SRS-382..SRS-386/SRS-486: skills roots are created under HOME."""
+        """SRS-382..SRS-386/SRS-486/SRS-493: skills roots are created under <prj-base>."""
         for provider, parts in EXPECTED_SKILL_ROOTS.items():
-            root = self.HOME.joinpath(*parts)
+            root = self.TEST_DIR.joinpath(*parts)
             self.assertTrue(root.is_dir(), f"Missing {provider} skills root {root}")
 
     def test_prompt_artifacts_are_not_created(self) -> None:
         """SRS-353/SRS-467..SRS-470: prompts and agents are no longer installed."""
-        self.assertFalse((self.HOME / ".claude" / "commands").exists())
-        self.assertFalse((self.HOME / ".claude" / "agents").exists())
-        self.assertFalse((self.HOME / ".codex" / "prompts").exists())
-        self.assertFalse((self.HOME / ".codex" / "agents").exists())
-        self.assertFalse((self.HOME / ".gemini" / "config" / "workflows").exists())
-        self.assertFalse((self.HOME / ".gemini" / "config" / "agents").exists())
-        self.assertFalse((self.HOME / ".pi" / "agent" / "prompts").exists())
-        self.assertFalse((self.HOME / ".config" / "opencode" / "commands").exists())
-        self.assertFalse((self.HOME / ".config" / "opencode" / "agents").exists())
+        self.assertFalse((self.TEST_DIR / ".claude" / "commands").exists())
+        self.assertFalse((self.TEST_DIR / ".claude" / "agents").exists())
+        self.assertFalse((self.TEST_DIR / ".codex" / "prompts").exists())
+        self.assertFalse((self.TEST_DIR / ".codex" / "agents").exists())
+        self.assertFalse((self.TEST_DIR / ".gemini" / "workflows").exists())
+        self.assertFalse((self.TEST_DIR / ".gemini" / "agents").exists())
+        self.assertFalse((self.TEST_DIR / ".pi" / "prompts").exists())
+        self.assertFalse((self.TEST_DIR / ".opencode" / "commands").exists())
+        self.assertFalse((self.TEST_DIR / ".opencode" / "agents").exists())
 
     def test_skill_arguments_substituted(self) -> None:
         """%%ARGS%% is substituted with $ARGUMENTS in generated skills."""
@@ -236,22 +238,15 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
             with_args, "bundled prompts must include argument-based prompts"
         )
         prompt = with_args[0]
-        skill = self.HOME / ".claude" / "skills" / f"req-{prompt}" / "SKILL.md"
+        skill = self.TEST_DIR / ".claude" / "skills" / f"req-{prompt}" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertIn("$ARGUMENTS", content)
         self.assertNotIn("%%ARGS%%", content)
 
     def test_skill_files_created_for_every_provider(self) -> None:
         """Skills are created as req-<name>/SKILL.md for every enabled provider."""
-        skill_roots = {
-            "antigravity": self.HOME / ".gemini" / "config" / "skills",
-            "claude": self.HOME / ".claude" / "skills",
-            "codex": self.HOME / ".codex" / "skills",
-            "copilot": self.HOME / ".copilot" / "skills",
-            "opencode": self.HOME / ".config" / "opencode" / "skills",
-            "pi": self.HOME / ".pi" / "agent" / "skills",
-        }
-        for provider, root in skill_roots.items():
+        for provider, parts in EXPECTED_SKILL_ROOTS.items():
+            root = self.TEST_DIR.joinpath(*parts)
             for prompt in EXPECTED_PROMPTS:
                 skill = root / f"req-{prompt}" / "SKILL.md"
                 self.assertTrue(skill.exists(), f"Missing {provider} skill {skill}")
@@ -259,7 +254,11 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
     def test_skill_front_matter_structure(self) -> None:
         """SRS-368/SRS-389: SKILL.md has name and description, never model/tools."""
         skill = (
-            self.HOME / ".claude" / "skills" / f"req-{EXPECTED_PROMPTS[0]}" / "SKILL.md"
+            self.TEST_DIR
+            / ".claude"
+            / "skills"
+            / f"req-{EXPECTED_PROMPTS[0]}"
+            / "SKILL.md"
         )
         content = skill.read_text(encoding="utf-8")
         self.assertTrue(content.startswith("---"))
@@ -272,12 +271,21 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
     def test_skills_have_no_model_or_tools_fields(self) -> None:
         """SRS-389: generated skills contain no model/tools fields."""
         skill = (
-            self.HOME / ".claude" / "skills" / f"req-{EXPECTED_PROMPTS[0]}" / "SKILL.md"
+            self.TEST_DIR
+            / ".claude"
+            / "skills"
+            / f"req-{EXPECTED_PROMPTS[0]}"
+            / "SKILL.md"
         )
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("model:", content)
         self.assertNotIn("tools:", content)
         self.assertNotIn("allowed-tools:", content)
+
+    def test_install_reports_project_base_lexically(self) -> None:
+        """SRS-381/SRS-515: the completion message names the --prj-base path, never HOME."""
+        self.assertNotIn("Installation completed successfully in ~", self.install_output)
+        self.assertIn("Installation completed successfully in", self.install_output)
 
     def test_configuration_split_by_storage_scope(self) -> None:
         """SRS-288/SRS-769: global keys stay user-global; directory keys stay project-local."""
@@ -309,19 +317,18 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         if "flowchart" not in EXPECTED_PROMPTS:
             self.skipTest("flowchart.md template not bundled")
         self.assertTrue(
-            (self.HOME / ".claude" / "skills" / "req-flowchart" / "SKILL.md").exists()
+            (self.TEST_DIR / ".claude" / "skills" / "req-flowchart" / "SKILL.md").exists()
         )
         self.assertTrue(
-            (self.HOME / ".pi" / "agent" / "skills" / "req-flowchart").is_dir()
+            (self.TEST_DIR / ".pi" / "skills" / "req-flowchart").is_dir()
         )
         self.assertTrue(
-            (self.HOME / ".codex" / "skills" / "req-flowchart" / "SKILL.md").exists()
+            (self.TEST_DIR / ".codex" / "skills" / "req-flowchart" / "SKILL.md").exists()
         )
         self.assertTrue(
             (
-                self.HOME
+                self.TEST_DIR
                 / ".openclaw"
-                / "workspace"
                 / "skills"
                 / "req-flowchart"
                 / "SKILL.md"
@@ -330,7 +337,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
 
     def test_guidelines_tokens_replaced(self) -> None:
         """SRS-402/SRS-403/SRS-499: packaged-resource tokens are fully substituted."""
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
+        skill = self.TEST_DIR / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%GUIDELINES_PATH%%", content)
         self.assertNotIn("%%GUIDELINES_FILES%%", content)
@@ -338,14 +345,14 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertIn("src/usereq/resources/guidelines", content)
         self.assertIn("src/usereq/resources/templates", content)
 
-    def test_directory_tokens_use_schema_defaults(self) -> None:
-        """SRS-500/SRS-501/SRS-502/SRS-503: install renders the schema default directory values."""
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
+    def test_directory_tokens_use_project_configuration(self) -> None:
+        """SRS-500/SRS-501/SRS-502/SRS-503: install renders the <prj-base>/.usereq.config directory values."""
+        skill = self.TEST_DIR / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%DOC_PATH%%", content)
         self.assertNotIn("%%SRC_PATHS%%", content)
         self.assertNotIn("%%TEST_PATH%%", content)
-        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
+        self.assertIn("docs/REQUIREMENTS.md", content)
         self.assertIn("`src/`", content)
         self.assertIn("`tests/`", content)
 
@@ -408,34 +415,33 @@ class TestProviderMultiple(HomeIsolatedTestCase):
         self.assertEqual(self.install("codex", "claude", "pi"), 0)
 
     def test_codex_skills_created(self) -> None:
-        """SRS-383: codex skills install under ~/.codex/skills."""
+        """SRS-383: codex skills install under <prj-base>/.codex/skills."""
         self.install("codex")
         self.assertTrue(
-            (self.HOME / ".codex" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
+            (self.TEST_DIR / ".codex" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
         )
-        self.assertFalse((self.HOME / ".agents").exists())
+        self.assertFalse((self.HOME / ".codex").exists())
 
     def test_copilot_skills_created(self) -> None:
-        """SRS-493/SRS-494: copilot skills install under ~/.copilot/skills."""
+        """SRS-493/SRS-494: copilot skills install under <prj-base>/.github/skills."""
         self.install("copilot")
         self.assertTrue(
-            (self.HOME / ".copilot" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
+            (self.TEST_DIR / ".github" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
         )
 
     def test_claude_skills_created(self) -> None:
         self.install("claude")
         self.assertTrue(
-            (self.HOME / ".claude" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
+            (self.TEST_DIR / ".claude" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
         )
-        self.assertFalse((self.HOME / ".claude" / "commands").exists())
+        self.assertFalse((self.TEST_DIR / ".claude" / "commands").exists())
 
     def test_openclaw_skills_created(self) -> None:
         self.install("openclaw")
         self.assertTrue(
             (
-                self.HOME
+                self.TEST_DIR
                 / ".openclaw"
-                / "workspace"
                 / "skills"
                 / f"req-{EXPECTED_PROMPTS[0]}"
             ).is_dir()
@@ -444,7 +450,43 @@ class TestProviderMultiple(HomeIsolatedTestCase):
     def test_disabled_providers_absent(self) -> None:
         self.install("codex")
         for provider_dir in (".claude", ".gemini", ".openclaw", ".pi"):
-            self.assertFalse((self.HOME / provider_dir).exists())
+            self.assertFalse((self.TEST_DIR / provider_dir).exists())
+
+    def test_install_requires_prj_base(self) -> None:
+        """SRS-395/SRS-396/SRS-447: install without --prj-base exits with code 1."""
+        self.run_cli(["--enable", "codex"])
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            rc = self.run_cli(["install"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--prj-base", mock_stderr.getvalue())
+        self.assertFalse((self.TEST_DIR / ".codex").exists())
+        self.assertFalse((self.HOME / ".codex").exists())
+
+    def test_install_rejects_missing_prj_base_directory(self) -> None:
+        """SRS-395: a missing --prj-base path exits with code 2."""
+        self.run_cli(["--enable", "codex"])
+        missing = self.TEST_DIR / "missing"
+        with patch("sys.stderr", new_callable=io.StringIO):
+            rc = self.run_cli(["install", "--prj-base", str(missing)])
+        self.assertEqual(rc, 2)
+
+    def test_install_rejects_file_prj_base(self) -> None:
+        """SRS-395: a --prj-base path that is a file exits with code 2."""
+        self.run_cli(["--enable", "codex"])
+        target = self.TEST_DIR / "not-a-dir"
+        target.write_text("", encoding="utf-8")
+        with patch("sys.stderr", new_callable=io.StringIO):
+            rc = self.run_cli(["install", "--prj-base", str(target)])
+        self.assertEqual(rc, 2)
+
+    def test_install_accepts_prj_base_after_subcommand(self) -> None:
+        """SRS-396/SRS-447: --prj-base is accepted after the install token."""
+        self.run_cli(["--enable", "codex"])
+        rc = self.run_cli(["install", "--prj-base", str(self.TEST_DIR)])
+        self.assertEqual(rc, 0)
+        self.assertTrue(
+            (self.TEST_DIR / ".codex" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
+        )
 
     def test_at_least_one_provider_required(self) -> None:
         """SRS-035: installation without enabled providers fails with exit code 4."""
@@ -480,11 +522,11 @@ class TestProviderPersistence(HomeIsolatedTestCase):
     def test_providers_restored_on_install(self) -> None:
         """SRS-280/SRS-064: install without --enable reuses persisted providers."""
         self.run_cli(self.base_argv + ["--enable", "codex", "install"])
-        shutil.rmtree(self.HOME / ".codex")
-        rc = self.run_cli(["install"])
+        shutil.rmtree(self.TEST_DIR / ".codex")
+        rc = self.run_cli(["install", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
         self.assertTrue(
-            (self.HOME / ".codex" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
+            (self.TEST_DIR / ".codex" / "skills" / f"req-{EXPECTED_PROMPTS[0]}").is_dir()
         )
 
     def test_cli_provider_replaces_persisted_on_update(self) -> None:
@@ -509,7 +551,7 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
 
     def test_install_does_not_persist_default_directories(self) -> None:
         """SRS-448/SRS-769: install persists no docs-dir/tests-dir/src-dir key in any file."""
-        rc = self.run_cli(["--enable", "codex", "install"])
+        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "--enable", "codex", "install"])
         self.assertEqual(rc, 0)
         config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
         data = json.loads(config_path.read_text(encoding="utf-8"))
@@ -519,17 +561,18 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.assertFalse((self.TEST_DIR / ".usereq.config").exists())
 
     def test_install_does_not_create_missing_directories(self) -> None:
-        """SRS-448: installation creates no project directories."""
-        rc = self.run_cli(["--enable", "codex", "install"])
+        """SRS-448: installation creates only provider skills dirs, not docs/tests/src."""
+        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "--enable", "codex", "install"])
         self.assertEqual(rc, 0)
+        self.assertTrue((self.TEST_DIR / ".codex" / "skills").is_dir())
         self.assertFalse((self.TEST_DIR / "usereq").is_dir())
         self.assertFalse((self.TEST_DIR / "tests").is_dir())
         self.assertFalse((self.TEST_DIR / "src").is_dir())
 
-    def test_install_ignores_configured_directories(self) -> None:
-        """SRS-448: seeded project-local directory configuration stays untouched by install."""
+    def test_install_does_not_create_configured_directories(self) -> None:
+        """SRS-448: seeded project-local docs-dir is not created on disk by install."""
         self.seed_directory_config(self.TEST_DIR, docs="req/docs")
-        rc = self.run_cli(["--enable", "codex", "install"])
+        rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "--enable", "codex", "install"])
         self.assertEqual(rc, 0)
         self.assertFalse((self.TEST_DIR / "req" / "docs").is_dir())
 
@@ -538,7 +581,7 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.seed_directory_config(self.TEST_DIR)
         before = (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8")
         self.run_cli(["--enable", "codex"])
-        rc = self.run_cli(["install"])
+        rc = self.run_cli(["install", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
         self.assertEqual(
             (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8"), before
@@ -655,6 +698,8 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
     def test_install_reports_guidelines_and_templates_compactly(self) -> None:
         """SRS-513/SRS-514/SRS-516/SRS-517: compact bare file-name resource report."""
         # Arrange
+        project = Path(tempfile.mkdtemp(prefix="usereq-report-"))
+        self.addCleanup(shutil.rmtree, project, ignore_errors=True)
         self.guidelines.mkdir(parents=True, exist_ok=True)
         (self.guidelines / "RFC2119.md").write_text("rfc\n", encoding="utf-8")
         (self.guidelines / "Linked.md").symlink_to(self.guidelines / "RFC2119.md")
@@ -663,7 +708,7 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
             "tpl\n", encoding="utf-8"
         )
         expected_output = [
-            "Installation completed successfully in ~",
+            f"Installation completed successfully in {project}",
             "Guidelines: ~/resources/guidelines/",
             "RFC2119.md",
             "Templates: ~/resources/templates/",
@@ -671,7 +716,9 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
         ]
         # Act
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["--enable", "codex", "install"])
+            rc = self.run_cli(
+                ["--prj-base", str(project), "--enable", "codex", "install"]
+            )
         lines = mock_stdout.getvalue().splitlines()
         # Assert
         self.assertEqual(rc, 0)
@@ -681,8 +728,12 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
         self.assertNotIn("~/resources/guidelines/RFC2119.md", mock_stdout.getvalue())
 
     def test_install_report_keeps_symlinked_resource_root_lexical(self) -> None:
-        """SRS-515/SRS-517: printed resource paths never resolve symbolic links."""
+        """SRS-515/SRS-517: printed resource and project paths never resolve symbolic links."""
         # Arrange
+        real_project = self.HOME / "real-project"
+        real_project.mkdir(parents=True)
+        link_project = self.HOME / "link-project"
+        link_project.symlink_to(real_project, target_is_directory=True)
         real_root = self.HOME / "real-resources"
         (real_root / "guidelines").mkdir(parents=True)
         (real_root / "templates").mkdir(parents=True)
@@ -690,18 +741,22 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
         shutil.rmtree(self.resource_root)
         self.resource_root.symlink_to(real_root)
         expected_output = [
+            f"Installation completed successfully in {link_project}",
             "Guidelines: ~/resources/guidelines/",
             "Templates: ~/resources/templates/",
         ]
         # Act
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["--enable", "codex", "install"])
+            rc = self.run_cli(
+                ["--prj-base", str(link_project), "--enable", "codex", "install"]
+            )
         lines = mock_stdout.getvalue().splitlines()
         # Assert
         self.assertEqual(rc, 0)
         for expected_line in expected_output:
             self.assertIn(expected_line, lines)
         self.assertNotIn(str(real_root), mock_stdout.getvalue())
+        self.assertNotIn(str(real_project), mock_stdout.getvalue())
 
     def test_install_does_not_copy_guidelines_into_project(self) -> None:
         """SRS-404: installation never writes guideline files into the project."""
@@ -716,7 +771,7 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
 
 
 class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
-    """SRS-359/SRS-500..SRS-503: default directory token substitution."""
+    """SRS-359/SRS-500..SRS-503: project-configured and default directory token substitution."""
 
     def test_defaults_apply_without_persisted_directory_keys(self) -> None:
         """SRS-359/SRS-500..SRS-502: absent config keys fall back to defaults."""
@@ -726,9 +781,11 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         self.assertEqual(config["tests-dir"], "tests")
 
     def test_install_substitutes_directory_tokens_with_defaults(self) -> None:
-        """SRS-500/SRS-501/SRS-503: install renders default directory tokens."""
-        self.run_cli(["--enable", "claude", "install"])
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
+        """SRS-500/SRS-501/SRS-503: install renders default directory tokens when .usereq.config is absent."""
+        project = Path(tempfile.mkdtemp(prefix="usereq-token-default-"))
+        self.addCleanup(shutil.rmtree, project, ignore_errors=True)
+        self.run_cli(["--prj-base", str(project), "--enable", "claude", "install"])
+        skill = project / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%DOC_PATH%%", content)
         self.assertNotIn("%%SRC_PATHS%%", content)
@@ -736,21 +793,24 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         self.assertIn("usereq/docs/REQUIREMENTS.md", content)
         self.assertIn("`src/`", content)
 
-    def test_directory_tokens_render_default_lexical_values(self) -> None:
-        """SRS-500/SRS-506/SRS-507: schema default directory values render without resolution."""
-        # Arrange: a project-local configuration and a symlinked docs directory must
-        # neither alter nor be resolved by the install-time substitution sources.
+    def test_directory_tokens_render_configured_lexical_values(self) -> None:
+        """SRS-500/SRS-506/SRS-507: project-local directory values render lexically without symlink resolution."""
+        # Arrange: configure custom docs/src/tests in <prj-base>/.usereq.config with
+        # a symlinked docs directory inside the project; lexical configured strings must
+        # render without resolving the symlink target.
         project = Path(tempfile.mkdtemp(prefix="usereq-token-prj-"))
         self.addCleanup(shutil.rmtree, project, ignore_errors=True)
-        (self.HOME / "real-docs").mkdir()
-        (self.HOME / "docs").symlink_to(self.HOME / "real-docs")
-        cli.update_directory_config(project, "docs", "tests", ["src"])
+        (project / "real-docs").mkdir()
+        (project / "docs").symlink_to(project / "real-docs")
+        cli.update_directory_config(project, "docs", "unit-tests", ["lib", "app"])
         # Act
-        self.run_cli(["--enable", "claude", "install"])
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
+        self.run_cli(["--prj-base", str(project), "--enable", "claude", "install"])
+        skill = project / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         # Assert
-        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
+        self.assertIn("docs/REQUIREMENTS.md", content)
+        self.assertIn("`lib/`, `app/`", content)
+        self.assertIn("`unit-tests/`", content)
         self.assertNotIn("real-docs", content)
 
 
@@ -849,7 +909,7 @@ class TestPackagedGuidelinesDistribution(unittest.TestCase):
 
 
 class TestUninstallCommand(HomeIsolatedTestCase):
-    """SRS-419: uninstall removes req-* skill artifacts from user-level directories."""
+    """SRS-419: uninstall removes req-* skill artifacts from project-level directories."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -868,27 +928,39 @@ class TestUninstallCommand(HomeIsolatedTestCase):
             ]
         )
         self.assertEqual(rc, 0)
-        rc = self.run_cli(["install"])
+        rc = self.run_cli(["install", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
 
     def test_uninstall_deletes_req_skill_artifacts(self) -> None:
-        rc = self.run_cli(["uninstall"])
+        rc = self.run_cli(["uninstall", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
-        self.assertFalse((self.HOME / ".claude" / "skills" / "req-write").exists())
-        self.assertFalse((self.HOME / ".codex" / "skills" / "req-write").exists())
+        self.assertFalse((self.TEST_DIR / ".claude" / "skills" / "req-write").exists())
+        self.assertFalse((self.TEST_DIR / ".codex" / "skills" / "req-write").exists())
+        self.assertTrue(self.TEST_DIR.is_dir())
 
     def test_uninstall_preserves_unrelated_user_content(self) -> None:
-        unrelated_skill = self.HOME / ".claude" / "skills" / "user-skill"
+        unrelated_skill = self.TEST_DIR / ".claude" / "skills" / "user-skill"
         unrelated_skill.mkdir(parents=True, exist_ok=True)
         (unrelated_skill / "SKILL.md").write_text("user\n", encoding="utf-8")
-        rc = self.run_cli(["uninstall"])
+        home_skill = self.HOME / ".claude" / "skills" / "req-write"
+        home_skill.mkdir(parents=True, exist_ok=True)
+        (home_skill / "SKILL.md").write_text("home\n", encoding="utf-8")
+        rc = self.run_cli(["uninstall", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
         self.assertTrue((unrelated_skill / "SKILL.md").exists())
+        self.assertTrue((home_skill / "SKILL.md").exists())
 
     def test_uninstall_without_global_config_fails(self) -> None:
         (self.HOME / ".config" / "cli-usereq" / "config.json").unlink()
-        rc = self.run_cli(["uninstall"])
+        rc = self.run_cli(["uninstall", "--prj-base", str(self.TEST_DIR)])
         self.assertNotEqual(rc, 0)
+
+    def test_uninstall_requires_prj_base(self) -> None:
+        """SRS-395/SRS-396/SRS-419/SRS-447: uninstall without --prj-base exits with code 1."""
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            rc = self.run_cli(["uninstall"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--prj-base", mock_stderr.getvalue())
 
 
 class TestInstallationSummaryTable(HomeIsolatedTestCase):
@@ -975,7 +1047,7 @@ class TestInstallationSummaryTable(HomeIsolatedTestCase):
 
 
 class TestUserLevelPathHelpers(unittest.TestCase):
-    """SRS-381..SRS-386/SRS-462/SRS-463/SRS-486: user-level skills path helpers."""
+    """SRS-381..SRS-386/SRS-462/SRS-463/SRS-486/SRS-493: project-level skills path helpers."""
 
     def test_get_global_config_path_under_home(self) -> None:
         with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):  # nosec B108
@@ -983,67 +1055,53 @@ class TestUserLevelPathHelpers(unittest.TestCase):
         self.assertEqual(path, Path("/tmp/testhome/.config/cli-usereq/config.json"))  # nosec B108
 
     def test_provider_skills_roots(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):  # nosec B108
-            self.assertEqual(
-                cli.provider_skills_root("antigravity"),
-                Path("/tmp/testhome/.gemini/config/skills"),  # nosec B108
-            )
-            self.assertEqual(
-                cli.provider_skills_root("claude"),
-                Path("/tmp/testhome/.claude/skills"),  # nosec B108
-            )
-            self.assertEqual(
-                cli.provider_skills_root("codex"),
-                Path("/tmp/testhome/.codex/skills"),  # nosec B108
-            )
-            self.assertEqual(
-                cli.provider_skills_root("copilot"),
-                Path("/tmp/testhome/.copilot/skills"),  # nosec B108
-            )
-            self.assertEqual(
-                cli.provider_skills_root("openclaw"),
-                Path("/tmp/testhome/.openclaw/workspace/skills"),  # nosec B108
-            )
-            self.assertEqual(
-                cli.provider_skills_root("opencode"),
-                Path("/tmp/testhome/.config/opencode/skills"),  # nosec B108
-            )
-            self.assertEqual(
-                cli.provider_skills_root("pi"),
-                Path("/tmp/testhome/.pi/agent/skills"),  # nosec B108
-            )
+        project_base = Path(tempfile.mkdtemp(prefix="usereq-roots-")).resolve()
+        self.addCleanup(shutil.rmtree, project_base, ignore_errors=True)
+        self.assertEqual(
+            cli.provider_skills_root("antigravity", project_base),
+            project_base / ".gemini" / "skills",
+        )
+        self.assertEqual(
+            cli.provider_skills_root("claude", project_base),
+            project_base / ".claude" / "skills",
+        )
+        self.assertEqual(
+            cli.provider_skills_root("codex", project_base),
+            project_base / ".codex" / "skills",
+        )
+        self.assertEqual(
+            cli.provider_skills_root("copilot", project_base),
+            project_base / ".github" / "skills",
+        )
+        self.assertEqual(
+            cli.provider_skills_root("openclaw", project_base),
+            project_base / ".openclaw" / "skills",
+        )
+        self.assertEqual(
+            cli.provider_skills_root("opencode", project_base),
+            project_base / ".opencode" / "skills",
+        )
+        self.assertEqual(
+            cli.provider_skills_root("pi", project_base),
+            project_base / ".pi" / "skills",
+        )
 
-    def test_provider_skills_path_renders_home_relative(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")):  # nosec B108
-            self.assertEqual(cli.provider_skills_path("pi"), "~/.pi/agent/skills")
-            self.assertEqual(cli.provider_skills_path("codex"), "~/.codex/skills")
-            self.assertEqual(cli.provider_skills_path("copilot"), "~/.copilot/skills")
-            self.assertEqual(
-                cli.provider_skills_path("openclaw"),
-                "~/.openclaw/workspace/skills",
-            )
-
-    def test_provider_skills_path_keeps_symlinked_config_prefix(self) -> None:
-        """SRS-385/SRS-463: symlinked HOME subpaths keep the hardcoded rendering.
-
-        expected_output: `provider_skills_path("opencode")` renders the hardcoded
-        home-relative skills root `~/.config/opencode/skills` even when
-        `<HOME>/.config` is a symbolic link to a backup directory.
-        """
-        home = Path(tempfile.mkdtemp(prefix="usereq-symlink-home-"))
-        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
-        backup_config = home / "My-Backup" / "config"
-        backup_config.mkdir(parents=True)
-        (home / ".config").symlink_to(backup_config, target_is_directory=True)
-        with patch("usereq.cli.home_dir", return_value=home):
-            self.assertEqual(
-                cli.provider_skills_path("opencode"),
-                "~/.config/opencode/skills",
-            )
+    def test_provider_skills_path_renders_project_relative(self) -> None:
+        self.assertEqual(cli.provider_skills_path("antigravity"), ".gemini/skills")
+        self.assertEqual(cli.provider_skills_path("claude"), ".claude/skills")
+        self.assertEqual(cli.provider_skills_path("codex"), ".codex/skills")
+        self.assertEqual(cli.provider_skills_path("copilot"), ".github/skills")
+        self.assertEqual(cli.provider_skills_path("openclaw"), ".openclaw/skills")
+        self.assertEqual(cli.provider_skills_path("opencode"), ".opencode/skills")
+        self.assertEqual(cli.provider_skills_path("pi"), ".pi/skills")
 
     def test_unknown_provider_raises(self) -> None:
-        with patch("usereq.cli.home_dir", return_value=Path("/tmp/testhome")), self.assertRaises(cli.ReqError):  # nosec B108
-            cli.provider_skills_root("bogus")
+        project_base = Path(tempfile.mkdtemp(prefix="usereq-roots-")).resolve()
+        self.addCleanup(shutil.rmtree, project_base, ignore_errors=True)
+        with self.assertRaises(cli.ReqError):
+            cli.provider_skills_root("bogus", project_base)
+        with self.assertRaises(cli.ReqError):
+            cli.provider_skills_path("bogus")
 
 
 class TestGitCheckCommand(HomeIsolatedTestCase):
@@ -1884,14 +1942,14 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         self.assertEqual(self.read_project_config(), {"docs-dir": "handbook"})
         # Global-scoped write lands in ~/.config/cli-usereq/config.json (SRS-776).
         self.assertEqual(
-            self.run_cli(self.base_argv + ["--set", "Configuration:auto-install", "false"]),
+            self.run_cli(self.base_argv + ["--set", "Configuration:providers:+", "pi"]),
             0,
         )
-        self.assertIs(
-            json.loads(self.global_config.read_text(encoding="utf-8"))["auto-install"],
-            False,
+        self.assertEqual(
+            json.loads(self.global_config.read_text(encoding="utf-8"))["providers"],
+            ["pi"],
         )
-        self.assertNotIn("auto-install", self.read_project_config())
+        self.assertNotIn("providers", self.read_project_config())
         # Reads resolve project-scoped values only with --prj-base (SRS-775).
         for argv, expected in (
             (["--get", "Configuration:docs-dir"], "usereq/docs"),
@@ -1921,36 +1979,39 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         self.assertEqual(global_data["providers"], ["pi"])
         self.assertNotIn("docs-dir", global_data)
 
-    def test_install_renders_default_directory_tokens(self) -> None:
-        """SRS-500..SRS-502: install consumes no --prj-base and renders schema default tokens."""
+    def test_install_renders_project_directory_tokens(self) -> None:
+        """SRS-500..SRS-502: install reads <prj-base>/.usereq.config and renders configured tokens."""
         self.write_project_config(
             {"docs-dir": "docs", "src-dir": ["lib"], "tests-dir": "unit-tests"}
         )
         self.run_cli(["--enable", "claude"])
-        self.assertEqual(self.run_cli(["install"]), 0)
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
+        self.assertEqual(self.run_cli(["install", "--prj-base", str(self.TEST_DIR)]), 0)
+        skill = self.TEST_DIR / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
-        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
-        self.assertIn("`src/`", content)
-        self.assertIn("`tests/`", content)
+        self.assertIn("docs/REQUIREMENTS.md", content)
+        self.assertIn("`lib/`", content)
+        self.assertIn("`unit-tests/`", content)
 
 
 class TestPrjBaseRequirements(HomeIsolatedTestCase):
-    """SRS-396/SRS-405: project commands require --prj-base."""
+    """SRS-396/SRS-405/SRS-447/SRS-461: project and skill commands require --prj-base."""
 
-    def test_install_is_independent_of_prj_base(self) -> None:
-        """SRS-447/SRS-448/SRS-461: install neither accepts nor consumes --prj-base."""
+    def test_skill_commands_require_prj_base(self) -> None:
+        """SRS-395/SRS-396/SRS-447/SRS-461/SRS-755/SRS-773: install, uninstall, show, check require --prj-base."""
         project_dir = Path(tempfile.mkdtemp(prefix="usereq-install-prj-"))
         self.addCleanup(shutil.rmtree, project_dir, ignore_errors=True)
         self.run_cli(["--enable", "codex"])
-        with (
-            patch("sys.stdout", new_callable=io.StringIO),
-            patch("sys.stderr", new_callable=io.StringIO),
-        ):
-            rc = self.run_cli(["install"])
+        for argv in (["install"], ["uninstall"], ["show"], ["check"]):
+            with self.subTest(argv=argv):
+                with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+                    rc = self.run_cli(argv)
+                self.assertEqual(rc, 1)
+                self.assertIn("--prj-base", mock_stderr.getvalue())
+        with patch("sys.stdout", new_callable=io.StringIO):
+            rc = self.run_cli(["install", "--prj-base", str(project_dir)])
         self.assertEqual(rc, 0)
-        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
-            self.run_cli(["install", "--prj-base", str(project_dir)])
+        self.assertTrue((project_dir / ".codex" / "skills").is_dir())
+        self.assertFalse((self.HOME / ".codex").exists())
 
     def test_summarize_requires_prj_base(self) -> None:
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
@@ -2149,7 +2210,8 @@ class TestProviderLifecycleCommands(HomeIsolatedTestCase):
         rc = self.run_cli(["--enable", "pi"])
         self.assertEqual(rc, 0)
         self.assertEqual(self._read_config()["providers"], ["pi"])
-        self.assertFalse((self.HOME / ".pi" / "agent" / "skills").exists())
+        self.assertFalse((self.TEST_DIR / ".pi" / "skills").exists())
+        self.assertFalse((self.HOME / ".pi").exists())
 
     def test_enable_provider_replaces_named_provider_only(self) -> None:
         """SRS-279: re-enabling replaces the named provider, preserving others."""
@@ -2207,7 +2269,7 @@ class TestProviderLifecycleCommands(HomeIsolatedTestCase):
             patch("sys.stderr", new_callable=io.StringIO),
             patch("sys.stdout", new_callable=io.StringIO),
         ):
-            rc = self.run_cli(["install"])
+            rc = self.run_cli(["install", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 4)
 
 
@@ -2379,7 +2441,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
 
 
 class TestAutoInstallLifecycle(HomeIsolatedTestCase):
-    """SRS-420/SRS-421: auto-install configuration and post-upgrade behavior."""
+    """SRS-034/SRS-420/SRS-421/SRS-423: removed legacy auto-install flags and upgrade isolation."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -2388,63 +2450,33 @@ class TestAutoInstallLifecycle(HomeIsolatedTestCase):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
 
-    def _read_config(self) -> dict:
-        return json.loads(
-            (self.HOME / ".config" / "cli-usereq" / "config.json").read_text(
-                encoding="utf-8"
-            )
-        )
+    def test_auto_install_flags_are_not_parsed(self) -> None:
+        """SRS-034/SRS-420/SRS-423: removed --enable-auto-install and --disable-auto-install flags are rejected."""
+        for flag in ("--enable-auto-install", "--disable-auto-install"):
+            with (
+                self.subTest(flag=flag),
+                patch("sys.stderr", new_callable=io.StringIO),
+                self.assertRaises(SystemExit) as context,
+            ):
+                cli.parse_args([flag])
+            self.assertEqual(context.exception.code, 2)
 
-    def test_auto_install_defaults_enabled(self) -> None:
-        """SRS-420: auto-install is enabled when the config stores no entry."""
-        self.assertTrue(cli.load_auto_install_enabled())
-
-    def test_disable_and_enable_auto_install_persist(self) -> None:
-        """SRS-420: flags persist the auto-install boolean."""
-        rc = self.run_cli(["--disable-auto-install"])
-        self.assertEqual(rc, 0)
-        self.assertIs(self._read_config()["auto-install"], False)
-        rc = self.run_cli(["--enable-auto-install"])
-        self.assertEqual(rc, 0)
-        self.assertIs(self._read_config()["auto-install"], True)
-
-    def test_upgrade_auto_install_runs_install(self) -> None:
-        """SRS-421: successful --upgrade with auto-install triggers the install flow."""
+    def test_upgrade_does_not_trigger_install(self) -> None:
+        """SRS-421: --upgrade performs tool upgrade only and never invokes project skill install."""
         self.run_cli(["--enable", "pi"])
         with (
-            patch("usereq.cli.run_upgrade"),
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli.run_upgrade") as mock_upgrade,
             patch("usereq.cli.run_install") as mock_install,
-        ):
-            rc = cli.main(["--upgrade", "--prj-base", str(self.TEST_DIR)])
-        self.assertEqual(rc, 0)
-        mock_install.assert_called_once()
-
-    def test_upgrade_auto_install_runs_without_prj_base(self) -> None:
-        """SRS-421: successful --upgrade triggers auto-install without --prj-base."""
-        self.run_cli(["--enable", "pi"])
-        with (
-            patch("usereq.cli.run_upgrade"),
-            patch("usereq.cli.run_install") as mock_install,
-            patch("sys.stderr", new_callable=io.StringIO),
         ):
             rc = cli.main(["--upgrade"])
         self.assertEqual(rc, 0)
-        mock_install.assert_called_once()
-
-    def test_upgrade_auto_install_disabled_skips_install(self) -> None:
-        """SRS-420/SRS-421: disabled auto-install skips the install flow."""
-        self.run_cli(["--enable", "pi", "--disable-auto-install"])
-        with (
-            patch("usereq.cli.run_upgrade"),
-            patch("usereq.cli.run_install") as mock_install,
-        ):
-            rc = cli.main(["--upgrade", "--prj-base", str(self.TEST_DIR)])
-        self.assertEqual(rc, 0)
+        mock_upgrade.assert_called_once_with(use_github=False, force=False)
         mock_install.assert_not_called()
 
 
 class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
-    """SRS-280/SRS-416/SRS-417/SRS-418/SRS-419/SRS-462/SRS-487/SRS-492: lifecycle subcommands."""
+    """SRS-280/SRS-416/SRS-417/SRS-418/SRS-419/SRS-462/SRS-487/SRS-492/SRS-773: lifecycle subcommands."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -2453,17 +2485,19 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
         self.seed_directory_config(self.TEST_DIR)
+        self.prj_argv = ["--prj-base", str(self.TEST_DIR)]
 
     def test_install_and_uninstall_roundtrip(self) -> None:
-        """SRS-418/SRS-419: install creates skill artifacts, uninstall removes them."""
+        """SRS-418/SRS-419: install creates project skill artifacts, uninstall removes them."""
         self.run_cli(["--enable", "pi"])
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["install"])
+            rc = self.run_cli(["install"] + self.prj_argv)
         self.assertEqual(rc, 0)
         self.assertIn("Skills Installed", mock_stdout.getvalue())
-        skills_root = self.HOME / ".pi" / "agent" / "skills"
+        skills_root = self.TEST_DIR / ".pi" / "skills"
         self.assertTrue(skills_root.is_dir())
-        rc = self.run_cli(["uninstall"])
+        self.assertFalse((self.HOME / ".pi").exists())
+        rc = self.run_cli(["uninstall"] + self.prj_argv)
         self.assertEqual(rc, 0)
         self.assertFalse(skills_root.exists())
 
@@ -2471,9 +2505,16 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
         """SRS-419: uninstall requires the global configuration file."""
         (self.HOME / ".config" / "cli-usereq" / "config.json").unlink(missing_ok=True)
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-            rc = self.run_cli(["uninstall"])
+            rc = self.run_cli(["uninstall"] + self.prj_argv)
         self.assertEqual(rc, 11)
         self.assertIn("not found", mock_stderr.getvalue())
+
+    def test_show_requires_prj_base(self) -> None:
+        """SRS-395/SRS-396/SRS-773: show without --prj-base exits with code 1."""
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            rc = self.run_cli(["show"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--prj-base", mock_stderr.getvalue())
 
     def test_show_prints_configuration_and_status_tables(self) -> None:
         """SRS-416/SRS-417: show prints configuration, Providers, and Installation Status tables."""
@@ -2488,7 +2529,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
                     "Python=Command,ruff,check",
                 ]
             )
-        self.run_cli(["install"])
+        self.run_cli(["install"] + self.prj_argv)
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["show", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
@@ -2498,13 +2539,11 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             "docs-dir",
             "tests-dir",
             "src-dir",
-            "auto-install",
-            "enabled",
             "Providers",
             "CLI",
             "Enabled",
             "Skills Path",
-            "~/.pi/agent/skills",
+            ".pi/skills",
             "Installation Status",
             "Type",
             "Name",
@@ -2514,6 +2553,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             "ruff",
         ):
             self.assertIn(token, output)
+        self.assertNotIn("auto-install", output)
 
     def test_show_tables_render_rounded_borders_and_double_separator(self) -> None:
         """SRS-639/SRS-636/SRS-637: every show table renders the canonical style.
@@ -2577,20 +2617,20 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
         """SRS-462/SRS-463/SRS-485/SRS-487/SRS-488: every configurable provider row."""
         self.run_cli(["--enable", "pi", "--enable", "openclaw", "--enable", "codex"])
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["show"])
+            rc = self.run_cli(["show"] + self.prj_argv)
         self.assertEqual(rc, 0)
         output = mock_stdout.getvalue()
         self.assertIn("Providers", output)
         self.assertNotIn("Prompts", output)
         self.assertNotIn("Agents", output)
         for skills_path in (
-            "~/.gemini/config/skills",
-            "~/.claude/skills",
-            "~/.codex/skills",
-            "~/.copilot/skills",
-            "~/.openclaw/workspace/skills",
-            "~/.config/opencode/skills",
-            "~/.pi/agent/skills",
+            ".gemini/skills",
+            ".claude/skills",
+            ".codex/skills",
+            ".github/skills",
+            ".openclaw/skills",
+            ".opencode/skills",
+            ".pi/skills",
         ):
             self.assertIn(skills_path, output)
         providers_table = output.split("Providers", 1)[1].split(
@@ -2622,15 +2662,15 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             self.assertEqual(cells[1].strip(), expected_enabled[name])
             self.assertEqual(
                 cells[2].strip(),
-                "~/" + "/".join(EXPECTED_SKILL_ROOTS[name]),
+                "/".join(EXPECTED_SKILL_ROOTS[name]),
             )
 
     def test_show_installation_status_single_table(self) -> None:
         """SRS-417/SRS-489/SRS-490/SRS-491/SRS-492: enabled-only Installation Status table."""
         self.run_cli(["--enable", "pi"])
-        self.run_cli(["install"])
+        self.run_cli(["install"] + self.prj_argv)
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["show"])
+            rc = self.run_cli(["show"] + self.prj_argv)
         self.assertEqual(rc, 0)
         output = mock_stdout.getvalue()
         self.assertEqual(output.count("Installation Status"), 1)
@@ -2663,10 +2703,10 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             self.assertNotIn(f"\u2502 {provider} ", status_section)
 
     def test_show_reports_not_installed_skills(self) -> None:
-        """SRS-417/SRS-490: skills without artifacts are reported as MISSING."""
+        """SRS-417/SRS-490: skills without artifacts under <prj-base> are reported as MISSING."""
         self.run_cli(["--enable", "codex"])
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["show"])
+            rc = self.run_cli(["show"] + self.prj_argv)
         self.assertEqual(rc, 0)
         self.assertIn("MISSING", mock_stdout.getvalue())
 
@@ -2690,12 +2730,12 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
             patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
         ):
-            rc = self.run_cli(["show"])
+            rc = self.run_cli(["show"] + self.prj_argv)
         # Assert: no crash; every provider renders and only `pi` is enabled.
         self.assertEqual(rc, 0)
         output = mock_stdout.getvalue()
         self.assertIn("Skills Path", output)
-        self.assertIn("~/.pi/agent/skills", output)
+        self.assertIn(".pi/skills", output)
         antigravity_rows = [
             line
             for line in output.splitlines()
@@ -2708,10 +2748,10 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             mock_stderr.getvalue(),
         )
         # Act/Assert: uninstall shares the persisted-providers read path (SRS-419).
-        self.run_cli(["install"])
-        rc = self.run_cli(["uninstall"])
+        self.run_cli(["install"] + self.prj_argv)
+        rc = self.run_cli(["uninstall"] + self.prj_argv)
         self.assertEqual(rc, 0)
-        self.assertFalse((self.HOME / ".pi" / "agent" / "skills").exists())
+        self.assertFalse((self.TEST_DIR / ".pi" / "skills").exists())
 
 
 class TestAuditCommand(HomeIsolatedTestCase):
@@ -3338,11 +3378,13 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
         verbatim and `cli-usereq: "<running version>"`; no residual
         `%%CLIUSEREQVERSION%%` token remains (SRS-751, SRS-752, SRS-753, SRS-765).
         """
-        # Arrange: one enabled provider and one installation run.
+        # Arrange: one enabled provider, project directory, and one installation run.
+        project = Path(tempfile.mkdtemp(prefix="usereq-version-meta-"))
+        self.addCleanup(shutil.rmtree, project, ignore_errors=True)
         cli_version = cli.load_package_version()
         self.run_cli(["--enable", "pi"])
         # Act
-        rc = self.run_cli(["install"])
+        rc = self.run_cli(["install", "--prj-base", str(project)])
         # Assert
         self.assertEqual(rc, 0)
         for prompt in EXPECTED_PROMPTS:
@@ -3359,7 +3401,7 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
             self.assertTrue(
                 compatibility_block, "bundled prompts must declare compatibility"
             )
-            skill = self.HOME / ".pi" / "agent" / "skills" / f"req-{prompt}" / "SKILL.md"
+            skill = project / ".pi" / "skills" / f"req-{prompt}" / "SKILL.md"
             content = skill.read_text(encoding="utf-8")
             self.assertNotIn("%%CLIUSEREQVERSION%%", content)
             lines = cli.extract_frontmatter(content)[0].splitlines()
@@ -3376,13 +3418,15 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
 
 
 class TestSkillCheckAnomalies(HomeIsolatedTestCase):
-    """SRS-757..SRS-759, SRS-761: anomaly collection over installed skills."""
+    """SRS-757..SRS-759, SRS-761: anomaly collection over project-level installed skills."""
 
     def setUp(self) -> None:
         super().setUp()
+        self.project = Path(tempfile.mkdtemp(prefix="usereq-check-anom-")).resolve()
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
         self.cli_version = cli.load_package_version()
         self.run_cli(["--enable", "claude", "--enable", "pi"])
-        rc = self.run_cli(["install"])
+        rc = self.run_cli(["install", "--prj-base", str(self.project)])
         self.assertEqual(rc, 0)
 
     def prompt_version(self, prompt_name: str) -> str:
@@ -3397,15 +3441,15 @@ class TestSkillCheckAnomalies(HomeIsolatedTestCase):
     def test_conforming_skills_yield_no_row(self) -> None:
         """expected_output: an empty row list when every skill is present and conforming."""
         rows = cli.collect_skill_check_anomalies(
-            ["fix", "flowchart"], ["claude", "pi"], self.cli_version
+            ["fix", "flowchart"], ["claude", "pi"], self.cli_version, self.project
         )
         self.assertEqual(rows, [])
 
     def test_missing_and_version_mismatch_rows_are_reported_in_order(self) -> None:
         """expected_output: one MISSING row then one VERSION MISMATCH row in prompt then provider order."""
         # Arrange: remove req-fix for pi; rewrite the req-flowchart version for claude.
-        shutil.rmtree(self.HOME / ".pi" / "agent" / "skills" / "req-fix")
-        skill = self.HOME / ".claude" / "skills" / "req-flowchart" / "SKILL.md"
+        shutil.rmtree(self.project / ".pi" / "skills" / "req-fix")
+        skill = self.project / ".claude" / "skills" / "req-flowchart" / "SKILL.md"
         current_version = self.prompt_version("flowchart")
         skill.write_text(
             skill.read_text(encoding="utf-8").replace(
@@ -3415,7 +3459,7 @@ class TestSkillCheckAnomalies(HomeIsolatedTestCase):
         )
         # Act
         rows = cli.collect_skill_check_anomalies(
-            ["fix", "flowchart"], ["claude", "pi"], self.cli_version
+            ["fix", "flowchart"], ["claude", "pi"], self.cli_version, self.project
         )
         # Assert
         self.assertEqual(
@@ -3443,7 +3487,7 @@ class TestSkillCheckAnomalies(HomeIsolatedTestCase):
     def test_cli_version_mismatch_is_reported(self) -> None:
         """expected_output: a differing running cli-usereq version yields one VERSION MISMATCH row (SRS-759)."""
         fix_version = self.prompt_version("fix")
-        rows = cli.collect_skill_check_anomalies(["fix"], ["pi"], "0.0.0")
+        rows = cli.collect_skill_check_anomalies(["fix"], ["pi"], "0.0.0", self.project)
         self.assertEqual(
             rows,
             [
@@ -3460,9 +3504,15 @@ class TestSkillCheckAnomalies(HomeIsolatedTestCase):
 
 
 class TestCheckCommand(HomeIsolatedTestCase):
-    """SRS-755..SRS-762, SRS-766, SRS-767: check subcommand."""
+    """SRS-755..SRS-762, SRS-766, SRS-767: check subcommand with mandatory --prj-base."""
 
     HEADING = "Skills Check"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.project = Path(tempfile.mkdtemp(prefix="usereq-check-cmd-")).resolve()
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+        self.prj_argv = ["--prj-base", str(self.project)]
 
     def check_rows(self, output: str) -> list[list[str]]:
         """Extract the Skills Check table rows (header first) from captured stdout."""
@@ -3477,10 +3527,10 @@ class TestCheckCommand(HomeIsolatedTestCase):
         """expected_output: exit code 0, one Skills Check heading, the (none) marker, and no table (SRS-766)."""
         # Arrange
         self.run_cli(["--enable", "pi"])
-        self.run_cli(["install"])
+        self.run_cli(["install"] + self.prj_argv)
         # Act
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["check"])
+            rc = self.run_cli(["check"] + self.prj_argv)
         # Assert
         self.assertEqual(rc, 0)
         output = mock_stdout.getvalue()
@@ -3492,9 +3542,9 @@ class TestCheckCommand(HomeIsolatedTestCase):
         """expected_output: exit code 1 with one canonical table listing a MISSING row and a VERSION MISMATCH row (SRS-767)."""
         # Arrange: remove req-fix and rewrite the req-flowchart version for pi.
         self.run_cli(["--enable", "pi"])
-        self.run_cli(["install"])
-        shutil.rmtree(self.HOME / ".pi" / "agent" / "skills" / "req-fix")
-        skill = self.HOME / ".pi" / "agent" / "skills" / "req-flowchart" / "SKILL.md"
+        self.run_cli(["install"] + self.prj_argv)
+        shutil.rmtree(self.project / ".pi" / "skills" / "req-fix")
+        skill = self.project / ".pi" / "skills" / "req-flowchart" / "SKILL.md"
         frontmatter, body = cli.extract_frontmatter(skill.read_text(encoding="utf-8"))
         prompt_front = cli.extract_frontmatter(
             (cli.RESOURCE_ROOT / "prompts" / "flowchart.md").read_text(encoding="utf-8")
@@ -3511,7 +3561,7 @@ class TestCheckCommand(HomeIsolatedTestCase):
         flowchart_version = cli.read_skill_version_pair(prompt_front)[0]
         # Act
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            rc = self.run_cli(["check"])
+            rc = self.run_cli(["check"] + self.prj_argv)
         # Assert
         self.assertEqual(rc, 1)
         output = mock_stdout.getvalue()
@@ -3565,34 +3615,23 @@ class TestCheckCommand(HomeIsolatedTestCase):
         config_path.write_text(json.dumps({"providers": []}), encoding="utf-8")
         # Act
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-            rc = self.run_cli(["check"])
+            rc = self.run_cli(["check"] + self.prj_argv)
         # Assert
         self.assertEqual(rc, 4)
         self.assertIn("at least one enabled provider", mock_stderr.getvalue())
 
-    def test_check_subparser_defines_no_base_arguments(self) -> None:
-        """expected_output: `check` parses without --prj-base/--git-base and `--check` is rejected (SRS-755)."""
-        args = cli.parse_args(["check"])
-        self.assertEqual(args.command, "check")
-        # The check subparser itself defines no base argument (SRS-755); the main
-        # parser keeps its global optional --prj-base/--git-base flags.
-        parser = cli.build_parser()
-        subparsers = next(
-            action
-            for action in parser._actions
-            if action.dest == "command"
-            and "check" in (getattr(action, "choices", None) or {})
-        )
-        choices = cast(
-            "dict[str, argparse.ArgumentParser]", subparsers.choices
-        )
-        option_strings = {
-            option
-            for action in choices["check"]._actions
-            for option in action.option_strings
-        }
-        self.assertNotIn("--prj-base", option_strings)
-        self.assertNotIn("--git-base", option_strings)
+    def test_check_requires_prj_base_and_rejects_legacy_flag(self) -> None:
+        """expected_output: `check` accepts --prj-base before/after, fails with exit 1 when absent, and rejects `--check` (SRS-395, SRS-755)."""
+        args_after = cli.parse_args(["check", "--prj-base", str(self.project)])
+        self.assertEqual(args_after.command, "check")
+        self.assertEqual(args_after.prj_base, self.project)
+        args_before = cli.parse_args(["--prj-base", str(self.project), "check"])
+        self.assertEqual(args_before.command, "check")
+        self.assertEqual(args_before.prj_base, self.project)
+        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
+            rc = self.run_cli(["check"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--prj-base", mock_stderr.getvalue())
         with (
             patch("sys.stderr", new_callable=io.StringIO),
             self.assertRaises(SystemExit) as context,
@@ -3601,13 +3640,15 @@ class TestCheckCommand(HomeIsolatedTestCase):
         self.assertEqual(context.exception.code, 2)
 
     def test_check_is_documented_in_inline_help(self) -> None:
-        """expected_output: the main help documents check with its columns, statuses, and exit code (SRS-763)."""
+        """expected_output: the main help documents check in usage, metavar, and help with --prj-base, columns, statuses, and exit code (SRS-763)."""
         with (
             patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
             self.assertRaises(SystemExit),
         ):
             cli.build_parser().parse_args(["--help"])
-        lines = mock_stdout.getvalue().splitlines()
+        help_text = mock_stdout.getvalue()
+        self.assertIn(",show,check}", help_text)
+        lines = help_text.splitlines()
         start = next(
             index
             for index, line in enumerate(lines)
@@ -3619,7 +3660,15 @@ class TestCheckCommand(HomeIsolatedTestCase):
                 break
             block.append(line)
         check_help = " ".join(block)
-        for token in ("Installed", "Expected", "MISSING", "VERSION", "MISMATCH", "exits"):
+        for token in (
+            "--prj-base",
+            "Installed",
+            "Expected",
+            "MISSING",
+            "VERSION",
+            "MISMATCH",
+            "exits",
+        ):
             self.assertIn(token, check_help)
 
 

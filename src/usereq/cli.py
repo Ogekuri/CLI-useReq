@@ -35,7 +35,6 @@ import yaml
 
 from . import config_cli
 from .config_schema import (
-    DEFAULT_AUTO_INSTALL,
     DEFAULT_DOCS_DIR,
     DEFAULT_SRC_DIRS,
     DEFAULT_STATIC_CHECK,
@@ -76,9 +75,6 @@ REQUIREMENTS_TEMPLATE_NAME = "Requirements_Template.md"
 CLI_USEREQ_VERSION_PLACEHOLDER = "%%CLIUSEREQVERSION%%"
 """! @brief Prompt document placeholder substituted with the running cli-usereq version at skill installation (SRS-751, SRS-095)."""
 
-AUTO_INSTALL_CONFIG_KEY = "auto-install"
-"""! @brief Configuration key storing the auto-install enabled flag (SRS-420)."""
-
 VALID_PROVIDERS = frozenset(VALID_PROVIDER_NAMES)
 """! @brief Valid provider names accepted by ``--enable PROVIDER`` and ``--disable PROVIDER`` (SRS-275, SRS-364)."""
 
@@ -89,16 +85,16 @@ GLOBAL_CONFIG_APP_DIRNAME = "cli-usereq"
 """! @brief Application subdirectory name under ``~/.config`` (SRS-387)."""
 
 GLOBAL_CONFIG_FILENAME = "config.json"
-"""! @brief Canonical user-global configuration JSON filename holding `providers` and `auto-install` (SRS-288, SRS-387)."""
+"""! @brief Canonical user-global configuration JSON filename holding `providers` (SRS-288, SRS-387)."""
 
 
 def home_dir() -> Path:
     """!
-    @brief Resolve the user HOME directory used for user-level CLI configuration.
+    @brief Resolve the user HOME directory used for user-global configuration and caches.
     @details Single indirection point over ``Path.home()`` so tests and embedders can
-    redirect all user-level provider and configuration paths deterministically.
+    redirect user-global configuration and cache paths deterministically. Complexity: O(1).
     @return {Path} Absolute user HOME directory path.
-    @satisfies SRS-381
+    @satisfies SRS-387
     """
     return Path.home()
 
@@ -107,8 +103,8 @@ def get_global_config_path() -> Path:
     """!
     @brief Resolve the user-global configuration file path.
     @details Builds ``~/.config/cli-usereq/config.json`` from the effective home directory
-    returned by :func:`home_dir`; the file persists only the global-scoped keys `providers`
-    and `auto-install` (SRS-288, SRS-774).
+    returned by :func:`home_dir`; the file persists only the global-scoped key `providers`
+    (SRS-288, SRS-774). Complexity: O(1).
     @return {Path} Absolute path of the user-global configuration file.
     @satisfies SRS-288, SRS-387
     """
@@ -166,12 +162,12 @@ def format_home_relative_path(path: Path) -> str:
     @details Returns ``~`` for the HOME directory, ``~/<rel>`` with POSIX separators for any
     path under HOME, and the absolute string for paths outside HOME. Normalization is
     strictly lexical via ``os.path.abspath``: symbolic links are never resolved, so a
-    symlinked ``~/.config`` still renders as ``~/.config/...`` and the hardcoded provider
-    skills roots of SRS-382..SRS-386, SRS-486, and SRS-493 render verbatim (SRS-385,
-    SRS-463). No filesystem access occurs beyond path composition. Complexity: O(1).
+    symlinked packaged resources directory still renders lexically (SRS-402, SRS-403,
+    SRS-498, SRS-505, SRS-515). No filesystem access occurs beyond path composition.
+    Complexity: O(1). Side effects: none.
     @param path {Path} Absolute path to render.
     @return {str} Home-relative rendering when the path is under HOME, otherwise absolute.
-    @satisfies SRS-385, SRS-402, SRS-403, SRS-463
+    @satisfies SRS-402, SRS-403, SRS-498, SRS-505, SRS-515
     """
     resolved_home = Path(os.path.abspath(home_dir()))
     resolved_path = Path(os.path.abspath(path))
@@ -184,53 +180,63 @@ def format_home_relative_path(path: Path) -> str:
     return f"~/{relative}"
 
 
-def provider_skills_root(provider: str) -> Path:
+PROVIDER_SKILLS_REL_PATHS: dict[str, tuple[str, ...]] = {
+    "antigravity": (".gemini", "skills"),
+    "claude": (".claude", "skills"),
+    "codex": (".codex", "skills"),
+    "copilot": (".github", "skills"),
+    "openclaw": (".openclaw", "skills"),
+    "opencode": (".opencode", "skills"),
+    "pi": (".pi", "skills"),
+}
+"""! @brief Project-relative skills root segments per provider under `<prj-base>` (SRS-381..SRS-386, SRS-354, SRS-486, SRS-493)."""
+
+
+def provider_skills_root(provider: str, project_base: Path) -> Path:
     """!
-    @brief Resolve the user-level skills installation root for one provider.
-    @details Maps ``provider`` to its hardcoded user-level skills directory under the
-    user HOME (antigravity -> ``~/.gemini/config/skills``, claude -> ``~/.claude/skills``,
-    codex -> ``~/.codex/skills``, copilot -> ``~/.copilot/skills``, openclaw ->
-    ``~/.openclaw/workspace/skills``, opencode -> ``~/.config/opencode/skills``, pi ->
-    ``~/.pi/agent/skills``). Paths are computed lazily from :func:`home_dir` so HOME
-    redirection stays consistent across a single process run. Skills are the only
-    supported artifact type (SRS-381).
+    @brief Resolve the project-level skills installation root for one provider.
+    @details Maps ``provider`` to its hardcoded project-level CLI skills directory under
+    ``project_base`` (antigravity -> ``<prj-base>/.gemini/skills``, claude ->
+    ``<prj-base>/.claude/skills``, codex -> ``<prj-base>/.codex/skills``, copilot ->
+    ``<prj-base>/.github/skills``, openclaw -> ``<prj-base>/.openclaw/skills``, opencode
+    -> ``<prj-base>/.opencode/skills``, pi -> ``<prj-base>/.pi/skills``). Validates
+    containment under ``project_base`` and never resolves under user HOME (SRS-381).
+    Complexity: O(1). Side effects: none.
     @param provider {str} Provider selector from ``{antigravity, claude, codex, copilot, openclaw, opencode, pi}``.
-    @return {Path} Absolute user-level skills target directory for the provider.
-    @throws {ReqError} Raised when the provider defines no user-level skills root.
-    @satisfies SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-486, SRS-493
+    @param project_base {Path} Validated absolute project base resolved from ``--prj-base``.
+    @return {Path} Absolute project-level skills target directory for the provider.
+    @throws {ReqError} Raised with exit code 1 when the provider defines no skills root or escapes ``project_base``.
+    @satisfies SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-354, SRS-486, SRS-493
     """
-    home = home_dir()
-    roots: dict[str, Path] = {
-        "antigravity": home / ".gemini" / "config" / "skills",
-        "claude": home / ".claude" / "skills",
-        "codex": home / ".codex" / "skills",
-        "copilot": home / ".copilot" / "skills",
-        "openclaw": home / ".openclaw" / "workspace" / "skills",
-        "opencode": home / ".config" / "opencode" / "skills",
-        "pi": home / ".pi" / "agent" / "skills",
-    }
-    root = roots.get(provider)
-    if root is None:
+    rel_parts = PROVIDER_SKILLS_REL_PATHS.get(provider)
+    if rel_parts is None:
         raise ReqError(
-            f"Error: provider '{provider}' does not define a user-level skills root",
+            f"Error: provider '{provider}' does not define a project-level skills root",
             1,
         )
+    root = project_base.joinpath(*rel_parts)
+    ensure_wrapped(root, project_base, 1)
     return root
 
 
 def provider_skills_path(provider: str) -> str:
     """!
-    @brief Render the home-relative hardcoded skills root shown in the `show` Providers table.
-    @details Joins the effective user HOME with the hardcoded provider skills root from
-    :func:`provider_skills_root` (SRS-382..SRS-386, SRS-486, SRS-493) and renders the result through
-    :func:`format_home_relative_path` as a `~/`-prefixed POSIX path. Complexity: O(1).
-    No side effects.
+    @brief Render the project-relative POSIX skills root shown in the `show` Providers table.
+    @details Formats :data:`PROVIDER_SKILLS_REL_PATHS` for ``provider`` as a POSIX relative
+    path without filesystem access or symlink resolution (SRS-382..SRS-386, SRS-463,
+    SRS-486, SRS-493). Complexity: O(1). Side effects: none.
     @param provider {str} Provider selector from ``{antigravity, claude, codex, copilot, openclaw, opencode, pi}``.
-    @return {str} Home-relative skills installation root such as
-    ``~/.pi/agent/skills``.
+    @return {str} Project-relative POSIX skills installation root such as ``.pi/skills``.
+    @throws {ReqError} Raised with exit code 1 when the provider is unknown.
     @satisfies SRS-462, SRS-463, SRS-485
     """
-    return format_home_relative_path(provider_skills_root(provider))
+    rel_parts = PROVIDER_SKILLS_REL_PATHS.get(provider)
+    if rel_parts is None:
+        raise ReqError(
+            f"Error: provider '{provider}' does not define a project-level skills root",
+            1,
+        )
+    return "/".join(rel_parts)
 
 
 INVALID_WT_NAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\s]')
@@ -447,18 +453,20 @@ def build_parser() -> argparse.ArgumentParser:
     static-check entry installation, and never requires ``--prj-base`` (SRS-621..SRS-628).
     Directory and static-check configuration is project-scoped: ``set-*-dir`` and the
     static-check configuration flags require ``--prj-base`` and persist in
-    ``<prj-base>/.usereq.config`` (SRS-769, SRS-772); ``show`` accepts optional
-    ``--prj-base`` (SRS-773).
+    ``<prj-base>/.usereq.config`` (SRS-769, SRS-772). Skill lifecycle subcommands
+    (``install``, ``uninstall``, ``show``, ``check``) operate on project-level CLI
+    skills directories under ``--prj-base`` and require ``--prj-base`` before or after
+    the subcommand token (SRS-381, SRS-396, SRS-447, SRS-755, SRS-773).
     """
     usage = (
         "req [-h] [--upgrade] [--develop] [--dev] [--force] [--uninstall] [--prj-base PRJ_BASE] [--git-base GIT_BASE] "
         "[--verbose] [--debug] "
         "[--print [PATH]] [--info [PATH]] [--print-raw] [--write-config] [--get PATH] [--set PATH VALUE] [--unset PATH] "
-        "[--enable PROVIDER] [--disable PROVIDER] [--enable-auto-install] [--disable-auto-install] "
+        "[--enable PROVIDER] [--disable PROVIDER] "
         "[--enable-static-check SPEC] [--disable-static-check SPEC] [--reset-static-check LANG ...] "
         "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
         "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,tokens,summarize,compress,find,"
-        "files-static-check,static-check,references,install,audit,uninstall,show} ..."
+        "files-static-check,static-check,references,install,audit,uninstall,show,check} ..."
     )
     parser = argparse.ArgumentParser(
         description="Initialize a project with useReq resources.",
@@ -472,11 +480,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="prj_base",
         help=(
             "Absolute project base directory holding the project-local .usereq.config "
-            "file (docs-dir, tests-dir, src-dir, static-check). Required for docs-check, "
-            "set-*-dir, --enable/--disable/--reset-static-check, --set/--unset on "
-            "project-scoped paths, and the project-scan analysis subcommands (tokens, "
-            "summarize, references, compress, find, static-check, files-static-check); "
-            "optional for install, show, audit, --print, --info, and --get."
+            "file (docs-dir, tests-dir, src-dir, static-check) and project-level CLI "
+            "skills directories. Required for install, uninstall, show, check, docs-check, "
+            "git-wt-create, set-*-dir, --enable/--disable/--reset-static-check, "
+            "--set/--unset on project-scoped paths, and the project-scan analysis "
+            "subcommands (tokens, summarize, references, compress, find, static-check, "
+            "files-static-check); optional for audit, --print, --info, and --get."
         ),
     )
     parser.add_argument(
@@ -532,7 +541,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="config_write",
         help=(
             "Write the schema default of every global-scoped configuration "
-            "parameter (providers, auto-install) missing from "
+            "parameter (providers) missing from "
             "~/.config/cli-usereq/config.json without altering stored values."
         ),
     )
@@ -611,8 +620,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="enable_provider",
         help=(
             "Enable a provider without installing (repeatable); run the "
-            "'install' subcommand to install its skills. "
-            "PROVIDER: one of antigravity|claude|codex|openclaw|opencode|pi."
+            "'install --prj-base PRJ_BASE' subcommand to install its skills. "
+            "PROVIDER: one of antigravity|claude|codex|copilot|openclaw|opencode|pi."
         ),
     )
     parser.add_argument(
@@ -622,23 +631,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="disable_provider",
         help=(
             "Disable a provider (repeatable); one of "
-            "antigravity|claude|codex|openclaw|opencode|pi."
+            "antigravity|claude|codex|copilot|openclaw|opencode|pi."
         ),
-    )
-    parser.add_argument(
-        "--enable-auto-install",
-        action="store_true",
-        dest="enable_auto_install",
-        help=(
-            "Reinstall the configured providers automatically after a "
-            "successful --upgrade."
-        ),
-    )
-    parser.add_argument(
-        "--disable-auto-install",
-        action="store_true",
-        dest="disable_auto_install",
-        help="Skip automatic provider reinstallation after a successful --upgrade.",
     )
     parser.add_argument(
         "--enable-static-check",
@@ -711,29 +705,24 @@ def build_parser() -> argparse.ArgumentParser:
         dest="git_base",
         help="Absolute git repository base directory; optional runtime context for analysis subcommands.",
     )
-    # SRS-447: the install subparser does not define or consume --prj-base; install
-    # is fully user-level and performs no project-side operations (SRS-448).
-    install_options = argparse.ArgumentParser(add_help=False)
     subparsers = parser.add_subparsers(
         dest="command",
         title="subcommands",
         description=(
-            "Directory configuration, static-check testbed, git, and docs "
-            "subcommands (set-docs-dir, set-src-dir, set-tests-dir, "
-            "test-static-check, git-check, docs-check, git-wt-name, "
-            "git-wt-create, git-wt-delete) and project-scan analysis "
-            "subcommands (tokens, summarize, references, compress, find, "
-            "static-check, files-static-check) run with the global base arguments accepted "
-            "before and after the subcommand token; --prj-base and --git-base "
-            "are mandatory where required by each subcommand. "
-            "Legacy --prefixed forms are not accepted."
+            "Directory configuration, static-check testbed, git, docs, skill "
+            "lifecycle (install, uninstall, show, check), and project-scan "
+            "analysis subcommands (tokens, summarize, references, compress, "
+            "find, static-check, files-static-check) run with the global base "
+            "arguments accepted before and after the subcommand token; "
+            "--prj-base and --git-base are mandatory where required by each "
+            "subcommand. Legacy --prefixed forms are not accepted."
         ),
         metavar=(
             "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,"
             "git-check,docs-check,git-wt-name,git-wt-create,git-wt-delete,"
             "files-tokens,files-summarize,files-compress,files-find,tokens,"
             "summarize,compress,find,files-static-check,static-check,references,"
-            "install,audit,uninstall,show}"
+            "install,audit,uninstall,show,check}"
         ),
     )
 
@@ -960,31 +949,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = subparsers.add_parser(
         "install",
-        parents=[install_options],
-        usage="req install",
+        parents=[base_options],
+        usage="req install --prj-base PRJ_BASE",
         help=(
             "Install or update the skills of the configured providers into "
-            "user-level directories and print the installation report."
+            "project-level CLI directories under --prj-base and print the "
+            "installation report (requires --prj-base)."
         ),
     )
 
     sub = subparsers.add_parser(
         "uninstall",
-        usage="req uninstall",
-        help=("Remove req-* skill artifacts of the configured providers."),
+        parents=[base_options],
+        usage="req uninstall --prj-base PRJ_BASE",
+        help=(
+            "Remove req-* skill artifacts of the configured providers from "
+            "project-level CLI directories under --prj-base (requires --prj-base)."
+        ),
     )
 
-    # show (SRS-416, SRS-773): --prj-base is optional context selecting the
-    # project-local configuration file; it is never mandatory.
+    # show (SRS-416, SRS-447, SRS-773): --prj-base is mandatory to resolve
+    # project-local configuration and probe project-level installed skills.
     sub = subparsers.add_parser(
         "show",
         parents=[base_options],
-        usage="req show [--prj-base PRJ_BASE]",
+        usage="req show --prj-base PRJ_BASE",
         help=(
             "Print the active configuration, enabled providers in alphabetical "
-            "order with their hardcoded skills path and installation status, "
-            "and enabled static-check entries as tables; --prj-base is optional "
-            "and selects the project-local .usereq.config values."
+            "order with their project-relative skills path and installation "
+            "status under --prj-base, and enabled static-check entries as "
+            "tables (requires --prj-base)."
         ),
     )
 
@@ -1001,17 +995,20 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    # check (SRS-755..SRS-763): reports missing and non-conforming installed skills
-    # against the packaged prompts and the running cli-usereq version; no base argument.
+    # check (SRS-755..SRS-763): reports missing and non-conforming project-level
+    # installed skills against the packaged prompts and the running cli-usereq
+    # version; requires --prj-base, never requires --git-base.
     sub = subparsers.add_parser(
         "check",
-        usage="req check",
+        parents=[base_options],
+        usage="req check --prj-base PRJ_BASE",
         help=(
-            "Check the skills of the configured providers against the packaged "
-            "prompts and the running cli-usereq version; prints one Skills Check "
-            "table with Type, Name, CLI, Status, Installed, and Expected columns "
-            "listing MISSING and VERSION MISMATCH skills (or (none)); exits 1 when "
-            "at least one anomaly is reported."
+            "Check the project-level skills of the configured providers under "
+            "--prj-base against the packaged prompts and the running cli-usereq "
+            "version (requires --prj-base); prints one Skills Check table with "
+            "Type, Name, CLI, Status, Installed, and Expected columns listing "
+            "MISSING and VERSION MISMATCH skills (or (none)); exits 1 when at "
+            "least one anomaly is reported."
         ),
     )
     return parser
@@ -2399,8 +2396,8 @@ def _read_config_payload() -> dict:
     @return {dict} Raw JSON dictionary; empty dict when the file is absent or is not an object.
     @throws {ReqError} Raised when the file exists but holds invalid JSON (exit code 11).
     @details Single read path for global-scoped configuration commands performing
-    read-modify-write updates (SRS-279, SRS-288, SRS-387, SRS-413, SRS-414, SRS-420). Only
-    `providers` and `auto-install` are global-scoped (SRS-774).
+    read-modify-write updates (SRS-279, SRS-288, SRS-387, SRS-413). Only
+    `providers` is global-scoped (SRS-774).
     @satisfies SRS-288, SRS-387
     """
     config_path = get_global_config_path()
@@ -2481,21 +2478,6 @@ def _write_project_payload(project_base: Path, payload: dict) -> None:
         config_cli.write_project_config(get_project_config_path(project_base), payload)
     except config_cli.ConfigError as exc:
         raise ReqError(exc.message, 11) from exc
-
-
-def load_auto_install_enabled() -> bool:
-    """!
-    @brief Resolve the persisted auto-install flag with enabled default.
-    @return {bool} True unless the configuration stores exactly `false`.
-    @details `auto-install` defaults to enabled; unreadable configuration falls back to
-    the default (SRS-420, SRS-421).
-    @satisfies SRS-420, SRS-421
-    """
-    try:
-        payload = _read_config_payload()
-    except ReqError:
-        return DEFAULT_AUTO_INSTALL
-    return payload.get(AUTO_INSTALL_CONFIG_KEY, DEFAULT_AUTO_INSTALL) is not False
 
 
 def apply_enabled_providers(names: list[str]) -> None:
@@ -2708,29 +2690,15 @@ def apply_reset_static_check_langs(project_base: Path, langs: list[str]) -> None
     _write_project_payload(project_base, payload)
 
 
-def apply_auto_install_config(enabled: bool) -> None:
-    """!
-    @brief Persist the auto-install enabled flag in the user-global configuration file.
-    @param enabled {bool} Value persisted under `"auto-install"`.
-    @return {None} Function return value.
-    @details Read-modify-write of `~/.config/cli-usereq/config.json` preserving all unrelated
-    global-scoped keys (SRS-288, SRS-420).
-    @satisfies SRS-288, SRS-420
-    """
-    payload = _read_config_payload()
-    payload[AUTO_INSTALL_CONFIG_KEY] = enabled
-    _write_config_payload(payload)
-
-
 def _is_provider_config_command(args: Namespace) -> bool:
     """!
-    @brief Check if args request a provider/static-check/auto-install configuration command.
-    @param args Parsed CLI namespace.
-    @return True when any configuration flag is present.
-    @details Provider and auto-install configuration commands only update
-    `~/.config/cli-usereq/config.json`; static-check configuration commands only update the
-    `"static-check"` key of `<prj-base>/.usereq.config` and never install artifacts (SRS-276,
-    SRS-413, SRS-414, SRS-415, SRS-420, SRS-741..SRS-744, SRS-769).
+    @brief Check if args request a provider or static-check configuration command.
+    @param args {Namespace} Parsed CLI namespace.
+    @return {bool} True when any configuration flag is present.
+    @details Provider configuration commands only update `~/.config/cli-usereq/config.json`;
+    static-check configuration commands only update the `"static-check"` key of
+    `<prj-base>/.usereq.config` and never install artifacts (SRS-276, SRS-413, SRS-414,
+    SRS-415, SRS-741..SRS-744, SRS-769). Complexity: O(1). Side effects: none.
     """
     return bool(
         getattr(args, "enable_provider", None)
@@ -2738,24 +2706,21 @@ def _is_provider_config_command(args: Namespace) -> bool:
         or getattr(args, "enable_static_check", None)
         or getattr(args, "disable_static_check", None)
         or getattr(args, "reset_static_check", None)
-        or getattr(args, "enable_auto_install", False)
-        or getattr(args, "disable_auto_install", False)
     )
 
 
 def run_config_commands(args: Namespace) -> None:
     """!
-    @brief Apply every provider/static-check/auto-install configuration command.
-    @param args Parsed CLI namespace carrying the configuration flag values.
+    @brief Apply every provider and static-check configuration command.
+    @param args {Namespace} Parsed CLI namespace carrying the configuration flag values.
     @return {None} Function return value.
-    @details Application order: `--enable`, `--disable`,
-    `--enable-static-check`, `--disable-static-check`, `--reset-static-check`,
-    `--enable-auto-install`, `--disable-auto-install`; each step persists immediately
-    (SRS-275, SRS-413, SRS-414, SRS-420, SRS-741..SRS-744). The static-check steps resolve
+    @details Application order: `--enable`, `--disable`, `--enable-static-check`,
+    `--disable-static-check`, `--reset-static-check`; each step persists immediately
+    (SRS-275, SRS-413, SRS-414, SRS-741..SRS-744). The static-check steps resolve
     the mandatory `--prj-base` before any mutation and write `<prj-base>/.usereq.config`
-    (SRS-415, SRS-772).
-    @throws ReqError If a static-check flag is present and `--prj-base` is absent or nonexistent.
-    @satisfies SRS-275, SRS-276, SRS-413, SRS-414, SRS-415, SRS-420, SRS-741, SRS-742, SRS-743, SRS-744, SRS-772
+    (SRS-415, SRS-772). Complexity: O(P + S). Side effects: updates global or project config.
+    @throws {ReqError} If a static-check flag is present and `--prj-base` is absent or invalid.
+    @satisfies SRS-275, SRS-276, SRS-413, SRS-414, SRS-415, SRS-741, SRS-742, SRS-743, SRS-744, SRS-772
     """
     enable_provider = getattr(args, "enable_provider", None) or []
     if enable_provider:
@@ -2774,10 +2739,6 @@ def run_config_commands(args: Namespace) -> None:
             apply_disable_static_check_specs(project_base, disable_sc)
         if reset_sc:
             apply_reset_static_check_langs(project_base, reset_sc)
-    if getattr(args, "enable_auto_install", False):
-        apply_auto_install_config(True)
-    if getattr(args, "disable_auto_install", False):
-        apply_auto_install_config(False)
 
 
 def _non_symlink_regular_files(directory: Path) -> list[Path]:
@@ -3181,22 +3142,27 @@ def prune_empty_dirs(root: Path) -> None:
             continue
 
 
-def remove_generated_resources() -> None:
+def remove_generated_resources(project_base: Path) -> None:
     """!
-    @brief Removes `req-*` skill artifacts generated by the tool from user-level provider directories.
+    @brief Removes `req-*` skill artifacts generated by the tool from project-level provider directories.
     @details Loads the persisted `providers` array from the user-global configuration file,
-    resolves each enabled provider skills root via :func:`provider_skills_root`, and
-    deletes only `req-*` skill directories and files. Empty user-level skills roots are
-    pruned afterwards; unrelated user content is never touched.
+    resolves each enabled provider project-level skills root via :func:`provider_skills_root`
+    under ``project_base``, and deletes only `req-*` skill directories and files. Empty
+    project-level skills roots are pruned afterwards without deleting ``project_base`` or
+    unrelated project content; user HOME directories are never accessed (SRS-381, SRS-419).
+    Complexity: O(V * F) over V enabled providers and F entries in each skills root.
+    Side effects: deletes `req-*` skill files/directories and empty skills roots under ``project_base``.
+    @param project_base {Path} Validated absolute project base resolved from `--prj-base`.
     @return {None} Function return value.
-    @satisfies SRS-419
+    @throws {ReqError} Raised if a persisted provider name is invalid or escapes ``project_base``.
+    @satisfies SRS-381, SRS-419
     """
     providers = load_persisted_providers()
     configs = resolve_provider_configs(providers)
     for provider, enabled in configs.items():
         if not enabled:
             continue
-        root = provider_skills_root(provider)
+        root = provider_skills_root(provider, project_base)
         if not root.is_dir():
             continue
         for path in sorted(root.iterdir()):
@@ -3209,7 +3175,7 @@ def remove_generated_resources() -> None:
     for provider, enabled in configs.items():
         if not enabled:
             continue
-        root = provider_skills_root(provider)
+        root = provider_skills_root(provider, project_base)
         if root.is_dir():
             prune_empty_dirs(root)
 
@@ -3314,19 +3280,22 @@ def _render_wrapped_table(
     return "\n".join(lines)
 
 
-def _provider_skill_installed(provider: str, skill_name: str) -> bool:
+def _provider_skill_installed(
+    provider: str, skill_name: str, project_base: Path
+) -> bool:
     """!
-    @brief Detect whether one named skill artifact exists for a provider.
+    @brief Detect whether one named skill artifact exists for a provider under `--prj-base`.
     @param provider {str} Provider selector from `{antigravity, claude, codex, copilot, openclaw, opencode, pi}`.
     @param skill_name {str} Skill directory name such as `req-<prompt_name>`.
-    @return {bool} True when the skill path exists under the provider skills root.
+    @param project_base {Path} Validated absolute project base resolved from `--prj-base`.
+    @return {bool} True when the skill path exists under the project-level provider skills root.
     @details Per-skill installation-status detection for the `show` `Installation Status`
-    table (SRS-417, SRS-490); unknown providers and absent roots report `False`.
+    table (SRS-381, SRS-417, SRS-490); unknown providers and absent roots report `False`.
     Complexity: O(1). Side effects: none (read-only filesystem probe).
-    @satisfies SRS-417, SRS-490
+    @satisfies SRS-381, SRS-417, SRS-490
     """
     try:
-        root = provider_skills_root(provider)
+        root = provider_skills_root(provider, project_base)
     except ReqError:
         return False
     return (root / skill_name).exists()
@@ -3373,27 +3342,32 @@ def _read_installed_skill_version_pair(skill_file: Path) -> tuple[str, str]:
 
 
 def collect_skill_check_anomalies(
-    prompt_names: list[str], enabled_providers: list[str], cli_version: str
+    prompt_names: list[str],
+    enabled_providers: list[str],
+    cli_version: str,
+    project_base: Path,
 ) -> list[list[str]]:
     """!
     @brief Build the `check` anomaly rows of every packaged prompt and enabled provider pair.
     @details Resolves the expected prompt `version` of each packaged prompt from
     `resources/prompts/<prompt_name>.md` (an unreadable prompt resolves to an empty expected
-    version), then evaluates every pair in prompt-name then provider-name order (SRS-757): a
-    pair whose `{skills_root}/req-<prompt_name>/SKILL.md` is not a regular file yields a
-    `MISSING` row whose `Installed` cell is `-` (SRS-758); a pair whose installed `version` or
-    `compatibility.cli-usereq` differs from the expected prompt version or `cli_version`
-    yields a `VERSION MISMATCH` row (SRS-759); a conforming pair yields no row. Every row
-    renders the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` cells per SRS-761.
+    version), then evaluates every pair in prompt-name then provider-name order (SRS-757)
+    against `{project_skills_root}/req-<prompt_name>/SKILL.md` under ``project_base``: a
+    pair whose `SKILL.md` is not a regular file yields a `MISSING` row whose `Installed`
+    cell is `-` (SRS-758); a pair whose installed `version` or `compatibility.cli-usereq`
+    differs from the expected prompt version or `cli_version` yields a `VERSION MISMATCH`
+    row (SRS-759); a conforming pair yields no row. Every row renders the `Type`, `Name`,
+    `CLI`, `Status`, `Installed`, and `Expected` cells per SRS-761.
     Complexity: O(P * V) filesystem probes over P packaged prompts and V enabled providers.
-    Side effects: read-only filesystem probes; no write.
+    Side effects: read-only filesystem probes under ``project_base``; no write.
     @param prompt_names {list[str]} Sorted packaged prompt stem names.
     @param enabled_providers {list[str]} Sorted enabled provider names.
     @param cli_version {str} Running cli-usereq version resolved by `load_package_version()`.
+    @param project_base {Path} Validated absolute project base resolved from `--prj-base`.
     @return {list[list[str]]} Anomaly rows in evaluation order; empty when every skill is
     present and conforming.
     @see read_skill_version_pair, format_skill_version_pair, provider_skills_root
-    @satisfies SRS-757, SRS-758, SRS-759, SRS-761
+    @satisfies SRS-381, SRS-757, SRS-758, SRS-759, SRS-761
     """
     expected_versions: dict[str, str] = {}
     for prompt_name in prompt_names:
@@ -3412,7 +3386,11 @@ def collect_skill_check_anomalies(
         expected_cell = format_skill_version_pair(expected_prompt_version, cli_version)
         for provider_name in enabled_providers:
             skill_name = f"req-{prompt_name}"
-            skill_file = provider_skills_root(provider_name) / skill_name / "SKILL.md"
+            skill_file = (
+                provider_skills_root(provider_name, project_base)
+                / skill_name
+                / "SKILL.md"
+            )
             if not skill_file.is_file():
                 rows.append(
                     ["Skill", skill_name, provider_name, "MISSING", "-", expected_cell]
@@ -3442,26 +3420,28 @@ SKILL_CHECK_TABLE_COLUMNS = ("Type", "Name", "CLI", "Status", "Installed", "Expe
 
 def run_check(args: Namespace) -> int:
     """!
-    @brief Execute check: report missing and non-conforming installed skills as one table.
-    @details Loads the persisted `"providers"` names (SRS-064) and requires at least one
-    enabled provider, raising `ReqError` exit code 4 otherwise (SRS-756); resolves the running
-    cli-usereq version through `load_package_version()` and delegates the evaluation to
-    `collect_skill_check_anomalies` over every packaged prompt and enabled provider pair
-    (SRS-757, SRS-758, SRS-759); prints one blank line, the `Skills Check` title, then either
-    the anomaly table with the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected`
-    columns rendered by `_render_simple_table` or the `(none)` marker (SRS-760, SRS-636,
-    SRS-637). Returns 0 when no anomaly is reported and 1 otherwise (SRS-762). No file is
-    written and no base argument is consumed (SRS-755).
+    @brief Execute check: report missing and non-conforming project-level installed skills as one table.
+    @details Validates the mandatory `--prj-base` directory through :func:`_require_prj_base`
+    (SRS-395, SRS-396, SRS-447, SRS-755); loads the persisted `"providers"` names (SRS-064)
+    and requires at least one enabled provider, raising `ReqError` exit code 4 otherwise
+    (SRS-756); resolves the running cli-usereq version through `load_package_version()` and
+    delegates evaluation to `collect_skill_check_anomalies` over every packaged prompt and
+    enabled provider pair under `--prj-base` (SRS-381, SRS-757, SRS-758, SRS-759); prints
+    one blank line, the `Skills Check` title, then either the anomaly table rendered by
+    `_render_simple_table` or `(none)` (SRS-760, SRS-636, SRS-637). Returns 0 when no
+    anomaly is reported and 1 otherwise (SRS-762). No file is written and `--git-base` is
+    never required (SRS-755).
     Complexity: O(P * V) filesystem probes over P packaged prompts and V enabled providers.
     Side effects: one stdout report emission.
-    @param args {Namespace} Parsed CLI namespace; `check` defines no positional and no base argument (SRS-755).
+    @param args {Namespace} Parsed CLI namespace carrying mandatory `prj_base`.
     @return {int} Process exit code: 0 when every skill is present and conforming, 1 when at
     least one anomaly is reported.
-    @throws ReqError If no provider is enabled (exit code 4) or the package version is
-    undeterminable (exit code 6).
+    @throws {ReqError} If `--prj-base` is absent (exit code 1) or invalid (exit code 2), no
+    provider is enabled (exit code 4), or the package version is undeterminable (exit code 6).
     @see collect_skill_check_anomalies, _render_simple_table
-    @satisfies SRS-636, SRS-637, SRS-755, SRS-756, SRS-757, SRS-758, SRS-759, SRS-760, SRS-761, SRS-762
+    @satisfies SRS-381, SRS-395, SRS-396, SRS-447, SRS-636, SRS-637, SRS-755, SRS-756, SRS-757, SRS-758, SRS-759, SRS-760, SRS-761, SRS-762
     """
+    project_base = _require_prj_base(args)
     provider_configs = resolve_provider_configs(load_persisted_providers())
     enabled_providers = sorted(
         name for name, enabled in provider_configs.items() if enabled
@@ -3473,7 +3453,7 @@ def run_check(args: Namespace) -> int:
             4,
         )
     anomaly_rows = collect_skill_check_anomalies(
-        _packaged_prompt_names(), enabled_providers, load_package_version()
+        _packaged_prompt_names(), enabled_providers, load_package_version(), project_base
     )
     print()
     print(SKILL_CHECK_TABLE_TITLE)
@@ -3486,61 +3466,62 @@ def run_check(args: Namespace) -> int:
 
 def run_install(args: Namespace) -> None:
     """!
-    @brief Execute install: install or update the persisted providers globally.
-    @param args Parsed CLI namespace.
+    @brief Execute install: install or update skills for persisted providers under `--prj-base`.
+    @param args {Namespace} Parsed CLI namespace carrying mandatory `prj_base`.
     @return {None} Function return value.
-    @details Delegates to the config-driven installation flow (SRS-035, SRS-064, SRS-418)
-    which requires at least one enabled provider and prints the installation summary
-    report (SRS-049). Install performs no project-side operations and does not consume
-    `--prj-base` (SRS-447, SRS-448); scaffolding and directory persistence are removed
-    legacy behaviors (SRS-363, SRS-407, SRS-449).
-    @throws ReqError If no provider is enabled.
-    @satisfies SRS-035, SRS-064, SRS-418, SRS-447, SRS-448
+    @details Delegates to :func:`run` (SRS-035, SRS-064, SRS-381, SRS-396, SRS-418, SRS-447,
+    SRS-448) which validates mandatory `--prj-base`, requires at least one enabled provider,
+    installs skills strictly under `<prj-base>`, and prints the installation summary report
+    (SRS-049). Complexity: O(P * V). Side effects: writes project-level skill files and stdout.
+    @throws {ReqError} If `--prj-base` is absent/invalid or no provider is enabled.
+    @satisfies SRS-035, SRS-064, SRS-381, SRS-396, SRS-418, SRS-447, SRS-448
     """
     run(args)
 
 
 def run_uninstall_providers(args: Namespace) -> None:
     """!
-    @brief Execute uninstall: remove skill artifacts of the configured providers.
-    @param args Parsed CLI namespace.
+    @brief Execute uninstall: remove project-level skill artifacts of configured providers under `--prj-base`.
+    @param args {Namespace} Parsed CLI namespace carrying mandatory `prj_base`.
     @return {None} Function return value.
-    @details Requires the user-global configuration file and removes `req-*` skill
-    artifacts of the providers persisted under `"providers"` (SRS-419).
-    @throws ReqError If the global configuration file is missing.
-    @satisfies SRS-419
+    @details Validates mandatory `--prj-base` first (SRS-395, SRS-396, SRS-447), requires
+    the user-global configuration file for persisted `"providers"`, and removes `req-*`
+    skill artifacts under `<prj-base>` (SRS-381, SRS-419). Complexity: O(V * F).
+    Side effects: deletes `req-*` artifacts and empty project skills roots under `<prj-base>`.
+    @throws {ReqError} If `--prj-base` is absent (code 1), invalid (code 2), or the global configuration file is missing (code 11).
+    @satisfies SRS-381, SRS-395, SRS-396, SRS-419, SRS-447
     """
+    project_base = _require_prj_base(args)
     if not get_global_config_path().is_file():
         raise ReqError(
             f"Error: global configuration file not found at {get_global_config_path()}",
             11,
         )
-    remove_generated_resources()
+    remove_generated_resources(project_base)
 
 
 def run_show(args: Namespace) -> None:
     """!
-    @brief Execute show: print the active configuration as tables.
-    @param args Parsed CLI namespace.
+    @brief Execute show: print active project/global configuration and project skill status tables.
+    @param args {Namespace} Parsed CLI namespace carrying mandatory `prj_base`.
     @return {None} Function return value.
-    @details Prints the effective configuration table (`docs-dir`, `tests-dir`, `src-dir`,
-    `auto-install`), the Providers table listing every configurable provider with the
-    `CLI`, `Enabled`, and `Skills Path` columns in alphabetical order (SRS-462, SRS-463,
-    SRS-485, SRS-488), exactly one `Installation Status` table with `Type`, `Name`,
-    `CLI`, `Enabled`, and `Installed` columns reporting one row per packaged prompt and
-    enabled provider pair ordered by prompt name then provider name (SRS-417, SRS-489,
-    SRS-490, SRS-491), and the enabled static-check entries (SRS-416). `docs-dir`,
-    `tests-dir`, `src-dir`, and `static-check` resolve from `<prj-base>/.usereq.config` when
-    the optional `--prj-base` is supplied and from schema defaults otherwise (SRS-773).
-    @throws ReqError If persisted provider names are invalid or a supplied `--prj-base` is invalid.
-    @satisfies SRS-416, SRS-417, SRS-462, SRS-463, SRS-485, SRS-488, SRS-489, SRS-490, SRS-491, SRS-773
+    @details Validates mandatory `--prj-base` (SRS-395, SRS-396, SRS-447, SRS-773), then
+    prints the `Active Configuration` table (`docs-dir`, `tests-dir`, `src-dir`), the
+    `Providers` table listing every configurable provider with `CLI`, `Enabled`, and
+    project-relative `Skills Path` columns in alphabetical order (SRS-462, SRS-463,
+    SRS-485, SRS-488), exactly one `Installation Status` table with `Type`, `Name`, `CLI`,
+    `Enabled`, and `Installed` columns probing `<prj-base>` per packaged prompt and enabled
+    provider pair ordered by prompt name then provider name (SRS-381, SRS-417, SRS-489,
+    SRS-490, SRS-491), and the enabled `Static Checks` table from `<prj-base>/.usereq.config`
+    (SRS-416, SRS-773). Complexity: O(P * V + E). Side effects: stdout table emission.
+    @throws {ReqError} If `--prj-base` is absent (code 1) or invalid (code 2), or persisted providers/config are invalid.
+    @satisfies SRS-381, SRS-395, SRS-396, SRS-416, SRS-417, SRS-447, SRS-462, SRS-463, SRS-485, SRS-488, SRS-489, SRS-490, SRS-491, SRS-773
     """
-    project_base = _optional_prj_base(args)
+    project_base = _require_prj_base(args)
     config = load_config(project_base)
     doc_dir_value = str(config["docs-dir"])
     test_dir_value = str(config["tests-dir"])
     src_dir_value = ", ".join(str(item) for item in config["src-dir"])
-    auto_install_state = "enabled" if load_auto_install_enabled() else "disabled"
     print("Active Configuration")
     print(
         _render_simple_table(
@@ -3549,7 +3530,6 @@ def run_show(args: Namespace) -> None:
                 ["docs-dir", doc_dir_value],
                 ["tests-dir", test_dir_value],
                 ["src-dir", src_dir_value],
-                ["auto-install", auto_install_state],
             ],
         )
     )
@@ -3585,7 +3565,7 @@ def run_show(args: Namespace) -> None:
             "yes" if provider_configs[name] else "no",
             (
                 "OK"
-                if _provider_skill_installed(name, f"req-{prompt_name}")
+                if _provider_skill_installed(name, f"req-{prompt_name}", project_base)
                 else "MISSING"
             ),
         ]
@@ -3681,31 +3661,6 @@ def run_audit(args: Namespace) -> None:
         )
     else:
         print("(none)")
-
-
-def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None:
-    """!
-    @brief Run the provider installation flow after a successful `--upgrade`.
-    @param argv_list {list[str]} Raw CLI argument vector of the `--upgrade` invocation.
-    @return {None} Function return value.
-    @details Executes the `install` flow with persisted providers when `auto-install` is
-    enabled (SRS-420, SRS-421) regardless of `--prj-base` presence; prints an English
-    stderr warning and skips when no provider is enabled (SRS-450).
-    @satisfies SRS-420, SRS-421, SRS-450
-    """
-    if not load_auto_install_enabled():
-        return
-    if not load_persisted_providers():
-        print(
-            "Warning: no enabled providers in ~/.config/cli-usereq/config.json; skipping auto-install after upgrade.",
-            file=sys.stderr,
-        )
-        return
-    try:
-        args = parse_args(argv_list)
-    except SystemExit:
-        return
-    run_install(args)
 
 
 def run_set_directories(args: Namespace) -> None:
@@ -3809,35 +3764,43 @@ def _validate_enable_static_check_command_executables(
 
 def run(args: Namespace) -> None:
     """!
-    @brief Handles the main installation flow installing skills for persisted providers.
-    @details Loads the persisted `"providers"` names from `~/.config/cli-usereq/config.json`
-    (SRS-064, SRS-279) and requires at least one enabled provider (SRS-035), installs
-    `req-<prompt_name>/SKILL.md` skill artifacts into the user-level hardcoded skills
-    roots (SRS-381..SRS-386, SRS-464, SRS-486) with home-relative packaged-resource token
-    substitution for `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%TEMPLATE_PATH%%`,
-    `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` (SRS-360, SRS-402, SRS-403,
-    SRS-498, SRS-500, SRS-501, SRS-502), never following or resolving symbolic links in
-    substitution sources (SRS-504, SRS-505, SRS-506), and never rewrites the user-global
-    configuration file (SRS-448). Every `%%CLIUSEREQVERSION%%` occurrence of each packaged
-    prompt document is substituted with the running cli-usereq version resolved by
-    `load_package_version()` before front matter extraction (SRS-751), and the prompt
-    top-level `version` entry line and `compatibility` entry block are copied verbatim
-    after the `name` and `description` entries of the generated front matter, each omitted
-    when absent (SRS-752, SRS-753, SRS-754). Install does not consume `--prj-base` (SRS-447); project
-    scaffolding, containment validation, and directory persistence are removed legacy
-    behaviors (SRS-363, SRS-407, SRS-449).
-    @param args Parsed CLI namespace.
+    @brief Handles the main installation flow installing project-level skills for persisted providers.
+    @details Validates the mandatory `--prj-base` directory via :func:`_require_prj_base`
+    (SRS-395, SRS-396, SRS-447), loads the persisted `"providers"` names from
+    `~/.config/cli-usereq/config.json` (SRS-064, SRS-279) requiring at least one enabled
+    provider (SRS-035), resolves `docs-dir`/`src-dir`/`tests-dir` from
+    `<prj-base>/.usereq.config` via :func:`load_config` (falling back to schema defaults
+    when absent, SRS-359, SRS-361, SRS-362, SRS-500..SRS-502, SRS-506, SRS-771), and
+    installs `req-<prompt_name>/SKILL.md` skill artifacts exclusively into project-level
+    CLI configuration directories under `--prj-base` (SRS-381..SRS-386, SRS-354, SRS-464,
+    SRS-486, SRS-493) without ever touching user HOME skill directories. Substitutes
+    `%%CLIUSEREQVERSION%%` before front matter extraction (SRS-751), copies top-level
+    `version` and `compatibility` front matter entries verbatim (SRS-752..SRS-754), renders
+    packaged guidelines/templates paths lexically without following symlinks (SRS-360,
+    SRS-402, SRS-403, SRS-498, SRS-504, SRS-505), creates only enabled providers' project
+    skills directories without creating `docs-dir`/`src-dir`/`tests-dir` or mutating any
+    configuration file (SRS-448), and prints the lexical completion path, resource report,
+    and installation summary table (SRS-036, SRS-049, SRS-290, SRS-291, SRS-513..SRS-516).
+    Complexity: O(P * V) over P packaged prompts and V enabled providers.
+    Side effects: creates project skills directories/files under `--prj-base` and writes stdout.
+    @param args {Namespace} Parsed CLI namespace carrying mandatory `prj_base`.
     @return {None} Function return value.
-    @throws ReqError If no provider is enabled.
-    @satisfies SRS-035, SRS-064, SRS-279, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-751, SRS-752, SRS-753, SRS-754
+    @throws {ReqError} If `--prj-base` is absent (code 1) or invalid (code 2), no provider
+    is enabled (code 4), config is invalid (code 11), or packaged prompts are missing (code 9).
+    @satisfies SRS-035, SRS-064, SRS-279, SRS-354, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-395, SRS-396, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754, SRS-771
     """
     global VERBOSE, DEBUG
     VERBOSE = getattr(args, "verbose", False)
     DEBUG = getattr(args, "debug", False)
 
-    # Main flow: validates persisted providers and generates user-level skills only.
-    # SRS-447/SRS-448: install never consumes --prj-base and performs no project-side
-    # operations; SRS-363/SRS-407/SRS-449 are removed legacy behaviors.
+    # Validate mandatory --prj-base before any skill installation (SRS-395, SRS-396, SRS-447).
+    raw_prj_base = getattr(args, "prj_base", None)
+    project_base = _require_prj_base(args)
+    lexical_project_base = (
+        Path(os.path.abspath(raw_prj_base))
+        if isinstance(raw_prj_base, (str, os.PathLike))
+        else project_base
+    )
 
     # Resolve persisted providers (SRS-064, SRS-279); installation is config-driven.
     persisted_providers = load_persisted_providers()
@@ -3855,10 +3818,6 @@ def run(args: Namespace) -> None:
             4,
         )
 
-    # SRS-448: install never rewrites the user-global configuration file; persisted
-    # providers are already stored by --enable and directory persistence is a removed
-    # legacy behavior (SRS-363, SRS-407, SRS-449).
-
     # Resolve the packaged-resource substitution values (SRS-360, SRS-402, SRS-403, SRS-498).
     guidelines_file_list = generate_guidelines_file_list()
     guidelines_path_value = f"{format_home_relative_path(guidelines_dir())}/"
@@ -3868,12 +3827,11 @@ def run(args: Namespace) -> None:
     dlog(f"GUIDELINES_FILE_LIST={guidelines_file_list}")
     dlog(f"TEMPLATE_PATH={templates_path_value}")
 
-    # Resolve the directory substitution values (SRS-359, SRS-361, SRS-362, SRS-500,
-    # SRS-501, SRS-502); install consumes no --prj-base, so the schema defaults apply, and
-    # nothing is persisted (SRS-447, SRS-448).
-    # SRS-500..SRS-502: install carries no project context, so the schema defaults apply.
-    directory_config = load_config(None)
-    doc_path_value = directory_config["docs-dir"]
+    # Resolve directory substitution values from <prj-base>/.usereq.config with
+    # schema-default fallback (SRS-359, SRS-361, SRS-362, SRS-500..SRS-502, SRS-506,
+    # SRS-771); nothing is created or persisted for these directories (SRS-448).
+    directory_config = load_config(project_base)
+    doc_path_value = str(directory_config["docs-dir"])
     src_paths_value = ", ".join(
         f"`{src_entry}/`" for src_entry in directory_config["src-dir"]
     )
@@ -3888,17 +3846,18 @@ def run(args: Namespace) -> None:
     cli_version = load_package_version()
     dlog(f"CLIUSEREQVERSION={cli_version}")
 
-    # Resolve user-level skills roots under the user HOME (SRS-381..SRS-386, SRS-486).
+    # Resolve project-level skills roots under --prj-base (SRS-381..SRS-386, SRS-354,
+    # SRS-486, SRS-493); never touch user HOME directories.
     skills_roots: dict[str, Path] = {
-        provider_name: provider_skills_root(provider_name)
+        provider_name: provider_skills_root(provider_name, project_base)
         for provider_name in enabled_providers
     }
     for skills_root in skills_roots.values():
         skills_root.mkdir(parents=True, exist_ok=True)
     if VERBOSE:
         log(
-            "OK: ensured user-level skills folders for the requested target CLIs under "
-            f"{home_dir()}"
+            "OK: ensured project-level skills folders for the requested target CLIs under "
+            f"{lexical_project_base}"
         )
 
     prompts_dir = RESOURCE_ROOT / "prompts"
@@ -3922,8 +3881,8 @@ def run(args: Namespace) -> None:
         prompt_body = prompt_body if prompt_body.endswith("\n") else prompt_body + "\n"
 
         # Skills are the only generated artifact: every enabled provider receives
-        # req-<prompt_name>/SKILL.md under its hardcoded user-level skills root
-        # (SRS-095, SRS-368, SRS-464, SRS-498, SRS-500, SRS-501, SRS-502).
+        # req-<prompt_name>/SKILL.md under its hardcoded project-level skills root
+        # (SRS-095, SRS-368, SRS-381, SRS-464, SRS-498, SRS-500, SRS-501, SRS-502).
         skill_replacements = {
             "%%GUIDELINES_FILES%%": guidelines_file_list,
             "%%GUIDELINES_PATH%%": guidelines_path_value,
@@ -3966,8 +3925,7 @@ def run(args: Namespace) -> None:
     # intended filesystem modifications without raising an exception.
     # SRS-513..SRS-516: compact packaged-resource report; SRS-515 keeps every
     # reported path lexical, so symbolic links are never resolved here.
-    home_value = format_home_relative_path(home_dir())
-    print(f"Installation completed successfully in {home_value}")
+    print(f"Installation completed successfully in {lexical_project_base}")
     _print_resource_report()
 
     # Build and print installation report table with per-provider skills details.
@@ -4315,14 +4273,14 @@ def _is_directory_config_command(args: Namespace) -> bool:
 
 def _require_prj_base(args: Namespace) -> Path:
     """!
-    @brief Return the mandatory absolute project base for the current command.
-    @param args Parsed CLI namespace.
-    @return {Path} Absolute project base path.
-    @throws ReqError If `--prj-base` is absent or the resolved path does not exist.
+    @brief Return the mandatory absolute project base directory for the current command.
+    @param args {Namespace} Parsed CLI namespace.
+    @return {Path} Absolute project base directory path.
+    @throws {ReqError} Exit code 1 if `--prj-base` is absent; exit code 2 if missing or not a directory.
     @details `--prj-base` is command-line only and is never loaded from configuration
-    (SRS-392, SRS-394, SRS-395, SRS-396). It locates `<prj-base>/.usereq.config`, the sole
-    source of `docs-dir`, `tests-dir`, `src-dir`, and `static-check` (SRS-388, SRS-768).
-    @satisfies SRS-392, SRS-394, SRS-395, SRS-396, SRS-768
+    (SRS-392, SRS-394, SRS-395, SRS-396). It locates `<prj-base>/.usereq.config` and
+    project-level CLI skills directories (SRS-381, SRS-388, SRS-768). Complexity: O(1).
+    @satisfies SRS-381, SRS-392, SRS-394, SRS-395, SRS-396, SRS-768
     """
     prj_base = getattr(args, "prj_base", None)
     if prj_base is None:
@@ -4330,6 +4288,8 @@ def _require_prj_base(args: Namespace) -> Path:
     project_base = Path(prj_base).resolve()
     if not project_base.exists():
         raise ReqError(f"Error: --prj-base '{project_base}' does not exist", 2)
+    if not project_base.is_dir():
+        raise ReqError(f"Error: --prj-base '{project_base}' is not a directory", 2)
     return project_base
 
 
@@ -5531,7 +5491,6 @@ def main(argv: list[str] | None = None) -> int:
                 use_github=("--develop" in argv_list or "--dev" in argv_list),
                 force=("--force" in argv_list),
             )
-            _maybe_auto_install_after_upgrade(argv_list)
             return 0
         if maybe_print_version(argv_list, pypi_latest=pypi_latest_from_check):
             return 0
@@ -5546,11 +5505,11 @@ def main(argv: list[str] | None = None) -> int:
         if _is_directory_config_command(args):
             run_set_directories(args)
             return 0
-        # Provider/auto-install configuration commands persist to
-        # ~/.config/cli-usereq/config.json; static-check configuration commands persist to
-        # <prj-base>/.usereq.config; none installs by itself (SRS-276, SRS-413, SRS-414,
-        # SRS-415, SRS-420, SRS-769); when combined with the install subcommand they are
-        # applied first and installation proceeds afterwards.
+        # Provider configuration commands persist to ~/.config/cli-usereq/config.json;
+        # static-check configuration commands persist to <prj-base>/.usereq.config; none
+        # installs by itself (SRS-276, SRS-413, SRS-414, SRS-415, SRS-769); when combined
+        # with the install subcommand they are applied first and installation proceeds
+        # afterwards using mandatory --prj-base.
         if _is_provider_config_command(args):
             run_config_commands(args)
             if getattr(args, "command", None) is None:
@@ -5617,8 +5576,7 @@ def main(argv: list[str] | None = None) -> int:
             elif command == "static-check":
                 return run_project_static_check_cmd(args)
             return 0
-        # Install flow: --prj-base optional (SRS-447); a provided base adds the
-        # project-side scaffold, validation, and persistence flow (SRS-449).
+        # Implicit install flow: requires --prj-base (SRS-381, SRS-396, SRS-447).
         run(args)
     except ReqError as e:
         print(e.message, file=sys.stderr)

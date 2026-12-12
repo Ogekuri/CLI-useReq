@@ -673,7 +673,6 @@ side_effect=http_error,
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
             patch("usereq.cli.run_upgrade") as upgrade_mock,
-            patch("usereq.cli._maybe_auto_install_after_upgrade", autospec=True),
             patch("sys.stdout"),
         ):
             exit_code = cli.main(["--upgrade", "--force"])
@@ -688,7 +687,6 @@ side_effect=http_error,
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
             patch("usereq.cli.run_upgrade") as upgrade_mock,
-            patch("usereq.cli._maybe_auto_install_after_upgrade", autospec=True),
             patch("sys.stdout"),
         ):
             exit_code = cli.main(["--upgrade", "--develop", "--force"])

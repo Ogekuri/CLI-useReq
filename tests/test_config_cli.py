@@ -374,7 +374,14 @@ class TestConfigurationCommands(HomeTestCase):
             "    │   Default : \"usereq/docs\" (restored via: --unset Configuration:docs-dir --prj-base <path>)",
             lines,
         )
-        self.assertIn("        Default : true (restored via: --unset Configuration:auto-install)", lines)
+        self.assertIn(
+            "    ├── providers - [Array[String]: enum provider] Provider CLI names enabled for skill installation.",
+            lines,
+        )
+        self.assertIn(
+            "    └── static-check - [Map[String, Dictionary]] Static-check tools keyed by canonical language name.",
+            lines,
+        )
         for line in lines:
             self.assertNotIn("│   ├── ", line)
             self.assertNotIn("│   └── ", line)
@@ -392,7 +399,6 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(
             sorted(payload),
             [
-                "auto-install",
                 "docs-dir",
                 "providers",
                 "src-dir",
@@ -406,12 +412,10 @@ class TestConfigurationCommands(HomeTestCase):
             self.run_cli(self.prj_argv + ["--set", "Configuration:docs-dir", "documentation"])[0],
             0,
         )
-        self.assertEqual(self.run_cli(["--set", "Configuration:auto-install", "false"])[0], 0)
         self.assertEqual(self.run_cli(["--set", "Configuration:providers:+", "pi"])[0], 0)
         self.assertEqual(self.read_project_config(), {"docs-dir": "documentation"})
         payload = self.read_config()
         self.assertNotIn("docs-dir", payload)
-        self.assertIs(payload["auto-install"], False)
         self.assertEqual(payload["providers"], ["pi"])
 
     def test_set_rejects_invalid_enum_without_mutation(self) -> None:
@@ -555,7 +559,7 @@ class TestConfigurationCommands(HomeTestCase):
     def test_error_paths_write_stderr_only(self) -> None:
         for argv in (
             ["--get", "Configuration:unknown"],
-            ["--set", "Configuration:auto-install", "maybe"],
+            ["--set", "Configuration:providers:+", "unknown"],
             ["--unset", "Configuration:static-check:Python:checkers:0:module"],
         ):
             code, out, err = self.run_cli(argv)
@@ -579,14 +583,12 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(out, "", "no stdout payload on success")
         payload = self.read_config()
         self.assertEqual(sorted(payload), sorted(GLOBAL_CONFIG_KEYS))
-        self.assertIs(payload["auto-install"], True)
         self.assertEqual(payload["providers"], [])
         self.assertFalse(self.project_config_path.exists())
 
     def test_write_config_preserves_every_stored_value(self) -> None:
         """! @brief SRS-594: stored parameter values are never altered. """
         stored = {
-            "auto-install": False,
             "providers": ["pi"],
         }
         self.write_payload(stored)
@@ -624,7 +626,7 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_write_config_without_missing_keys_is_byte_stable(self) -> None:
         """! @brief SRS-594: complete payloads are not rewritten. """
-        self.write_payload({"auto-install": True, "providers": []})
+        self.write_payload({"providers": []})
         self.assertEqual(self.run_cli(["--write-config"])[0], 0)
         after_first = self.config_path.read_bytes()
         self.assertEqual(self.run_cli(["--write-config"])[0], 0)
@@ -639,7 +641,7 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_write_config_invalid_stored_value_fails_without_mutation(self) -> None:
         """! @brief SRS-595, SRS-597: validation failure reports stderr, no mutation. """
-        before = self.write_payload({"auto-install": "yes"})
+        before = self.write_payload({"providers": "pi"})
         code, out, err = self.run_cli(["--write-config"])
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
@@ -907,9 +909,9 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertIn(
             "Reset cmd : --unset Configuration:docs-dir --prj-base <path>", out
         )
-        code, out, err = self.run_cli(["--info", "Configuration:auto-install"])
+        code, out, err = self.run_cli(["--info", "Configuration:providers"])
         self.assertEqual(code, 0, err)
-        self.assertIn("Set cmd : --set Configuration:auto-install false", out)
+        self.assertIn("--set Configuration:providers:+", out)
         self.assertNotIn("--prj-base <path>", out)
 
     def test_print_raw_and_write_config_ignore_prj_base(self) -> None:
@@ -925,7 +927,7 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(self.read_project_config(), {"docs-dir": "handbook"})
         self.assertEqual(
             (GLOBAL_CONFIG_KEYS, PROJECT_CONFIG_KEYS),
-            (("providers", "auto-install"), ("docs-dir", "tests-dir", "src-dir", "static-check")),
+            (("providers",), ("docs-dir", "tests-dir", "src-dir", "static-check")),
         )
 
 

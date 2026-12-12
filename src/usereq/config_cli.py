@@ -1709,12 +1709,11 @@ def handle_write_config(config_path: Path) -> None:
     """
     ensure_config_file(config_path, GLOBAL_CONFIG_KEYS)
     raw = read_raw_payload(config_path)
+    normalized = normalize_config(raw, GLOBAL_CONFIG_KEYS)
     missing = [key for key in GLOBAL_CONFIG_KEYS if key not in raw]
     if not missing:
         return
-    write_config(
-        config_path, normalize_config(raw, GLOBAL_CONFIG_KEYS), GLOBAL_CONFIG_KEYS
-    )
+    write_config(config_path, normalized, GLOBAL_CONFIG_KEYS)
 
 
 def handle_print_raw(config_path: Path) -> bytes:
