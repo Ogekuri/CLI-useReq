@@ -1619,75 +1619,77 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
         ]
 
     def test_enable_static_check_saved_to_project_config(self) -> None:
-        with patch("shutil.which", side_effect=_which_resolves("pyright")):
+        with patch("shutil.which", side_effect=_which_resolves("mypy")):
             rc = self.run_cli(
                 self.base_argv
                 + [
                     "--enable",
                     "codex",
                     "--enable-static-check",
-                    "Python=Command,pyright,--outputjson",
+                    "Python=Command,mypy,--strict",
                 ]
             )
         self.assertEqual(rc, 0)
         config_path = self.TEST_DIR / ".usereq.config"
         data = json.loads(config_path.read_text(encoding="utf-8"))
+        self.assertEqual(list(data["static-check"]), ["Python"])
+        self.assertEqual(data["static-check"]["Python"]["enabled"], "enable")
         self.assertEqual(
-            data["static-check"],
-            {
-                "Python": {
-                    "enabled": "enable",
-                    "checkers": [
-                        {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
-                    ],
-                }
-            },
+            data["static-check"]["Python"]["checkers"][-1],
+            {"module": "Command", "cmd": "mypy", "params": ["--strict"]},
+        )
+        self.assertEqual(
+            data["static-check"]["Python"]["checkers"][:-1],
+            cli.DEFAULT_STATIC_CHECK["Python"],
         )
 
     def test_install_preserves_existing_static_check_entries(self) -> None:
-        with patch("shutil.which", side_effect=_which_resolves("pyright", "ruff")):
+        with patch("shutil.which", side_effect=_which_resolves("mypy", "flake8")):
             self.run_cli(
                 self.base_argv
                 + [
                     "--enable",
                     "codex",
                     "--enable-static-check",
-                    "Python=Command,pyright,--outputjson",
+                    "Python=Command,mypy,--strict",
                 ]
             )
             rc = self.run_cli(
                 self.base_argv
                 + [
                     "--enable-static-check",
-                    "Python=Command,ruff,check",
+                    "Python=Command,flake8,--max-line-length=100",
                     "install",
                 ]
             )
         self.assertEqual(rc, 0)
         config_path = self.TEST_DIR / ".usereq.config"
         data = json.loads(config_path.read_text(encoding="utf-8"))
-        cmds = sorted(
-            e["cmd"] for e in data["static-check"]["Python"]["checkers"]
-        )
-        self.assertEqual(cmds, ["pyright", "ruff"])
+        cmds = [e["cmd"] for e in data["static-check"]["Python"]["checkers"]]
+        self.assertEqual(cmds, ["pyright", "ruff", "bandit", "mypy", "flake8"])
 
     def test_identity_duplicate_entries_discarded(self) -> None:
-        with patch("shutil.which", side_effect=_which_resolves("pyright")):
+        with patch("shutil.which", side_effect=_which_resolves("mypy")):
             rc = self.run_cli(
                 self.base_argv
                 + [
                     "--enable",
                     "codex",
                     "--enable-static-check",
-                    "Python=Command,pyright,--outputjson",
+                    "Python=Command,mypy,--strict",
                     "--enable-static-check",
-                    "Python=Command,pyright,--outputjson",
+                    "Python=Command,mypy,--strict",
                 ]
             )
         self.assertEqual(rc, 0)
         config_path = self.TEST_DIR / ".usereq.config"
         data = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(data["static-check"]["Python"]["checkers"]), 1)
+        mypy_entries = [
+            e
+            for e in data["static-check"]["Python"]["checkers"]
+            if e.get("cmd") == "mypy"
+        ]
+        self.assertEqual(len(mypy_entries), 1)
 
 
 class TestSetDirectoryCommands(HomeIsolatedTestCase):
@@ -1735,8 +1737,8 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.assertEqual(cli.load_config(self.TEST_DIR)["tests-dir"], "tests")
 
     def test_set_directory_preserves_unrelated_keys(self) -> None:
-        """SRS-401: unrelated configuration keys survive a directory update."""
-        with patch("shutil.which", side_effect=_which_resolves("pyright")):
+        """SRS-401/SRS-789: unrelated and unknown keys survive a directory update."""
+        with patch("shutil.which", side_effect=_which_resolves("mypy")):
             self.run_cli(
                 [
                     "--prj-base",
@@ -1744,24 +1746,23 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
                     "--enable",
                     "codex",
                     "--enable-static-check",
-                    "Python=Command,pyright,--outputjson",
+                    "Python=Command,mypy,--strict",
                 ]
             )
+        cfg_path = self.TEST_DIR / ".usereq.config"
+        seeded = json.loads(cfg_path.read_text(encoding="utf-8"))
+        seeded["custom-meta"] = {"owner": "team"}
+        cfg_path.write_text(json.dumps(seeded), encoding="utf-8")
         rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "set-docs-dir", "docs"])
         self.assertEqual(rc, 0)
         data = self.read_config()
         self.assertEqual(data["docs-dir"], "docs")
+        self.assertEqual(data["custom-meta"], {"owner": "team"})
         self.assertNotIn("providers", data)
+        self.assertEqual(list(data["static-check"]), ["Python"])
         self.assertEqual(
-            data["static-check"],
-            {
-                "Python": {
-                    "enabled": "enable",
-                    "checkers": [
-                        {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
-                    ],
-                }
-            },
+            data["static-check"]["Python"]["checkers"][-1],
+            {"module": "Command", "cmd": "mypy", "params": ["--strict"]},
         )
         global_data = json.loads(
             (self.HOME / ".config" / "cli-usereq" / "config.json").read_text(
@@ -1825,10 +1826,11 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         )
 
     def test_stored_default_equal_value_is_removed_on_write(self) -> None:
-        """SRS-770: a write removes every stored project-scoped key equal to its default."""
+        """SRS-768/SRS-770: resetting the last override deletes `<prj-base>/.usereq.config`."""
         self.write_project_config({"docs-dir": "usereq/docs", "tests-dir": "unit-tests"})
         rc = self.run_cli(self.base_argv + ["set-tests-dir", "tests"])
         self.assertEqual(rc, 0)
+        self.assertFalse(self.project_config.exists())
         self.assertEqual(self.read_project_config(), {})
 
     def test_directory_and_static_check_keys_never_persist_globally(self) -> None:
@@ -2230,22 +2232,23 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.config_path.write_text(json.dumps(payload), encoding="utf-8")
 
     def test_enable_static_check_config_only(self) -> None:
-        """SRS-415: enable persists to `<prj-base>/.usereq.config` and installs nothing."""
-        with patch("shutil.which", side_effect=_which_resolves("pyright")):
-            rc = self.run_cli(self.base_argv + ["--enable-static-check", "Python=Command,pyright,--outputjson"])
+        """SRS-248/SRS-415: enable merges onto defaults, prunes untouched languages, and installs nothing."""
+        with patch("shutil.which", side_effect=_which_resolves("mypy")):
+            rc = self.run_cli(
+                self.base_argv + ["--enable-static-check", "Python=Command,mypy,--strict"]
+            )
         self.assertEqual(rc, 0)
         self.assertFalse(self.global_config.exists())
         self.assertFalse((self.HOME / ".pi" / "agent" / "skills").exists())
+        stored_sc = self._read_config()["static-check"]
+        self.assertEqual(list(stored_sc), ["Python"])
+        self.assertEqual(stored_sc["Python"]["enabled"], "enable")
         self.assertEqual(
-            self._read_config()["static-check"],
-            {
-                "Python": {
-                    "enabled": "enable",
-                    "checkers": [
-                        {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
-                    ],
-                }
-            },
+            stored_sc["Python"]["checkers"],
+            [
+                *cli.DEFAULT_STATIC_CHECK["Python"],
+                {"module": "Command", "cmd": "mypy", "params": ["--strict"]},
+            ],
         )
 
     def test_enable_static_check_removed_module_fails(self) -> None:
@@ -2272,50 +2275,35 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertFalse(self.global_config.exists())
 
     def test_disable_static_check_exact_entry(self) -> None:
-        """SRS-414: SPEC form removes only the identity-matching entry."""
-        with patch("shutil.which", side_effect=_which_resolves("pyright", "ruff")):
-            self.run_cli(self.base_argv + 
-                [
-                    "--enable-static-check",
-                    "Python=Command,pyright,--outputjson",
-                    "--enable-static-check",
-                    "Python=Command,ruff,check",
-                ]
-            )
-        rc = self.run_cli(self.base_argv + ["--disable-static-check", "Python=Command,pyright,--outputjson"])
+        """SRS-414: SPEC form removes only the identity-matching entry from effective config."""
+        rc = self.run_cli(
+            self.base_argv
+            + ["--disable-static-check", "Python=Command,pyright,--outputjson"]
+        )
         self.assertEqual(rc, 0)
+        stored_sc = self._read_config()["static-check"]
+        self.assertEqual(list(stored_sc), ["Python"])
+        self.assertEqual(stored_sc["Python"]["enabled"], "enable")
         self.assertEqual(
-            self._read_config()["static-check"],
-            {
-                "Python": {
-                    "enabled": "enable",
-                    "checkers": [{"module": "Command", "cmd": "ruff", "params": ["check"]}],
-                }
-            },
+            [e["cmd"] for e in stored_sc["Python"]["checkers"]],
+            ["ruff", "bandit"],
         )
 
     def test_disable_static_check_whole_language(self) -> None:
-        """SRS-414: bare LANG removes the whole language key."""
-        with patch("shutil.which", side_effect=_which_resolves("pyright", "clang-format")):
-            self.run_cli(self.base_argv + 
-                [
-                    "--enable-static-check",
-                    "Python=Command,pyright,--outputjson",
-                    "--enable-static-check",
-                    "C=Command,clang-format",
-                ]
+        """SRS-414: bare LANG persists `{enabled: disable, checkers: []}` per PI-useReq contract."""
+        with patch("shutil.which", side_effect=_which_resolves("my-c-lint")):
+            self.run_cli(
+                self.base_argv
+                + ["--enable-static-check", "C=Command,my-c-lint,--strict"]
             )
         rc = self.run_cli(self.base_argv + ["--disable-static-check", "Python"])
         self.assertEqual(rc, 0)
+        stored_sc = self._read_config()["static-check"]
         self.assertEqual(
-            self._read_config()["static-check"],
-            {
-                "C": {
-                    "enabled": "enable",
-                    "checkers": [{"module": "Command", "cmd": "clang-format"}],
-                }
-            },
+            stored_sc["Python"],
+            {"enabled": "disable", "checkers": []},
         )
+        self.assertEqual(stored_sc["C"]["checkers"][-1]["cmd"], "my-c-lint")
 
     def test_disable_static_check_unknown_language_fails(self) -> None:
         """SRS-422: unknown language token exits with code 1."""
@@ -2325,7 +2313,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertIn("unknown static-check language", mock_stderr.getvalue())
 
     def test_reset_static_check_restores_packaged_default_entries(self) -> None:
-        """SRS-742/SRS-743: reset restores packaged defaults and keeps non-listed languages."""
+        """SRS-742/SRS-743: reset restores defaults (pruning reset lang) and keeps non-listed overrides."""
         custom_python = [{"module": "Command", "cmd": "custom-lint"}]
         custom_java = [{"module": "Command", "cmd": "custom-java-lint"}]
         self._seed_static_check(
@@ -2336,15 +2324,17 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         )
         rc = self.run_cli(self.base_argv + ["--reset-static-check", "python"])
         self.assertEqual(rc, 0)
-        config = self._read_config()["static-check"]
+        stored_sc = self._read_config()["static-check"]
+        self.assertNotIn("Python", stored_sc)
+        self.assertEqual(stored_sc["Java"]["checkers"], custom_java)
+        effective_sc = cli.load_static_check_from_config(self.TEST_DIR)
         self.assertEqual(
-            config["Python"],
+            effective_sc["Python"],
             {
                 "enabled": "enable",
                 "checkers": cli.DEFAULT_STATIC_CHECK["Python"],
             },
         )
-        self.assertEqual(config["Java"]["checkers"], custom_java)
 
     def test_reset_static_check_removes_key_when_only_defaults_remain(self) -> None:
         """SRS-744: reset removes the static-check key when only default entries remain."""
@@ -2364,11 +2354,11 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertEqual(config["docs-dir"], "docs")
 
     def test_reset_static_check_removes_key_for_empty_object(self) -> None:
-        """SRS-744: an empty static-check object collapses to key removal so defaults apply."""
+        """SRS-744/SRS-768: resetting an empty static-check file deletes `.usereq.config`."""
         self._seed_static_check({})
         rc = self.run_cli(self.base_argv + ["--reset-static-check", "C"])
         self.assertEqual(rc, 0)
-        self.assertNotIn("static-check", self._read_config())
+        self.assertFalse(self.config_path.exists())
 
     def test_reset_static_check_unknown_language_fails(self) -> None:
         """SRS-422: unknown language token exits with code 1 without persisting changes."""
@@ -3000,21 +2990,19 @@ class TestAuditCommand(HomeIsolatedTestCase):
         joined fragments reproduce the complete command, and continuation lines carry
         empty Language and Installed cells.
         """
-        # Arrange: one Command entry whose complete command exceeds the wrap width.
+        # Arrange: disable all non-Python languages and seed one overflowing Python command.
         long_params = [f"--param-{index:02d}-{'v' * 14}" for index in range(12)]
         expected_command = "usereq-audit-wrap-cmd " + " ".join(long_params)
         self.assertGreater(len(expected_command), 120)
-        self.seed_static_check_config(
+        seeded = {lang: [] for lang in cli.DEFAULT_STATIC_CHECK}
+        seeded["Python"] = [
             {
-                "Python": [
-                    {
-                        "module": "Command",
-                        "cmd": "usereq-audit-wrap-cmd",
-                        "params": long_params,
-                    }
-                ]
+                "module": "Command",
+                "cmd": "usereq-audit-wrap-cmd",
+                "params": long_params,
             }
-        )
+        ]
+        self.seed_static_check_config(seeded)
         # Act: run the audit and capture the physical table lines.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
@@ -3184,16 +3172,16 @@ class TestAuditCommand(HomeIsolatedTestCase):
         the persisted configuration lists Rust first, the within-language order is
         preserved, and the non-Command Rust language yields no rows.
         """
-        # Arrange: persisted language keys in non-alphabetical insertion order.
-        self.seed_static_check_config(
-            {
-                "Rust": [{"module": "Legacy"}],
-                "Python": [
-                    {"module": "Command", "cmd": "usereq-audit-alpha-cmd"},
-                    {"module": "Command", "cmd": "usereq-audit-beta-cmd"},
-                ],
-            }
-        )
+        # Arrange: clear other defaults and set Rust before Python in insertion order.
+        seeded: dict[str, list[dict[str, str]]] = {
+            lang: [] for lang in cli.DEFAULT_STATIC_CHECK
+        }
+        seeded["Rust"] = [{"module": "Legacy"}]
+        seeded["Python"] = [
+            {"module": "Command", "cmd": "usereq-audit-alpha-cmd"},
+            {"module": "Command", "cmd": "usereq-audit-beta-cmd"},
+        ]
+        self.seed_static_check_config(seeded)
         # Act: run the audit.
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
@@ -3244,28 +3232,25 @@ class TestAuditCommand(HomeIsolatedTestCase):
         self.assertIn("does not exist", mock_stderr.getvalue())
 
     def test_audit_reports_empty_configuration(self) -> None:
-        """SRS-624/SRS-625: configurations without Command entries yield no rows.
+        """SRS-624/SRS-625/SRS-781: configurations without Command entries yield no rows.
 
         expected_output: exit code 0 with the audit heading and the (none) marker
-        for an explicitly emptied configuration and for a configuration holding
-        only non-Command module tokens.
+        when all languages hold empty `checkers: []` arrays or only non-Command tokens.
         """
-        # Arrange/Act/Assert: emptied static-check object suppresses the defaults.
-        self.seed_static_check_config({})
+        # Arrange/Act/Assert: all languages emptied via PI-useReq `checkers: []` format.
+        self.seed_static_check_config({lang: [] for lang in cli.DEFAULT_STATIC_CHECK})
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         self.assertEqual(rc, 0)
         self.assertIn(self.AUDIT_HEADING, mock_stdout.getvalue())
         self.assertIn("(none)", mock_stdout.getvalue())
         # Arrange/Act/Assert: non-Command module tokens are excluded (SRS-624).
-        self.seed_static_check_config(
-            {
-                "Python": [
-                    {"module": "Legacy"},
-                    {"module": "Unknown"},
-                ]
-            }
-        )
+        seeded = {lang: [] for lang in cli.DEFAULT_STATIC_CHECK}
+        seeded["Python"] = [
+            {"module": "Legacy"},
+            {"module": "Unknown"},
+        ]
+        self.seed_static_check_config(seeded)
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "audit"])
         self.assertEqual(rc, 0)

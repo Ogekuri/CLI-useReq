@@ -67,10 +67,8 @@ from usereq.static_check import (
     audit_static_check_installation,
     entry_config_scan_allows,
     entry_config_scan_spec,
-    entry_multi_path_capable,
     entry_scan_by_crate,
     entry_scan_by_dir,
-    entry_single_dispatch,
 )
 
 TEMP_BASE = Path(__file__).resolve().parents[1] / "temp" / "test_static_check_activation"
@@ -667,21 +665,10 @@ class TestStaticCheckProjectScanActivation(StaticCheckActivationIsolatedTestCase
                     argv = display_header_tokens([cmd, *params])
                     counter[argv] = counter.get(argv, 0) + 1
                 elif mode == "directory":
-                    if entry_multi_path_capable(entry):
-                        # SRS-703: one multi-root invocation carries every scan root
-                        # in configured root order (SRS-702 capability resolution).
-                        argv = display_header_tokens([cmd, *params, *roots])
-                        counter[argv] = counter.get(argv, 0) + 1
-                        continue
-                    if entry_single_dispatch(entry):
-                        # SRS-633: crate-level target-less commands dispatch exactly
-                        # once per run anchored at the first qualifying root (SRS-648).
-                        argv = display_header_tokens([cmd, *params])
-                        counter[argv] = counter.get(argv, 0) + 1
-                        continue
-                    for root in roots:
-                        argv = display_header_tokens([cmd, *params, root])
-                        counter[argv] = counter.get(argv, 0) + 1
+                    # SRS-588/SRS-702/SRS-703: every directory-scan entry executes one
+                    # multi-root invocation carrying every scan root in configured order.
+                    argv = display_header_tokens([cmd, *params, *roots])
+                    counter[argv] = counter.get(argv, 0) + 1
                 else:
                     for filepath in language_source_files(project, language):
                         argv = display_header_tokens(

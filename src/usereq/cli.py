@@ -46,6 +46,8 @@ from .config_schema import (
     SCOPE_GLOBAL,
     SCOPE_PROJECT,
     VALID_PROVIDER_NAMES,
+    default_static_check_map,
+    normalize_relative_dir,
     parameter_scope,
 )
 from .table_style import (
@@ -2236,92 +2238,93 @@ def update_directory_config(
 def load_config(project_base: Path | None) -> dict[str, str | list[str]]:
     """!
     @brief Loads directory parameters from the project-local configuration file.
+    @details Reads `<prj-base>/.usereq.config`; when `project_base` is None or the file or a
+      key is absent, every key falls back to its default (`usereq/docs`, `tests`, `src`)
+      (SRS-359, SRS-361, SRS-362, SRS-771). Present values are normalized via
+      `normalize_relative_dir` (SRS-788); invalid or empty values raise `ReqError` exit 11.
+      Project-scoped keys are never read from the user-global file (SRS-388) and
+      `--prj-base` and `--git-base` are never read from any file (SRS-394). Complexity:
+      O(s) in source-directory count plus one file read. Side effects: filesystem read.
     @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or
       None when the caller carries no project context (`install`).
-    @return Dictionary containing `docs-dir`, `tests-dir`, and `src-dir` values.
-    @details Reads `<prj-base>/.usereq.config`; when `project_base` is None or the file or a
-    key is absent, every key falls back to its default (`usereq/docs`, `tests`, `src`)
-    (SRS-359, SRS-361, SRS-362, SRS-771). Present but invalid values raise `ReqError`;
-    project-scoped keys are never read from the user-global file (SRS-388) and `--prj-base`
-    and `--git-base` are never read from any file (SRS-394). Complexity: O(1) file read.
-    @throws ReqError If the project-local config file is invalid or holds invalid directory values.
-    @satisfies SRS-359, SRS-361, SRS-362, SRS-388, SRS-394, SRS-771
+    @return {dict[str, str | list[str]]} Normalized `docs-dir`, `tests-dir`, and `src-dir`.
+    @throws {ReqError} Exit 11 if the project-local file or any directory value is invalid.
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-388, SRS-394, SRS-771, SRS-788
     """
     payload: dict = (
         _read_project_payload(project_base) if project_base is not None else {}
     )
-    doc_dir_value = payload.get("docs-dir", DEFAULT_DOCS_DIR)
-    test_dir_value = payload.get("tests-dir", DEFAULT_TESTS_DIR)
-    src_dir_value = payload.get("src-dir", list(DEFAULT_SRC_DIRS))
-    if not isinstance(doc_dir_value, str) or not doc_dir_value.strip():
+    doc_dir_raw = payload.get("docs-dir", DEFAULT_DOCS_DIR)
+    test_dir_raw = payload.get("tests-dir", DEFAULT_TESTS_DIR)
+    src_dir_raw = payload.get("src-dir", list(DEFAULT_SRC_DIRS))
+    if not isinstance(doc_dir_raw, str) or not normalize_relative_dir(doc_dir_raw):
         raise ReqError(
             "Error: missing or invalid 'docs-dir' field in the project configuration file",
             11,
         )
-    if not isinstance(test_dir_value, str) or not test_dir_value.strip():
+    if not isinstance(test_dir_raw, str) or not normalize_relative_dir(test_dir_raw):
         raise ReqError(
             "Error: missing or invalid 'tests-dir' field in the project configuration file",
             11,
         )
     if (
-        not isinstance(src_dir_value, list)
-        or not src_dir_value
-        or not all(isinstance(item, str) and item.strip() for item in src_dir_value)
+        not isinstance(src_dir_raw, list)
+        or not src_dir_raw
+        or not all(
+            isinstance(item, str) and normalize_relative_dir(item)
+            for item in src_dir_raw
+        )
     ):
         raise ReqError(
             "Error: missing or invalid 'src-dir' field in the project configuration file",
             11,
         )
     return {
-        "docs-dir": doc_dir_value,
-        "tests-dir": test_dir_value,
-        "src-dir": src_dir_value,
+        "docs-dir": normalize_relative_dir(doc_dir_raw),
+        "tests-dir": normalize_relative_dir(test_dir_raw),
+        "src-dir": [normalize_relative_dir(item) for item in src_dir_raw],
     }
 
 
 def load_static_check_from_config(project_base: Path | None = None) -> dict:
     """!
-    @brief Load the `"static-check"` section from the project-local configuration file as SRS-781 language objects.
+    @brief Load the effective `"static-check"` overlay merged over packaged defaults.
+    @details Reads `<prj-base>/.usereq.config` through `_read_project_payload` so malformed
+      JSON or non-object files raise `ReqError` with exit code 11 (SRS-790). Always seeds
+      from `default_static_check_map()` (all 20 packaged defaults, SRS-424) and overlays
+      each stored per-language entry validated through `validate_static_check_config`
+      (SRS-781, SRS-782): an omitted `"checkers"` inherits the language's packaged default
+      and an omitted `"enabled"` derives `"enable"` if non-empty else `"disable"`
+      (SRS-791). The user-global file is never consulted (SRS-388). Complexity: O(L + E).
+      Side effects: filesystem read.
     @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or
       None when no project context exists (`show`, `audit`, `install` without `--prj-base`).
-    @return Dict of static-check config mapping canonical language name to
-      `{"enabled": "enable"|"disable", "checkers": [entry dicts]}`.
-    @details Reads `<prj-base>/.usereq.config` silently. When `project_base` is None or the
-    payload stores no `"static-check"` entry (including a missing or unreadable file), returns
-    the packaged SRS-424 defaults wrapped as enabled SRS-781 language objects (SRS-424,
-    SRS-771); a present entry, including an empty object, suppresses the defaults and is
-    validated through `validate_static_check_config` (SRS-781, SRS-782). The user-global
-    file is never consulted (SRS-388). Complexity: O(L + E) over L languages and E entries.
-    @throws {ReqError} With exit code 1 when the stored section violates the SRS-781
-      object schema or carries SRS-782 legacy checker keys.
-    @see SRS-252, SRS-253, SRS-256, SRS-424, SRS-781, SRS-782, SRS-783
-    @satisfies SRS-388, SRS-424, SRS-781, SRS-782, SRS-771
+    @return {dict} Effective mapping of canonical language name to
+      `{"enabled": "enable"|"disable", "checkers": list[dict]}`.
+    @throws {ReqError} Exit 11 on invalid JSON/non-object file (SRS-790); exit 1 on
+      SRS-781/SRS-782 schema violations.
+    @satisfies SRS-388, SRS-424, SRS-771, SRS-781, SRS-782, SRS-790, SRS-791
     """
     from .static_check import validate_static_check_config
 
-    payload: dict = {}
-    if project_base is not None:
-        config_path = get_project_config_path(project_base)
-        if config_path.is_file():
-            try:
-                loaded = json.loads(config_path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                loaded = {}
-            if isinstance(loaded, dict):
-                payload = loaded
+    payload: dict = (
+        _read_project_payload(project_base) if project_base is not None else {}
+    )
+    merged = default_static_check_map()
     if "static-check" not in payload:
-        return {
-            lang: {"enabled": "enable", "checkers": copy.deepcopy(entries)}
-            for lang, entries in DEFAULT_STATIC_CHECK.items()
-        }
-    sc = payload.get("static-check")
+        return merged
+    sc = payload["static-check"]
     validate_static_check_config(sc)
-    if not isinstance(sc, dict):
-        return {}
-    return {
-        lang: {"enabled": value["enabled"], "checkers": value["checkers"]}
-        for lang, value in sc.items()
-    }
+    for lang, value in sc.items():
+        default_checkers = copy.deepcopy(merged.get(lang, {}).get("checkers", []))
+        checkers = (
+            copy.deepcopy(value["checkers"])
+            if "checkers" in value
+            else default_checkers
+        )
+        enabled = value.get("enabled", "enable" if checkers else "disable")
+        merged[lang] = {"enabled": enabled, "checkers": checkers}
+    return merged
 
 
 def _static_check_entry_identity(
@@ -2556,25 +2559,25 @@ def apply_disabled_providers(names: list[str]) -> None:
 
 def apply_enable_static_check_specs(project_base: Path, specs: list[str]) -> None:
     """!
-    @brief Persist `--enable-static-check` entries merged into the existing project configuration.
-    @param project_base {Path} Absolute project base resolved from the mandatory `--prj-base`.
+    @brief Persist `--enable-static-check` entries merged onto effective defaults and overrides.
+    @details Parses each SPEC (SRS-260), deduplicates within the invocation (SRS-251),
+      validates Command executables (SRS-250, SRS-671), loads effective merged defaults
+      plus stored overrides via `load_static_check_from_config` (SRS-424, SRS-781,
+      SRS-782), forces each target language `"enabled"` to `"enable"`, appends only
+      non-duplicate `(language, module, cmd, params)` tuples (SRS-301), preserves unrelated
+      keys (SRS-401, SRS-789), and persists per-language pruned overrides to
+      `<prj-base>/.usereq.config` (SRS-248, SRS-768, SRS-770). Complexity: O(S + L + E).
+      Side effects: at most one project-local config write or removal.
+    @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
     @param specs {list[str]} Raw SPEC strings in CLI order.
     @return {None} Function return value.
-    @details Parses each SPEC (SRS-260), deduplicates within the invocation (SRS-251),
-    validates Command executables (SRS-250), validates any stored section against the
-    SRS-781 object schema (SRS-781, SRS-782), merges into the canonical language's
-    `"checkers"` array of `<prj-base>/.usereq.config` by exact
-    `(language, module, cmd, params)` identity (SRS-301), preserves every unrelated stored
-    key (SRS-401), and drops default-equal keys at write time (SRS-770). `--prj-base` is
-    mandatory (SRS-415, SRS-772).
-    @throws {ReqError} Raised on invalid language/module tokens, non-executable Command
-    `cmd` values, or a stored section violating the SRS-781 schema, with exit code 1.
-    @satisfies SRS-248, SRS-250, SRS-251, SRS-301, SRS-415, SRS-769, SRS-770, SRS-772, SRS-781
+    @throws {ReqError} Exit 1 on invalid language/module, missing executable, or schema
+      error; exit 11 on malformed `.usereq.config`.
+    @satisfies SRS-248, SRS-250, SRS-251, SRS-301, SRS-415, SRS-768, SRS-769, SRS-770, SRS-772, SRS-781
     """
     from .static_check import parse_enable_static_check as _parse_sc
-    from .static_check import validate_static_check_config
 
-    new_entries: dict = {}
+    new_entries: dict[str, list[dict[str, Any]]] = {}
     for spec in specs:
         canonical_lang, lang_cfg = _parse_sc(spec)
         identity = _static_check_entry_identity(canonical_lang, lang_cfg)
@@ -2586,23 +2589,10 @@ def apply_enable_static_check_specs(project_base: Path, specs: list[str]) -> Non
             new_entries.setdefault(canonical_lang, []).append(lang_cfg)
     _validate_enable_static_check_command_executables(new_entries, enforce=True)
     payload = _read_project_payload(project_base)
-    existing_sc = payload.get("static-check", {})
-    if existing_sc:
-        validate_static_check_config(existing_sc)
-    merged = (
-        {
-            lang: {
-                "enabled": obj.get("enabled", "enable"),
-                "checkers": list(obj.get("checkers", [])),
-            }
-            for lang, obj in existing_sc.items()
-            if isinstance(obj, dict)
-        }
-        if isinstance(existing_sc, dict)
-        else {}
-    )
+    merged = load_static_check_from_config(project_base)
     for lang, entries in new_entries.items():
         lang_obj = merged.setdefault(lang, {"enabled": "enable", "checkers": []})
+        lang_obj["enabled"] = "enable"
         identities = {
             _static_check_entry_identity(lang, entry)
             for entry in lang_obj["checkers"]
@@ -2619,102 +2609,84 @@ def apply_enable_static_check_specs(project_base: Path, specs: list[str]) -> Non
 
 def apply_disable_static_check_specs(project_base: Path, specs: list[str]) -> None:
     """!
-    @brief Remove static-check entries selected by `--disable-static-check` SPECs.
-    @param project_base {Path} Absolute project base resolved from the mandatory `--prj-base`.
-    @param specs {list[str]} SPEC strings; `LANG=MODULE[,CMD[,PARAM...]]` removes exact
-    identity matches, bare `LANG` removes the whole canonical language key.
+    @brief Disable static-check languages or remove specific checker entries.
+    @details Validates every SPEC before mutating storage (SRS-422). Loads effective merged
+      defaults plus stored overrides via `load_static_check_from_config` (SRS-424, SRS-781).
+      Bare `LANG` sets the language object to `{"enabled": "disable", "checkers": []}`;
+      `LANG=SPEC` removes matching identity tuples and sets `"enabled"` to `"disable"` when
+      the language's `"checkers"` list becomes empty (SRS-414). Writes through
+      `_write_project_payload` so per-language pruning retains only non-default language
+      overrides and preserves unrelated keys (SRS-401, SRS-769, SRS-770, SRS-789).
+      Complexity: O(S + L + E). Side effects: at most one project-local config write.
+    @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
+    @param specs {list[str]} SPEC strings (`LANG` or `LANG=MODULE[,CMD[,PARAM...]]`).
     @return {None} Function return value.
-    @details Language objects whose `checkers` array becomes empty are removed from the
-    `"static-check"` object of `<prj-base>/.usereq.config`; any stored section is validated
-    against the SRS-781 object schema before mutation (SRS-781, SRS-782); unrelated keys are
-    preserved (SRS-401) and default-equal results are dropped (SRS-770). `--prj-base` is
-    mandatory (SRS-415, SRS-772).
-    @throws {ReqError} Raised on unknown language or module tokens or a stored section
-    violating the SRS-781 schema, with exit code 1 (SRS-422).
-    @satisfies SRS-414, SRS-415, SRS-422, SRS-424, SRS-769, SRS-772, SRS-781
+    @throws {ReqError} Exit 1 on unknown language/module or schema violation; exit 11 on
+      malformed `.usereq.config`.
+    @satisfies SRS-414, SRS-415, SRS-422, SRS-424, SRS-769, SRS-770, SRS-772, SRS-781
     """
     from .static_check import (
         STATIC_CHECK_LANG_CANONICAL,
-        validate_static_check_config,
     )
     from .static_check import (
         parse_enable_static_check as _parse_sc,
     )
 
-    payload = _read_project_payload(project_base)
-    existing_sc = payload.get("static-check", {})
-    if existing_sc:
-        validate_static_check_config(existing_sc)
-    merged = (
-        {
-            lang: {
-                "enabled": obj.get("enabled", "enable"),
-                "checkers": list(obj.get("checkers", [])),
-            }
-            for lang, obj in existing_sc.items()
-            if isinstance(obj, dict)
-        }
-        if isinstance(existing_sc, dict)
-        else {}
-    )
+    operations: list[tuple[str, dict[str, Any] | None]] = []
     for spec in specs:
         if "=" in spec:
             canonical_lang, lang_cfg = _parse_sc(spec)
-            identity = _static_check_entry_identity(canonical_lang, lang_cfg)
-            lang_obj = merged.get(canonical_lang)
-            if lang_obj is not None:
-                lang_obj["checkers"] = [
-                    entry
-                    for entry in lang_obj["checkers"]
-                    if not (
-                        isinstance(entry, dict)
-                        and _static_check_entry_identity(canonical_lang, entry)
-                        == identity
-                    )
-                ]
+            operations.append((canonical_lang, lang_cfg))
         else:
             canonical_lang = STATIC_CHECK_LANG_CANONICAL.get(spec.strip().lower())
             if canonical_lang is None:
                 raise ReqError(f"Error: unknown static-check language '{spec}'.", 1)
-            merged.pop(canonical_lang, None)
-    for lang in [key for key, obj in merged.items() if not obj["checkers"]]:
-        del merged[lang]
+            operations.append((canonical_lang, None))
+
+    payload = _read_project_payload(project_base)
+    merged = load_static_check_from_config(project_base)
+    for canonical_lang, lang_cfg in operations:
+        if lang_cfg is None:
+            merged[canonical_lang] = {"enabled": "disable", "checkers": []}
+            continue
+        identity = _static_check_entry_identity(canonical_lang, lang_cfg)
+        lang_obj = merged.get(canonical_lang)
+        if lang_obj is not None:
+            remaining = [
+                entry
+                for entry in lang_obj["checkers"]
+                if not (
+                    isinstance(entry, dict)
+                    and _static_check_entry_identity(canonical_lang, entry) == identity
+                )
+            ]
+            lang_obj["checkers"] = remaining
+            if not remaining:
+                lang_obj["enabled"] = "disable"
     payload["static-check"] = merged
     _write_project_payload(project_base, payload)
 
 
 def apply_reset_static_check_langs(project_base: Path, langs: list[str]) -> None:
     """!
-    @brief Reset `--reset-static-check` languages to the packaged default static-check configuration.
-    @param project_base {Path} Absolute project base resolved from the mandatory `--prj-base`.
-    @param langs {list[str]} Raw language tokens in CLI order; case-insensitive canonical
-    language names or SRS-258 aliases.
+    @brief Reset `--reset-static-check` languages to their packaged default configurations.
+    @details Validates every token via `STATIC_CHECK_LANG_CANONICAL` before persistence
+      (SRS-422, SRS-741). Loads effective merged `static-check` via
+      `load_static_check_from_config` (SRS-424, SRS-781), replaces each named language with
+      its packaged SRS-424 default object (`"enabled": "enable"` + default `"checkers"`,
+      SRS-742) while preserving all non-listed language overrides (SRS-743), and delegates
+      to `_write_project_payload` so per-language pruning omits every reset language, drops
+      `"static-check"` when no overrides remain, and deletes `<prj-base>/.usereq.config`
+      when empty (SRS-744, SRS-768, SRS-770). Complexity: O(L + E). Side effects: at most
+      one project-local config write or deletion.
+    @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
+    @param langs {list[str]} Raw language tokens in CLI order.
     @return {None} Function return value.
-    @details Validates every token through `STATIC_CHECK_LANG_CANONICAL` before any
-    persistence, raising `ReqError` exit code 1 on the first unknown token (SRS-422,
-    SRS-741). For each validated language holding a packaged SRS-424 default
-    configuration, the stored language object is replaced by the SRS-781 enabled object
-    holding a deep copy of the packaged default checker array (SRS-742); stored languages
-    not named by a token are preserved unchanged (SRS-743); any stored section is
-    validated against the SRS-781 object schema before mutation (SRS-781, SRS-782).
-    When the post-reset object holds only language objects deep-equal to their packaged
-    default SRS-781 objects — including the empty object — the `"static-check"` key is
-    removed so the packaged defaults apply instead of a stored default-identical
-    configuration (SRS-744); otherwise the post-reset object is persisted. The SRS-770
-    transparent writer skips the write of `<prj-base>/.usereq.config`
-    when the resulting content is unchanged, so an absent file stays absent (SRS-768).
-    Unrelated configuration keys are preserved (SRS-401) and `--prj-base` is mandatory
-    (SRS-415, SRS-772).
-    Complexity: O(L + E) over L
-    tokens and E stored entries. Side effects: at most one project-local configuration
-    write.
-    @throws {ReqError} Raised with exit code 1 when a language token is unknown (SRS-422).
-    @satisfies SRS-415, SRS-422, SRS-741, SRS-742, SRS-743, SRS-744, SRS-769, SRS-772
+    @throws {ReqError} Exit 1 on unknown language or schema violation; exit 11 on malformed
+      `.usereq.config`.
+    @satisfies SRS-415, SRS-422, SRS-741, SRS-742, SRS-743, SRS-744, SRS-768, SRS-769, SRS-770, SRS-772
     """
-    from .static_check import (
-        STATIC_CHECK_LANG_CANONICAL,
-        validate_static_check_config,
-    )
+    from .static_check import STATIC_CHECK_LANG_CANONICAL
 
     canonical_langs: list[str] = []
     for lang in langs:
@@ -2724,36 +2696,15 @@ def apply_reset_static_check_langs(project_base: Path, langs: list[str]) -> None
         if canonical not in canonical_langs:
             canonical_langs.append(canonical)
     payload = _read_project_payload(project_base)
-    existing_sc = payload.get("static-check", {})
-    if existing_sc:
-        validate_static_check_config(existing_sc)
-    reset = (
-        {
-            lang: {
-                "enabled": obj.get("enabled", "enable"),
-                "checkers": list(obj.get("checkers", [])),
-            }
-            for lang, obj in existing_sc.items()
-            if isinstance(obj, dict)
-        }
-        if isinstance(existing_sc, dict)
-        else {}
-    )
+    merged = load_static_check_from_config(project_base)
     for lang in canonical_langs:
         default_entries = DEFAULT_STATIC_CHECK.get(lang)
-        if default_entries:
-            reset[lang] = {
+        if default_entries is not None:
+            merged[lang] = {
                 "enabled": "enable",
                 "checkers": copy.deepcopy(default_entries),
             }
-    if all(
-        reset[lang]
-        == {"enabled": "enable", "checkers": DEFAULT_STATIC_CHECK.get(lang)}
-        for lang in reset
-    ):
-        payload.pop("static-check", None)
-    else:
-        payload["static-check"] = reset
+    payload["static-check"] = merged
     _write_project_payload(project_base, payload)
 
 
@@ -3661,6 +3612,7 @@ def run_show(args: Namespace) -> None:
             " ".join(str(param) for param in entry.get("params", [])),
         ]
         for lang in sorted(sc_config)
+        if sc_config[lang].get("enabled") == "enable"
         for entry in sc_config[lang].get("checkers", [])
         if isinstance(entry, dict)
     ]
@@ -4962,39 +4914,21 @@ def run_tokens(args: Namespace) -> None:
 def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
     """!
     @brief Execute `files-static-check`: run static analysis on an explicit file list.
-    @param files List of raw file paths supplied by the user.
-    @param args Parsed CLI namespace; the mandatory `--prj-base` resolves the dispatch context.
-    @return Exit code: 0 if all checked files pass (or none are checked), 1 if any fail.
-    @details
-      Static-check configuration is loaded from `<prj-base>/.usereq.config`.
-      When that file is absent, the SRS-424 default static-check configuration applies
-      silently (SRS-254, SRS-771).
-      Project base for dispatch context is the mandatory `--prj-base` value (SRS-253).
-      For each file:
-      - Resolves absolute path; skips with warning if not a regular file.
-      - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on the lowercase extension.
-      - Looks up language in the `"static-check"` config section; skips silently if absent.
-      - Executes each configured `Command` entry of every enabled language sequentially
-        via `dispatch_static_check_for_file(filepath, lang_config, report_commands=True,
-        project_base=...)`; languages whose SRS-781 `"enabled"` is `"disable"` are
-        skipped silently (SRS-783).
-      - Command entries execute as `<cmd> [params...] <filename>`; entries with
-        effective SRS-785 scan-by-crate mode dispatch exactly once per run as one
-        `<cmd> [params...]` crate-level invocation with the subprocess working directory
-        set to the project base (SRS-632, SRS-785); SRS-649 config-file-scan-capable
-        entries dispatch as exactly one SRS-654 batched per-file fallback invocation
-        carrying every explicit input file of the language with the entry-declared
-        `"config-fallback-args"` (SRS-591, SRS-653, SRS-654).
-      Dispatch context provides project root for checker runtime execution (SRS-643).
-      Every executed invocation prints the executed command line, the SRS-688
-      `Result: OK`/`Result: ERROR` line, exactly one blank line, and finally the checker
-      output when non-empty as the final lines of that block, on pass and on fail
-      (SRS-673, SRS-688, SRS-689).
-      Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently,
-      produce no output, and contribute no failure (SRS-428, SRS-674).
-      The command ignores `"scan-by-dir"` and always dispatches per explicit input file (SRS-591).
-      Overall exit code: max of all per-file codes (0=all pass, 1=any fail). (SRS-253, SRS-255)
-    @see SRS-253, SRS-254, SRS-255, SRS-396, SRS-408, SRS-591, SRS-632, SRS-653, SRS-654, SRS-673, SRS-674, SRS-783, SRS-785
+    @details Loads effective static-check configuration from `<prj-base>/.usereq.config`
+      merged over packaged SRS-424 defaults (SRS-254, SRS-424, SRS-771). For each valid
+      file, resolves language via `STATIC_CHECK_EXT_TO_LANG`, skips disabled languages
+      silently (SRS-783), probes executable availability before dispatch-mode selection
+      (emitting at most one stderr skip warning per unavailable checker per run, SRS-428,
+      SRS-795), deduplicates `scan-by-crate` entries once per run from `--prj-base`
+      (SRS-632, SRS-785), batches `scan-by-config` entries into one SRS-654 fallback
+      invocation carrying effective `config-fallback-args` (SRS-591, SRS-653, SRS-654),
+      and dispatches remaining entries (ignoring `scan-by-dir`) per explicit file
+      (SRS-253, SRS-591). Complexity: O(F * C) plus external checker execution. Side
+      effects: stdout command-report blocks, stderr warnings, external subprocesses.
+    @param files {list[str]} Raw file paths supplied by the caller.
+    @param args {Namespace} Parsed CLI namespace with mandatory `--prj-base`.
+    @return {int} Exit code: 0 if all executed checks pass or none run; 1 on failure.
+    @satisfies SRS-253, SRS-254, SRS-255, SRS-396, SRS-408, SRS-428, SRS-591, SRS-632, SRS-653, SRS-654, SRS-673, SRS-674, SRS-783, SRS-785, SRS-795
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
@@ -5003,23 +4937,21 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
         dispatch_static_check_for_file,
         entry_config_scan_spec,
         entry_scan_by_crate,
+        is_static_check_entry_available,
     )
 
-    # Resolve the mandatory project base for dispatch context (SRS-253, SRS-396).
     project_base = _require_prj_base(args)
-
-    # SRS-254/SRS-771: an absent project-local file applies the SRS-424 defaults silently.
     sc_config = load_static_check_from_config(project_base)
 
     overall = 0
-    # SRS-785: scan-by-crate entries dispatch exactly once per run from the project base.
-    crate_entries: list[dict] = []
-    seen_crate_ids: set[int] = set()
-    # SRS-591/SRS-653/SRS-654: config-file-scan-capable entries dispatch as one batched
-    # per-file fallback invocation per entry carrying every explicit input file of the
-    # language, executed from the project base.
-    fallback_buckets: dict[int, dict] = {}
-    fallback_order: list[int] = []
+    warned_unavailable: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
+    crate_entries: list[dict[str, Any]] = []
+    seen_crate_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
+    fallback_buckets: dict[
+        tuple[str, str, str | None, tuple[str, ...]], dict[str, Any]
+    ] = {}
+    fallback_order: list[tuple[str, str, str | None, tuple[str, ...]]] = []
+
     for raw_path in files:
         p = Path(raw_path)
         if not p.is_file():
@@ -5039,23 +4971,33 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
             vlog(f"Skipping {raw_path}: no static-check config for language '{lang}'")
             continue
         if lang_cfg.get("enabled") != "enable":
-            # SRS-783: disabled languages are skipped silently without error.
             vlog(f"Skipping {raw_path}: static-check disabled for language '{lang}'")
             continue
         for lang_config in lang_cfg.get("checkers", []):
+            identity = _static_check_entry_identity(lang, lang_config)
+            if not is_static_check_entry_available(lang_config, project_base):
+                if identity not in warned_unavailable:
+                    warned_unavailable.add(identity)
+                    cmd_name = str(lang_config.get("cmd", "")).strip()
+                    print(
+                        f"  Warning: skipping unavailable static checker '{cmd_name}' "
+                        f"for language '{lang}'.",
+                        file=sys.stderr,
+                    )
+                continue
             if entry_scan_by_crate(lang_config):
-                if id(lang_config) not in seen_crate_ids:
-                    seen_crate_ids.add(id(lang_config))
+                if identity not in seen_crate_identities:
+                    seen_crate_identities.add(identity)
                     crate_entries.append(lang_config)
                 continue
             if entry_config_scan_spec(lang_config) is not None:
-                bucket = fallback_buckets.get(id(lang_config))
+                bucket = fallback_buckets.get(identity)
                 if bucket is None:
-                    fallback_buckets[id(lang_config)] = {
+                    fallback_buckets[identity] = {
                         "entry": lang_config,
                         "files": [filepath],
                     }
-                    fallback_order.append(id(lang_config))
+                    fallback_order.append(identity)
                 else:
                     bucket["files"].append(filepath)
                 continue
@@ -5075,8 +5017,8 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
         )
         if rc != 0:
             overall = 1
-    for entry_id in fallback_order:
-        bucket = fallback_buckets[entry_id]
+    for entry_identity in fallback_order:
+        bucket = fallback_buckets[entry_identity]
         rc = dispatch_static_check_fallback_files(
             bucket["files"],
             bucket["entry"],
@@ -5091,73 +5033,24 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
 def run_project_static_check_cmd(args: Namespace) -> int:
     """!
     @brief Execute `static-check`: run static analysis on project source and test files.
-    @param args Parsed CLI namespace; requires the mandatory `--prj-base` argument.
-    @return Exit code: 0 if all checks pass, when nothing is checked, or when zero supported
-      source files are selected (SRS-614 payload printed to stdout); 1 if any check fails.
-    @details
-      Collects files from configured `src-dir` directories and the `tests-dir` directory
-      (SRS-256, SRS-336), applies `EXCLUDED_DIRS` filtering and `SUPPORTED_EXTENSIONS` matching.
-      An absent `tests-dir` key of `<prj-base>/.usereq.config` applies the SRS-361 default;
-      an invalid value skips test directory inclusion silently without error (SRS-336).
-      Files under `<tests-dir>/fixtures/` are excluded from static-check selection because they
-      are fixture corpus inputs for parser/static-check tests and can intentionally contain
-      diagnostics unrelated to project code quality gates.
-      When the selection contains zero supported source files, prints the canonical
-      `EMPTY_STATIC_CHECK_DIRECTIVE` system-directive payload to stdout and returns 0 instead
-      of raising, dispatching no checker (SRS-614..SRS-617).
-      Scan roots are ordered and deduplicated: the configured `src-dir` entries followed by
-      `tests-dir` (SRS-588). The SRS-256 algorithmic file selection feeds only the SRS-614
-      emptiness decision, the SRS-588 directory-scan target selection, per-file entry
-      dispatch, directory-scan entry collection, and config-file-scan entry collection
-      (SRS-647); it never derives `"scan-by-dir"`-true checker input file lists (SRS-646).
-      Config-file scan execution resolves SRS-649-capable Command entries among the selected
-      languages: an entry whose SRS-786-discovered target file exists under `<prj-base>`
-      dispatches exactly one
-      project-scoped SRS-650 invocation with the working directory set to `--prj-base`
-      before the per-file pass and is excluded from per-file and directory dispatch
-      (SRS-651); an entry whose target configuration file is missing or undiscoverable
-      emits an English warning to stderr and falls back to one SRS-654 batched per-file
-      invocation carrying every selected language file with the entry-declared
-      `"config-fallback-args"` parameters (SRS-653, SRS-654). The per-entry dispatch priority is: SRS-650
-      config-file scan first, then the SRS-785 crate scan, then the SRS-588 directory scan,
-      then the SRS-587 per-file scan (SRS-655).
-      Per selected file, for each scan root and language:
-      - Detects language via `STATIC_CHECK_EXT_TO_LANG` keyed on lowercase extension.
-      - Looks up language in the `"static-check"` section of `<prj-base>/.usereq.config`
-        (SRS-424 defaults when absent); skips silently when no tool is configured for the
-        file's language.
-      Command entries execute as `<cmd> [params...] <filename>`; SRS-785 crate entries
-        dispatch once per run from the project base (SRS-632); disabled languages are
-        skipped silently (SRS-783).
-      - Collects `"scan-by-dir"`-true entries, deduplicated in first-encountered language and
-        checker order, for the SRS-588 root pass.
-      After the per-file pass, dispatches every collected `"scan-by-dir"`-true entry,
-      independent of the entry's language file presence (SRS-646): a multi-path-capable
-      Command entry (SRS-702) executes exactly one
-      `dispatch_static_check_for_directories(roots, lang_config, report_commands=True, project_base=...)`
-      invocation carrying every configured root that exists as a directory and contains at
-      least one selected source file as consecutive command arguments in configured root
-      order (SRS-703, e.g. `ruff check <src-roots...> <tests-dir>`); a crate-level
-      target-less Command entry (SRS-633, e.g. `cargo clippy`) executes exactly one
-      `dispatch_static_check_for_directory(first_qualifying_root, lang_config, report_commands=True, project_base=...)`
-      invocation per run with the subprocess working directory anchored at the first
-      qualifying scan root, skipping roots whose directory chain contains no `Cargo.toml`
-      crate manifest (SRS-648); every other entry keeps exactly one recursive
-      `dispatch_static_check_for_directory(root, lang_config, report_commands=True, project_base=...)`
-      invocation per qualifying root (SRS-588) with execution order `<cmd> [params...] <root>`.
-      Directory invocations exclude existing fixture-corpus directories through module-native
-      exclusion flags (SRS-590); Command `cargo` invocations receive no exclusion flags and rely
-      on cargo manifest dependency-graph discovery (SRS-634).
-      Dispatch context provides project root for checker runtime execution (SRS-643).
-      Every executed invocation prints the executed command line, the SRS-688
-      `Result: OK`/`Result: ERROR` line, exactly one blank line, and finally the checker
-      output when non-empty as the final lines of that block, on pass and on fail
-      (SRS-673, SRS-688, SRS-689).
-      Configured entries whose SRS-427 pre-flight availability probe fails are skipped silently,
-      produce no output, and contribute no failure (SRS-428, SRS-674).
-      Overall exit code: max of all dispatch codes (0=all pass, 1=any fail). (SRS-256, SRS-257, SRS-674)
-    @throws ReqError Raised when `--prj-base` is absent or a configured directory value is invalid.
-    @see SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-633, SRS-634, SRS-646, SRS-647, SRS-648, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703
+    @details Collects files from configured `src-dir` directories plus `tests-dir`
+      (SRS-256, SRS-336), excludes `tests/fixtures` and `<tests-dir>/fixtures`, and emits
+      `EMPTY_STATIC_CHECK_DIRECTIVE` with exit 0 when zero supported files remain
+      (SRS-614..SRS-617). Probes executable availability before mode selection (emitting at
+      most one stderr skip warning per unavailable checker per run, SRS-428, SRS-795),
+      routes each available checker by descending priority `scan-by-config` >
+      `scan-by-crate` > `scan-by-dir` > `scan-by-file` (SRS-655), and executes blocks in
+      order: per-file, `scan-by-dir` (one multi-root invocation from `--prj-base` with
+      project-relative fixture exclusions, SRS-588..SRS-590, SRS-702, SRS-703),
+      `scan-by-crate` (from `--prj-base` with fixture-root evidence filtering, SRS-632,
+      SRS-785, SRS-792), `scan-by-config` (from `--prj-base`, SRS-649..SRS-652, SRS-786,
+      SRS-793), and `scan-by-config` batched fallbacks (with availability-gated stderr
+      warning, SRS-653, SRS-654, SRS-794, SRS-796). Complexity: O(F * C + D) plus external
+      checker cost. Side effects: stdout blocks, stderr warnings, external subprocesses.
+    @param args {Namespace} Parsed CLI namespace requiring `--prj-base`.
+    @return {int} Exit code: 0 on pass/empty selection/no available checkers; 1 on fail.
+    @throws {ReqError} Raised when `--prj-base` or configuration is invalid.
+    @satisfies SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-428, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-634, SRS-646, SRS-647, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703, SRS-783, SRS-785, SRS-786, SRS-792, SRS-793, SRS-794, SRS-795, SRS-796
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
@@ -5165,15 +5058,12 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         dispatch_static_check_fallback_files,
         dispatch_static_check_for_crate,
         dispatch_static_check_for_directories,
-        dispatch_static_check_for_directory,
         dispatch_static_check_for_file,
         entry_config_scan_allows,
         entry_config_scan_spec,
-        entry_directory_scan_allows_root,
-        entry_multi_path_capable,
         entry_scan_by_crate,
         entry_scan_by_dir,
-        entry_single_dispatch,
+        is_static_check_entry_available,
     )
 
     project_base, src_dirs = _resolve_project_src_dirs(args)
@@ -5185,12 +5075,11 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     try:
         full_cfg = load_full_config(project_base)
         tests_dir_val = full_cfg.get("tests-dir", DEFAULT_TESTS_DIR)
-        if isinstance(tests_dir_val, str) and tests_dir_val.strip():
-            selection_dirs.append(tests_dir_val)
-            tests_dir_rel = (
-                Path(make_relative_if_contains_project(tests_dir_val, project_base))
-                .as_posix()
-                .strip("/")
+        if isinstance(tests_dir_val, str) and normalize_relative_dir(tests_dir_val):
+            normalized_tests = normalize_relative_dir(tests_dir_val)
+            selection_dirs.append(normalized_tests)
+            tests_dir_rel = normalize_relative_dir(
+                make_relative_if_contains_project(normalized_tests, project_base)
             )
     except ReqError:
         pass
@@ -5224,224 +5113,136 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         filtered_files.append(filepath)
     files = filtered_files
     if not files:
-        # SRS-614: zero supported source files print the canonical empty-static-check
-        # system-directive payload to stdout and succeed instead of failing; no checker
-        # dispatch happens for an empty selection.
         print(EMPTY_STATIC_CHECK_DIRECTIVE)
         return 0
 
-    # SRS-588: ordered, deduplicated scan roots = configured src-dir entries plus tests-dir.
+    # SRS-588: ordered, deduplicated qualifying scan roots (src-dir entries plus tests-dir).
     scan_roots: list[Path] = []
     for rel_dir in selection_dirs:
         root = (project_base / rel_dir).resolve()
         if root not in scan_roots:
             scan_roots.append(root)
+    qualifying_roots: list[Path] = [
+        root
+        for root in scan_roots
+        if root.is_dir()
+        and any(
+            Path(filepath) == root or root in Path(filepath).parents
+            for filepath in files
+        )
+    ]
 
-    # SRS-590: existing fixture-corpus directories excluded from directory invocations.
-    exclude_by_root: dict[Path, list[str]] = {}
-    for fixture_root in fixture_roots:
-        fixtures_abs = (project_base / fixture_root).resolve()
-        if not fixtures_abs.is_dir():
-            continue
-        for root in scan_roots:
-            if root in fixtures_abs.parents:
-                exclude_by_root.setdefault(root, []).append(str(fixtures_abs))
-
-    files_by_root: dict[Path, list[str]] = {}
-    for filepath in files:
-        candidate = Path(filepath)
-        for root in scan_roots:
-            if root in candidate.parents:
-                files_by_root.setdefault(root, []).append(filepath)
-                break
+    # SRS-590/SRS-792: existing fixture roots in project-relative POSIX form.
+    existing_fixture_roots: list[str] = [
+        fixture_root
+        for fixture_root in fixture_roots
+        if (project_base / fixture_root).is_dir()
+    ]
 
     overall = 0
-    # SRS-649/SRS-650/SRS-655: config-file scan entries (priority level 1) are collected from
-    # the selected languages, dispatched exactly once per entry before the per-file pass, and
-    # excluded from per-file and directory dispatch (SRS-651); capable entries whose
-    # SRS-786-discovered configuration file is missing emit an English warning to stderr and
-    # defer to the SRS-654 batched per-file fallback pass (SRS-653, SRS-654).
-    config_file_configs: list[dict] = []
-    seen_config_file_ids: set[int] = set()
-    fallback_entry_ids: set[int] = set()
-    selected_languages = sorted(
-        {
-            lang
-            for lang in (
-                STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower())
-                for filepath in files
-            )
-            if lang
-        }
-    )
-    for lang in selected_languages:
+    warned_unavailable: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
+    dir_scan_entries: list[dict[str, Any]] = []
+    seen_dir_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
+    crate_scan_entries: list[dict[str, Any]] = []
+    seen_crate_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
+    config_scan_entries: list[dict[str, Any]] = []
+    seen_config_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
+    config_scan_presence: dict[
+        tuple[str, str, str | None, tuple[str, ...]], bool
+    ] = {}
+    fallback_buckets: dict[
+        tuple[str, str, str | None, tuple[str, ...]], dict[str, Any]
+    ] = {}
+    fallback_order: list[tuple[str, str, str | None, tuple[str, ...]]] = []
+
+    for filepath in files:
+        lang = STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower())
+        if not lang:
+            continue
         lang_cfg = sc_config.get(lang)
         if not lang_cfg or lang_cfg.get("enabled") != "enable":
-            # SRS-783: disabled languages are skipped silently without error.
+            vlog(f"Skipping {filepath}: static-check disabled for language '{lang}'")
             continue
         for lang_config in lang_cfg.get("checkers", []):
-            spec = entry_config_scan_spec(lang_config)
-            if spec is None or id(lang_config) in seen_config_file_ids:
+            identity = _static_check_entry_identity(lang, lang_config)
+            if not is_static_check_entry_available(lang_config, project_base):
+                if identity not in warned_unavailable:
+                    warned_unavailable.add(identity)
+                    cmd_name = str(lang_config.get("cmd", "")).strip()
+                    print(
+                        f"  Warning: skipping unavailable static checker '{cmd_name}' "
+                        f"for language '{lang}'.",
+                        file=sys.stderr,
+                    )
                 continue
-            seen_config_file_ids.add(id(lang_config))
-            if entry_config_scan_allows(lang_config, project_base):
-                config_file_configs.append(lang_config)
+            # SRS-655 priority 1: scan-by-config (with missing-config batched fallback).
+            if entry_config_scan_spec(lang_config) is not None:
+                if identity not in config_scan_presence:
+                    config_scan_presence[identity] = entry_config_scan_allows(
+                        lang_config, project_base
+                    )
+                if config_scan_presence[identity]:
+                    if identity not in seen_config_identities:
+                        seen_config_identities.add(identity)
+                        config_scan_entries.append(lang_config)
+                else:
+                    bucket = fallback_buckets.get(identity)
+                    if bucket is None:
+                        fallback_buckets[identity] = {
+                            "language": lang,
+                            "entry": lang_config,
+                            "files": [filepath],
+                        }
+                        fallback_order.append(identity)
+                    else:
+                        bucket["files"].append(filepath)
                 continue
-            fallback_entry_ids.add(id(lang_config))
-            config_file = str(spec["config-file"] or "configuration file")
-            print(
-                f"  Warning: {config_file} not found in project base "
-                f"'{project_base}'; falling back to batched per-file dispatch for "
-                f"'{lang_config.get('cmd')}'.",
-                file=sys.stderr,
+            # SRS-655 priority 2: scan-by-crate.
+            if entry_scan_by_crate(lang_config):
+                if identity not in seen_crate_identities:
+                    seen_crate_identities.add(identity)
+                    crate_scan_entries.append(lang_config)
+                continue
+            # SRS-655 priority 3: scan-by-dir.
+            if entry_scan_by_dir(lang_config) and qualifying_roots:
+                if identity not in seen_dir_identities:
+                    seen_dir_identities.add(identity)
+                    dir_scan_entries.append(lang_config)
+                continue
+            # SRS-655 priority 4: per-file dispatch.
+            rc = dispatch_static_check_for_file(
+                filepath,
+                lang_config,
+                report_commands=True,
+                project_base=project_base,
             )
-    for lang_config in config_file_configs:
-        rc = dispatch_static_check_config_file(
-            lang_config, report_commands=True, project_base=project_base
+            if rc != 0:
+                overall = 1
+
+    # SRS-796 execution order: per-file (above), then dir, crate, config, fallback.
+    for lang_config in dir_scan_entries:
+        rc = dispatch_static_check_for_directories(
+            [str(root) for root in qualifying_roots],
+            lang_config,
+            report_commands=True,
+            project_base=project_base,
+            exclude_dirs=existing_fixture_roots,
         )
         if rc != 0:
             overall = 1
-    config_dispatched_ids = {id(lang_config) for lang_config in config_file_configs}
 
-    # SRS-653/SRS-654 batched fallback collection and SRS-785 crate collection.
-    fallback_buckets: dict[int, dict] = {}
-    crate_entry_configs: list[dict] = []
-    seen_crate_ids: set[int] = set()
-
-    # SRS-646: `"scan-by-dir"`-true entries are collected here, deduplicated in
-    # first-encountered language and checker order, and dispatched exclusively as SRS-588
-    # recursive root invocations after the per-file dispatch pass (SRS-587).
-    dir_entry_configs: list[dict] = []
-    seen_dir_entry_ids: set[int] = set()
-    for root in scan_roots:
-        root_files = files_by_root.get(root, [])
-        if not root_files:
-            continue
-        languages = sorted(
-            {
-                lang
-                for lang in (
-                    STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower())
-                    for filepath in root_files
-                )
-                if lang
-            }
-        )
-        for lang in languages:
-            lang_cfg = sc_config.get(lang)
-            if not lang_cfg or lang_cfg.get("enabled") != "enable":
-                # SRS-783: disabled languages are skipped silently without error.
-                vlog(f"Skipping {root}: static-check disabled for language '{lang}'")
-                continue
-            lang_configs = lang_cfg.get("checkers", [])
-            if not lang_configs:
-                vlog(f"Skipping {root}: no static-check config for language '{lang}'")
-                continue
-            lang_files = [
-                filepath
-                for filepath in root_files
-                if STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower()) == lang
-            ]
-            for lang_config in lang_configs:
-                if id(lang_config) in config_dispatched_ids:
-                    # SRS-651: the entry already executed its SRS-650 config-file scan.
-                    continue
-                if id(lang_config) in fallback_entry_ids:
-                    # SRS-653: language files are collected for the SRS-654 batched fallback pass.
-                    bucket = fallback_buckets.get(id(lang_config))
-                    if bucket is None:
-                        fallback_buckets[id(lang_config)] = {
-                            "entry": lang_config,
-                            "files": list(lang_files),
-                        }
-                    else:
-                        bucket["files"].extend(lang_files)
-                    continue
-                if entry_scan_by_crate(lang_config):
-                    # SRS-785: never dispatched per selected file; deferred to the crate pass.
-                    if id(lang_config) not in seen_crate_ids:
-                        seen_crate_ids.add(id(lang_config))
-                        crate_entry_configs.append(lang_config)
-                    continue
-                if entry_scan_by_dir(lang_config):
-                    # SRS-646: never dispatched per selected file; deferred to the root pass.
-                    if id(lang_config) not in seen_dir_entry_ids:
-                        seen_dir_entry_ids.add(id(lang_config))
-                        dir_entry_configs.append(lang_config)
-                    continue
-                for filepath in lang_files:
-                    rc = dispatch_static_check_for_file(
-                        filepath,
-                        lang_config,
-                        report_commands=True,
-                        project_base=project_base,
-                    )
-                    if rc != 0:
-                        overall = 1
-
-    # SRS-588/SRS-633/SRS-702/SRS-703/SRS-646: recursive root invocations per dir-capable
-    # entry in first-encountered language and checker order. Multi-path-capable entries
-    # (SRS-702) execute exactly one invocation carrying every qualifying root as consecutive
-    # command arguments (SRS-703); crate-level target-less entries (SRS-633) execute exactly
-    # one invocation per run anchored at the first qualifying root; every other entry keeps
-    # one recursive invocation per qualifying root (SRS-588).
-    for lang_config in dir_entry_configs:
-        qualifying_roots: list[Path] = []
-        for root in scan_roots:
-            if not root.is_dir() or not files_by_root.get(root):
-                continue
-            if not entry_directory_scan_allows_root(lang_config, root):
-                # SRS-648: crate-level dispatch requires a crate manifest in the root chain.
-                vlog(f"Skipping {root}: no Cargo.toml crate manifest for crate-level checker")
-                continue
-            qualifying_roots.append(root)
-        if not qualifying_roots:
-            continue
-        if entry_multi_path_capable(lang_config):
-            exclude_dirs: list[str] = []
-            for root in qualifying_roots:
-                for excluded in exclude_by_root.get(root, []):
-                    if excluded not in exclude_dirs:
-                        exclude_dirs.append(excluded)
-            rc = dispatch_static_check_for_directories(
-                [str(root) for root in qualifying_roots],
-                lang_config,
-                report_commands=True,
-                project_base=project_base,
-                exclude_dirs=exclude_dirs,
-            )
-            if rc != 0:
-                overall = 1
-            continue
-        if entry_single_dispatch(lang_config):
-            # SRS-633: crate-level target-less commands dispatch exactly once per run;
-            # the subprocess working directory anchors the crate at the first qualifying
-            # scan root (SRS-648) and no fixture-exclusion tokens apply (SRS-634).
-            rc = dispatch_static_check_for_directory(
-                str(qualifying_roots[0]),
-                lang_config,
-                report_commands=True,
-                project_base=project_base,
-                exclude_dirs=exclude_by_root.get(qualifying_roots[0], []),
-            )
-            if rc != 0:
-                overall = 1
-            continue
-        for root in qualifying_roots:
-            rc = dispatch_static_check_for_directory(
-                str(root),
-                lang_config,
-                report_commands=True,
-                project_base=project_base,
-                exclude_dirs=exclude_by_root.get(root, []),
-            )
-            if rc != 0:
-                overall = 1
-
-    # SRS-655 priority 2: SRS-785 crate entries dispatch exactly once per run from the
-    # project base (SRS-632) with the SRS-699 scan-by-crate token.
-    for lang_config in crate_entry_configs:
+    for lang_config in crate_scan_entries:
         rc = dispatch_static_check_for_crate(
+            lang_config,
+            report_commands=True,
+            project_base=project_base,
+            exclude_dirs=existing_fixture_roots,
+        )
+        if rc != 0:
+            overall = 1
+
+    for lang_config in config_scan_entries:
+        rc = dispatch_static_check_config_file(
             lang_config,
             report_commands=True,
             project_base=project_base,
@@ -5449,15 +5250,23 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         if rc != 0:
             overall = 1
 
-    # SRS-655 priority 4: SRS-653 batched per-file fallback invocations close the run
-    # (SRS-654), one per config-file-scan-capable entry whose SRS-786 target file is
-    # missing, carrying every collected language file from the project base.
-    for bucket in fallback_buckets.values():
+    for entry_identity in fallback_order:
+        bucket = fallback_buckets[entry_identity]
         if not bucket["files"]:
             continue
+        lang = str(bucket["language"])
+        lang_config = bucket["entry"]
+        spec = entry_config_scan_spec(lang_config)
+        config_file = str((spec or {}).get("config-file") or "tsconfig.json")
+        cmd_name = str(lang_config.get("cmd", "")).strip()
+        print(
+            f"  Warning: static-check config file '{config_file}' not found for "
+            f"checker '{cmd_name}' in language '{lang}'; falling back to per-file scan.",
+            file=sys.stderr,
+        )
         rc = dispatch_static_check_fallback_files(
             bucket["files"],
-            bucket["entry"],
+            lang_config,
             report_commands=True,
             project_base=project_base,
         )

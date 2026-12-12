@@ -116,26 +116,120 @@ STATIC_CHECK_MODULES = ("Command",)
 """! @brief Canonical static-check module names accepted by the entry schema; `Command` is the only module (SRS-244, SRS-250)."""
 
 STATIC_CHECK_DIR_SCAN_COMMANDS: frozenset[str] = frozenset(
-    {"cargo", "cppcheck", "eslint", "ruff", "pyright"}
+    {"cppcheck", "eslint", "gosec", "ruff"}
 )
-"""! @brief Command `cmd` binaries supporting recursive directory-scan execution (SRS-584)."""
+"""!
+@brief Command `cmd` basenames supporting recursive directory-scan execution (SRS-584).
+@details Members expose native fixture-exclusion CLI flags (`cppcheck -i`,
+  `eslint --ignore-pattern`, `gosec -exclude-dir`, `ruff --exclude`); crate-level
+  commands (`cargo`, `dotnet`) use `scan-by-crate` and `pyright` has no exclusion flag.
+@satisfies SRS-584, SRS-590, SRS-702
+"""
+
+STATIC_CHECK_CRATE_SCAN_COMMANDS: frozenset[str] = frozenset({"cargo", "dotnet"})
+"""!
+@brief Command `cmd` basenames supporting crate/project-unit execution (SRS-785).
+@details Members execute once per run from `--prj-base` without path targets.
+@satisfies SRS-632, SRS-785
+"""
+
+STATIC_CHECK_CONFIG_SCAN_COMMANDS: frozenset[str] = frozenset({"tsc"})
+"""!
+@brief Command `cmd` basenames with a project config-file scan contract (SRS-649, SRS-786).
+@details Members resolve omitted `scan-by-config` to `True` and supply contract default
+  arguments when `config-scan-args`/`config-fallback-args` are omitted.
+@satisfies SRS-649, SRS-786
+"""
+
+
+def normalize_relative_dir(value: str) -> str:
+    """!
+    @brief Normalize a project-relative directory string into trailing-slash-free POSIX form.
+    @details Trims whitespace, rewrites backslashes to `/`, strips leading `./` segments,
+      collapses consecutive `/`, and strips trailing `/` while preserving root `/` and `.`.
+      Complexity: O(n) in path length. Side effects: none.
+    @param value {str} Raw relative directory string.
+    @return {str} Normalized trailing-slash-free POSIX relative directory string.
+    @satisfies SRS-788
+    """
+    normalized = value.strip().replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    while "//" in normalized:
+        normalized = normalized.replace("//", "/")
+    if normalized in ("", ".", "/"):
+        return normalized
+    return normalized.rstrip("/")
+
+
+def normalize_static_check_cmd_basename(cmd: Any) -> str:
+    """!
+    @brief Normalize a static-check Command `cmd` value to its lowercased executable basename.
+    @details Rewrites backslashes to `/`, extracts the final path segment, and lowercases
+      it so bare names and explicit paths compare identically. Complexity: O(n) in command
+      length. Side effects: none.
+    @param cmd {Any} Candidate Command executable name or path.
+    @return {str} Lowercased executable basename, or empty string for non-string/blank input.
+    @satisfies SRS-584, SRS-649, SRS-785
+    """
+    if not isinstance(cmd, str):
+        return ""
+    cleaned = cmd.strip().replace("\\", "/")
+    if not cleaned:
+        return ""
+    return cleaned.rsplit("/", 1)[-1].lower()
 
 
 def static_check_dir_scan_default(module: Any, cmd: Any = None) -> bool:
     """!
     @brief Resolve the default directory-scan mode of one static-check entry.
+    @details Capability table: a `Command` entry is capable exactly when the lowercased
+      basename of `cmd` is `cppcheck`, `eslint`, `gosec`, or `ruff`; every other module
+      token and non-string tokens are never capable (SRS-584). Complexity: O(n) in `cmd`
+      length. Side effects: none.
     @param module {Any} Raw module token; matched case-insensitively against `Command`.
-    @param cmd {Any} Raw Command `cmd` token; matched lowercased against
-      `STATIC_CHECK_DIR_SCAN_COMMANDS`.
+    @param cmd {Any} Raw Command `cmd` token; normalized to lowercased basename and matched
+      against `STATIC_CHECK_DIR_SCAN_COMMANDS`.
     @return {bool} True exactly for SRS-584 directory-scan-capable entries, False otherwise.
-    @details Capability table: a `Command` entry is capable exactly when `cmd` is `cargo`,
-      `cppcheck`, `eslint`, `ruff`, or `pyright`; every other module token and non-string
-      tokens are never capable (SRS-584). Complexity: O(1). No side effects.
-    @satisfies SRS-584, SRS-585
+    @satisfies SRS-584, SRS-585, SRS-784
     """
     if not isinstance(module, str) or module.strip().lower() != "command":
         return False
-    return isinstance(cmd, str) and cmd.strip().lower() in STATIC_CHECK_DIR_SCAN_COMMANDS
+    return normalize_static_check_cmd_basename(cmd) in STATIC_CHECK_DIR_SCAN_COMMANDS
+
+
+def static_check_crate_scan_default(module: Any, cmd: Any = None) -> bool:
+    """!
+    @brief Resolve the default crate-scan mode of one static-check entry.
+    @details Capability table: a `Command` entry is capable exactly when the lowercased
+      basename of `cmd` is `cargo` or `dotnet`. Complexity: O(n) in `cmd` length. Side
+      effects: none.
+    @param module {Any} Raw module token; matched case-insensitively against `Command`.
+    @param cmd {Any} Raw Command `cmd` token; normalized to lowercased basename and matched
+      against `STATIC_CHECK_CRATE_SCAN_COMMANDS`.
+    @return {bool} True exactly for SRS-785 crate-scan-capable entries, False otherwise.
+    @satisfies SRS-784, SRS-785
+    """
+    if not isinstance(module, str) or module.strip().lower() != "command":
+        return False
+    return normalize_static_check_cmd_basename(cmd) in STATIC_CHECK_CRATE_SCAN_COMMANDS
+
+
+def static_check_config_scan_default(module: Any, cmd: Any = None) -> bool:
+    """!
+    @brief Resolve the default config-file-scan mode of one static-check entry.
+    @details Capability table: a `Command` entry is capable exactly when the lowercased
+      basename of `cmd` belongs to `STATIC_CHECK_CONFIG_SCAN_COMMANDS` (`tsc`). Complexity:
+      O(n) in `cmd` length. Side effects: none.
+    @param module {Any} Raw module token; matched case-insensitively against `Command`.
+    @param cmd {Any} Raw Command `cmd` token; normalized to lowercased basename and matched
+      against `STATIC_CHECK_CONFIG_SCAN_COMMANDS`.
+    @return {bool} True exactly for SRS-649 config-scan-capable entries, False otherwise.
+    @satisfies SRS-649, SRS-784
+    """
+    if not isinstance(module, str) or module.strip().lower() != "command":
+        return False
+    return normalize_static_check_cmd_basename(cmd) in STATIC_CHECK_CONFIG_SCAN_COMMANDS
 
 DEFAULT_STATIC_CHECK_CONFIG_FILENAME = "static-check-default-config.json"
 """!
@@ -238,14 +332,29 @@ def load_default_static_check_config(
 
 DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = load_default_static_check_config()
 """!
-@brief Default static-check configuration applied when the configuration stores no
-`"static-check"` entry; loaded at bootstrap from the packaged
-`static-check-default-config.json` resource (SRS-728, SRS-729); a present entry, including
-an empty object, suppresses these defaults (SRS-424, SRS-425, SRS-426, SRS-618, SRS-619,
-SRS-620, SRS-631, SRS-714 through SRS-727). Every default entry is a `Command` entry
-resolved on the user `PATH` (SRS-244, SRS-338, SRS-675).
+@brief Default static-check checker arrays loaded at bootstrap from the packaged
+`static-check-default-config.json` resource (SRS-728, SRS-729).
+@details Seeds the effective per-language `static-check` overlay merged with project-local
+overrides stored in `<prj-base>/.usereq.config` (SRS-424). Every default entry is a
+`Command` entry resolved on the user `PATH` (SRS-244, SRS-338, SRS-675).
 @satisfies SRS-424, SRS-728, SRS-729, SRS-730
 """
+
+
+def default_static_check_map() -> dict[str, dict[str, Any]]:
+    """!
+    @brief Build a fresh copy of the packaged default per-language static-check mapping.
+    @details Wraps every canonical language in `DEFAULT_STATIC_CHECK` into its SRS-781
+      enabled object (`{"enabled": "enable", "checkers": [...]}`) using deep copies so
+      callers never mutate module bootstrap data. Complexity: O(L * E) over L languages and
+      E total entries. Side effects: none.
+    @return {dict[str, dict[str, Any]]} Fresh per-language default static-check map.
+    @satisfies SRS-424, SRS-770, SRS-781
+    """
+    return {
+        lang: {"enabled": "enable", "checkers": copy.deepcopy(entries)}
+        for lang, entries in DEFAULT_STATIC_CHECK.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -286,15 +395,16 @@ class SchemaNode:
 def _entry_fields() -> tuple[SchemaNode, ...]:
     """!
     @brief Build the fixed field set of one static-check checker entry (SRS-540).
+    @details The three boolean flags declare the SRS-784 scan modes (omitted flags default
+      to `true` for capable commands and `false` otherwise); `config-scan-args` overrides
+      the command contract's default config-file invocation tokens (SRS-650, SRS-786), and
+      `config-fallback-args` overrides the SRS-653/SRS-654 batched per-file fallback tokens.
+      The legacy `config-file`/`config-args`/`file-args` fields are removed and rejected
+      (SRS-782). Complexity: O(1). Side effects: none.
     @return {tuple[SchemaNode, ...]} Ordered `module`, `cmd`, `params`, `scan-by-dir`,
       `scan-by-crate`, `scan-by-config`, `config-scan-args`, and `config-fallback-args`
       field nodes.
-    @details The three boolean flags declare the SRS-784 declarative scan modes with
-      default `false` (per-file scan); `config-scan-args` carries the project-scoped
-      invocation tokens whose SRS-786-discovered target drives the SRS-650 config-file
-      scan, and `config-fallback-args` carries the SRS-653/SRS-654 batched per-file
-      fallback parameters. The legacy `config-file`/`config-args`/`file-args` fields are
-      removed and rejected (SRS-782).
+    @satisfies SRS-540, SRS-584, SRS-585, SRS-649, SRS-782, SRS-784, SRS-785, SRS-786
     """
     return (
         SchemaNode(
@@ -333,8 +443,8 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
         SchemaNode(
             token="scan-by-dir",  # nosec B106
             kind=KIND_BOOLEAN,
-            description="Recursive directory-scan execution mode.",
-            constraints="true only for directory-scan-capable entries",
+            description="Recursive directory-scan execution mode (SRS-584, SRS-585).",
+            constraints="true only for cppcheck, eslint, gosec, ruff; defaults true when capable",
             optional=True,
             example="true",
         ),
@@ -342,7 +452,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             token="scan-by-crate",  # nosec B106
             kind=KIND_BOOLEAN,
             description="Crate-level project-unit scan execution mode (SRS-785).",
-            constraints="effective only for crate-level cmds (cargo, dotnet)",
+            constraints="effective for cargo, dotnet; defaults true when capable",
             optional=True,
             example="true",
         ),
@@ -350,7 +460,7 @@ def _entry_fields() -> tuple[SchemaNode, ...]:
             token="scan-by-config",  # nosec B106
             kind=KIND_BOOLEAN,
             description="Project configuration-file scan execution mode (SRS-649).",
-            constraints="",
+            constraints="effective for tsc; defaults true when capable",
             optional=True,
             example="true",
         ),
@@ -410,20 +520,22 @@ _STATIC_CHECK_LANGUAGE = SchemaNode(
             description="Language enablement flag; disable skips every language checker.",
             constraints="enum: enable, disable",
             non_empty=True,
+            optional=True,
             enum=("enable", "disable"),
             example="enable",
         ),
         SchemaNode(
             token="checkers",  # nosec B106
             kind=KIND_ARRAY,
-            description="Ordered static-check checker entries for the language.",
+            description="Ordered static-check checker entries for the language (may be empty).",
             type_label="Array[Dictionary]",
-            constraints="non-empty",
+            constraints="",
+            optional=True,
             item=_STATIC_CHECK_ENTRY,
         ),
     ),
 )
-"""! @brief Fixed-schema dictionary describing one static-check language object (SRS-781)."""
+"""! @brief Fixed-schema dictionary describing one static-check language object (SRS-781, SRS-791)."""
 
 CONFIG_SECTION = SchemaNode(
     token="Configuration",  # nosec B106
@@ -489,10 +601,7 @@ CONFIG_SECTION = SchemaNode(
             description="Static-check tools keyed by canonical language name.",
             type_label="Map[String, Dictionary]",
             constraints="",
-            default={
-                lang: {"enabled": "enable", "checkers": copy.deepcopy(entries)}
-                for lang, entries in DEFAULT_STATIC_CHECK.items()
-            },
+            default=default_static_check_map(),
             key_enum=STATIC_CHECK_LANGUAGES,
             item=_STATIC_CHECK_LANGUAGE,
             scope=SCOPE_PROJECT,

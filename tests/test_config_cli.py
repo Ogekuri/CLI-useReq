@@ -738,26 +738,54 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_set_scan_by_dir_true_on_incapable_entry_rejected(self) -> None:
         """!
-        @brief SRS-586: `scan-by-dir` true on an incapable entry fails without mutation.
+        @brief SRS-584/SRS-586: `scan-by-dir` true on incapable entries (`node`, `pyright`,
+          `cargo`) fails without mutation, while `gosec` is accepted.
         """
-        before = self.write_project_payload(
+        self.write_project_payload(
             {
                 "static-check": {
-                    "Python": {
+                    "Go": {
                         "enabled": "enable",
-                        "checkers": [{"module": "Command", "cmd": "node"}],
+                        "checkers": [{"module": "Command", "cmd": "gosec"}],
                     }
                 }
             }
         )
-        code, out, err = self.run_cli(
+        code, _, err = self.run_cli(
             self.prj_argv
-            + ["--set", "Configuration:static-check:Python:checkers:0:scan-by-dir", "true"]
+            + ["--set", "Configuration:static-check:Go:checkers:0:scan-by-dir", "true"]
         )
-        self.assertEqual(code, 1)
-        self.assertEqual(out, "")
-        self.assertIn("does not support directory scanning", err)
-        self.assertEqual(self.project_config_path.read_bytes(), before)
+        self.assertEqual(code, 0, err)
+        self.assertIs(
+            self.read_project_config()["static-check"]["Go"]["checkers"][0][
+                "scan-by-dir"
+            ],
+            True,
+        )
+        for incapable_cmd in ("node", "pyright", "cargo"):
+            with self.subTest(cmd=incapable_cmd):
+                before = self.write_project_payload(
+                    {
+                        "static-check": {
+                            "Python": {
+                                "enabled": "enable",
+                                "checkers": [{"module": "Command", "cmd": incapable_cmd}],
+                            }
+                        }
+                    }
+                )
+                code, out, err = self.run_cli(
+                    self.prj_argv
+                    + [
+                        "--set",
+                        "Configuration:static-check:Python:checkers:0:scan-by-dir",
+                        "true",
+                    ]
+                )
+                self.assertEqual(code, 1)
+                self.assertEqual(out, "")
+                self.assertIn("does not support directory scanning", err)
+                self.assertEqual(self.project_config_path.read_bytes(), before)
 
     def test_project_scoped_write_requires_prj_base(self) -> None:
         """! @brief SRS-772/SRS-780: project-scoped --set/--unset exit 1 without --prj-base. """
@@ -786,6 +814,71 @@ class TestConfigurationCommands(HomeTestCase):
             0,
         )
         self.assertEqual(self.read_project_config(), {})
+        self.assertFalse(self.project_config_path.exists())
+
+    def test_pi_usereq_interoperability_roundtrip(self) -> None:
+        """!
+        @brief SRS-797: round-trip `.usereq.config` interoperability with PI-useReq.
+        @details Verifies sparse per-language overlay on read, per-language default pruning
+          on write, acceptance of empty `checkers: []` and partial language objects,
+          `gosec` with `scan-by-dir: true`, directory normalization before default
+          comparison, unknown-key preservation, trailing newline, and file removal when
+          pruning leaves an empty payload (SRS-424, SRS-584, SRS-768, SRS-770, SRS-781,
+          SRS-787, SRS-788, SRS-789, SRS-791).
+        """
+        self.write_project_payload(
+            {
+                "docs-dir": "./usereq/docs/",
+                "static-check": {
+                    "Python": {"enabled": "disable", "checkers": []},
+                    "Go": {
+                        "enabled": "enable",
+                        "checkers": [
+                            {"module": "Command", "cmd": "gosec", "scan-by-dir": True}
+                        ],
+                    },
+                },
+                "custom-tool-key": {"keep": True},
+            }
+        )
+        code_rust, out_rust, err_rust = self.run_cli(
+            self.prj_argv + ["--get", "Configuration:static-check:Rust:enabled"]
+        )
+        self.assertEqual(code_rust, 0, err_rust)
+        self.assertEqual(json.loads(out_rust), "enable")
+
+        code_py, out_py, err_py = self.run_cli(
+            self.prj_argv + ["--get", "Configuration:static-check:Python"]
+        )
+        self.assertEqual(code_py, 0, err_py)
+        self.assertEqual(json.loads(out_py), {"enabled": "disable", "checkers": []})
+
+        code_set, _, err_set = self.run_cli(
+            self.prj_argv + ["--set", "Configuration:tests-dir", "./spec/"]
+        )
+        self.assertEqual(code_set, 0, err_set)
+        raw_text = self.project_config_path.read_text(encoding="utf-8")
+        self.assertTrue(raw_text.endswith("\n"))
+        stored = json.loads(raw_text)
+        self.assertNotIn("docs-dir", stored)
+        self.assertEqual(stored["tests-dir"], "spec")
+        self.assertEqual(stored["custom-tool-key"], {"keep": True})
+        self.assertEqual(sorted(stored["static-check"]), ["Go", "Python"])
+
+        self.write_project_payload({"static-check": {"Python": {"enabled": "disable"}}})
+        code_partial, out_partial, err_partial = self.run_cli(
+            self.prj_argv + ["--get", "Configuration:static-check:Python"]
+        )
+        self.assertEqual(code_partial, 0, err_partial)
+        partial_val = json.loads(out_partial)
+        self.assertEqual(partial_val["enabled"], "disable")
+        self.assertEqual(len(partial_val["checkers"]), 3)
+
+        code_unset, _, err_unset = self.run_cli(
+            self.prj_argv + ["--unset", "Configuration:static-check:Python"]
+        )
+        self.assertEqual(code_unset, 0, err_unset)
+        self.assertFalse(self.project_config_path.exists())
 
     def test_project_scoped_read_resolves_prj_base_or_defaults(self) -> None:
         """! @brief SRS-775/SRS-780: project-scoped reads use --prj-base or schema defaults. """
