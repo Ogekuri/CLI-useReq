@@ -759,9 +759,11 @@ class SourceAnalyzer:
             try:
                 tree = ast.parse("".join(lines), filename=filepath)
                 for node in ast.walk(tree):
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        if node.end_lineno is not None:
-                            python_ast_ends[node.lineno] = node.end_lineno
+                    if (
+                        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                        and node.end_lineno is not None
+                    ):
+                        python_ast_ends[node.lineno] = node.end_lineno
             except SyntaxError:
                 python_ast_ends = {}
 
@@ -814,17 +816,16 @@ class SourceAnalyzer:
                         ))
                         matched_mc = True
                         break
-                    if mc_start in ('"""', "'''"):
-                        if mc_start in after_start:
-                            elements.append(SourceElement(
-                                element_type=ElementType.COMMENT_MULTI,
-                                line_start=line_num,
-                                line_end=line_num,
-                                extract=stripped,
-                                comment_source=stripped,
-                            ))
-                            matched_mc = True
-                            break
+                    if mc_start in ('"""', "'''") and mc_start in after_start:
+                        elements.append(SourceElement(
+                            element_type=ElementType.COMMENT_MULTI,
+                            line_start=line_num,
+                            line_end=line_num,
+                            extract=stripped,
+                            comment_source=stripped,
+                        ))
+                        matched_mc = True
+                        break
 
                     in_multiline_comment = True
                     multiline_comment_start_line = line_num

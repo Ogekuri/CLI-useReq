@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """!
 @file srs_tools.py
 @brief Deterministic SRS analysis, linting, traceability, diff/impact, renumbering, context, and project init tools.
@@ -23,7 +22,11 @@ from typing import Any
 
 from .doxygen_parser import parse_doxygen_comment
 from .generate_markdown import EXT_LANG_MAP, detect_language
-from .source_analyzer import ElementType, SourceAnalyzer, _collect_element_doxygen_fields
+from .source_analyzer import (
+    ElementType,
+    SourceAnalyzer,
+    _collect_element_doxygen_fields,
+)
 
 _REQ_BULLET_RE = re.compile(
     r"^\s*[-*]\s+\*\*([A-Z]{2,10})-(\d{1,6})\*\*\s*:\s*(.*)$"
@@ -1157,13 +1160,21 @@ def init_project(
 def format_lint_text(report: dict[str, Any]) -> str:
     """!
     @brief Render an `srs-lint` report as concise human/LLM-readable text.
+    @details Formats file path, pass/fail status with requirement and finding counts,
+      all error diagnostics, and up to 50 warning diagnostics with overflow notice.
+      Complexity: O(E + min(W, 50)). Side effects: none.
+    @param report {dict[str, Any]} Structured lint report produced by `lint_srs_document`.
+    @return {str} Multi-line plain-text summary of the lint report.
+    @satisfies SRS-805
     """
     stats = report["stats"]
     lines = [
         f"SRS Lint: {report['file']}",
-        f"Status: {'OK' if report['ok'] else 'FAIL'} "
-        f"(requirements={stats['total_requirements']}, active={stats['active_requirements']}, "
-        f"errors={stats['error_count']}, warnings={stats['warning_count']})",
+        (
+            f"Status: {'OK' if report['ok'] else 'FAIL'} "
+            f"(requirements={stats['total_requirements']}, active={stats['active_requirements']}, "
+            f"errors={stats['error_count']}, warnings={stats['warning_count']})"
+        ),
     ]
     if report["errors"]:
         lines.append("\nErrors:")

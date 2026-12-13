@@ -118,10 +118,8 @@ def _strip_comment_delimiters(text: str) -> str:
     for q in ('"""', "'''"):
         if raw_stripped.startswith(q):
             raw_stripped = raw_stripped[len(q):]
-            if raw_stripped.startswith('!'):
-                raw_stripped = raw_stripped[1:]
-            if raw_stripped.endswith(q):
-                raw_stripped = raw_stripped[:-len(q)]
+            raw_stripped = raw_stripped.removeprefix('!')
+            raw_stripped = raw_stripped.removesuffix(q)
             text = raw_stripped
             break
 

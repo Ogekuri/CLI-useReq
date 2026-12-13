@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """!
 @file test_srs_tools_and_upgrades.py
 @brief Unit and integration tests for deterministic SRS tooling and Phase 1-3 CLI-useReq upgrades.
@@ -341,6 +340,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
 
     def test_bundled_prompts_install_and_check_clean(self, tmp_path: Path, monkeypatch: Any) -> None:
         import re
+
         import yaml
 
         monkeypatch.setenv("HOME", str(tmp_path))
