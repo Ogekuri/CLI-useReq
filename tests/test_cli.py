@@ -350,19 +350,17 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertNotIn("%%GUIDELINES_PATH%%", content)
         self.assertNotIn("%%GUIDELINES_FILES%%", content)
         self.assertNotIn("%%TEMPLATE_PATH%%", content)
-        self.assertIn("src/usereq/resources/guidelines", content)
         self.assertIn("src/usereq/resources/templates", content)
+        self.assertNotIn("templates//", content)
 
     def test_directory_tokens_use_schema_defaults(self) -> None:
-        """SRS-500/SRS-501/SRS-502/SRS-503: install renders the schema default directory values."""
+        """SRS-500/SRS-501/SRS-502/SRS-503: install renders packaged prompts cleanly with no leftover tokens."""
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%DOC_PATH%%", content)
         self.assertNotIn("%%SRC_PATHS%%", content)
         self.assertNotIn("%%TEST_PATH%%", content)
-        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
-        self.assertIn("{{PRJ_BASE}}/src/", content)
-        self.assertIn("{{PRJ_BASE}}/tests/", content)
+        self.assertNotIn("%%ARGS%%", content)
         self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
         self.assertNotIn("templates//", content)
 
@@ -745,17 +743,49 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         self.assertEqual(config["src-dir"], ["src"])
         self.assertEqual(config["tests-dir"], "tests")
 
+    def _make_synthetic_resource_root(self) -> Path:
+        """Build an isolated RESOURCE_ROOT containing a prompt using all directory/resource tokens."""
+        root = Path(tempfile.mkdtemp(prefix="usereq-res-tokens-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        shutil.copytree(cli.RESOURCE_ROOT / "guidelines", root / "guidelines")
+        shutil.copytree(cli.RESOURCE_ROOT / "templates", root / "templates")
+        prompts = root / "prompts"
+        prompts.mkdir()
+        (prompts / "analyze.md").write_text(
+            "---\n"
+            'description: "Synthetic token test prompt."\n'
+            'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+            "metadata:\n"
+            '  version: "0.41.0"\n'
+            "---\n"
+            "Guidelines: %%GUIDELINES_PATH%% (%%GUIDELINES_FILES%%)\n"
+            "Templates: %%TEMPLATE_PATH%%/Execution_Protocol_Common.md\n"
+            "Docs: %%DOC_PATH%%/REQUIREMENTS.md\n"
+            "Src: {{PRJ_BASE}}/%%SRC_PATHS%%\n"
+            "Tests: {{PRJ_BASE}}/%%TEST_PATH%%\n"
+            "Args: %%ARGS%%\n",
+            encoding="utf-8",
+        )
+        return root
+
     def test_install_substitutes_directory_tokens_with_defaults(self) -> None:
-        """SRS-500/SRS-501/SRS-503: install renders default directory tokens."""
-        self.run_cli(["--enable", "claude", "install"])
+        """SRS-500/SRS-501/SRS-503: install renders default directory tokens without nested backticks."""
+        synthetic_root = self._make_synthetic_resource_root()
+        with patch.object(cli, "RESOURCE_ROOT", synthetic_root):
+            self.run_cli(["--enable", "claude", "install"])
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%DOC_PATH%%", content)
         self.assertNotIn("%%SRC_PATHS%%", content)
         self.assertNotIn("%%TEST_PATH%%", content)
+        self.assertNotIn("%%GUIDELINES_PATH%%", content)
+        self.assertNotIn("%%GUIDELINES_FILES%%", content)
+        self.assertNotIn("%%TEMPLATE_PATH%%", content)
         self.assertIn("usereq/docs/REQUIREMENTS.md", content)
         self.assertIn("{{PRJ_BASE}}/src/", content)
+        self.assertIn("{{PRJ_BASE}}/tests/", content)
         self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
+        self.assertNotIn("templates//", content)
 
     def test_directory_tokens_render_default_lexical_values(self) -> None:
         """SRS-500/SRS-506/SRS-507: schema default directory values render without resolution."""
@@ -766,8 +796,10 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         (self.HOME / "real-docs").mkdir()
         (self.HOME / "docs").symlink_to(self.HOME / "real-docs")
         cli.update_directory_config(project, "docs", "tests", ["src"])
+        synthetic_root = self._make_synthetic_resource_root()
         # Act
-        self.run_cli(["--enable", "claude", "install"])
+        with patch.object(cli, "RESOURCE_ROOT", synthetic_root):
+            self.run_cli(["--enable", "claude", "install"])
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         # Assert
@@ -2006,14 +2038,34 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         self.write_project_config(
             {"docs-dir": "docs", "src-dir": ["lib"], "tests-dir": "unit-tests"}
         )
+        synthetic_root = Path(tempfile.mkdtemp(prefix="usereq-res-local-"))
+        self.addCleanup(shutil.rmtree, synthetic_root, ignore_errors=True)
+        shutil.copytree(cli.RESOURCE_ROOT / "guidelines", synthetic_root / "guidelines")
+        shutil.copytree(cli.RESOURCE_ROOT / "templates", synthetic_root / "templates")
+        prompts = synthetic_root / "prompts"
+        prompts.mkdir()
+        (prompts / "analyze.md").write_text(
+            "---\n"
+            'description: "Synthetic token test prompt."\n'
+            'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+            "metadata:\n"
+            '  version: "0.41.0"\n'
+            "---\n"
+            "Docs: %%DOC_PATH%%/REQUIREMENTS.md\n"
+            "Src: {{PRJ_BASE}}/%%SRC_PATHS%%\n"
+            "Tests: {{PRJ_BASE}}/%%TEST_PATH%%\n",
+            encoding="utf-8",
+        )
         self.run_cli(["--enable", "claude"])
-        self.assertEqual(self.run_cli(["install"]), 0)
+        with patch.object(cli, "RESOURCE_ROOT", synthetic_root):
+            self.assertEqual(self.run_cli(["install"]), 0)
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertIn("usereq/docs/REQUIREMENTS.md", content)
         self.assertIn("{{PRJ_BASE}}/src/", content)
         self.assertIn("{{PRJ_BASE}}/tests/", content)
         self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
+        self.assertNotIn("unit-tests", content)
 
 
 class TestPrjBaseRequirements(HomeIsolatedTestCase):
@@ -3449,9 +3501,10 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
     """SRS-751..SRS-754, SRS-765: version and compatibility propagation into SKILL.md."""
 
     def test_installed_skills_carry_version_and_running_cli_version(self) -> None:
-        """expected_output: every SKILL.md front matter holds the prompt `version` entry
-        verbatim and `cli-usereq: "<running version>"`; no residual
-        `%%CLIUSEREQVERSION%%` token remains (SRS-751, SRS-752, SRS-753, SRS-765).
+        """expected_output: every SKILL.md front matter holds the prompt version and
+        compatibility entries verbatim after `%%CLIUSEREQVERSION%%` substitution, and
+        `read_skill_version_pair` resolves `(prompt_version, cli_version)` (SRS-751,
+        SRS-752, SRS-753, SRS-765, SRS-809).
         """
         # Arrange: one enabled provider and one installation run.
         cli_version = cli.load_package_version()
@@ -3466,28 +3519,32 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
                     encoding="utf-8"
                 )
             )[0]
-            version_block = cli.extract_frontmatter_entry(prompt_front, "version")
-            compatibility_block = cli.extract_frontmatter_entry(
-                prompt_front, "compatibility"
-            )
-            self.assertTrue(version_block, "bundled prompts must declare version")
+            expected_prompt_ver = cli.read_skill_version_pair(prompt_front)[0]
+            self.assertTrue(expected_prompt_ver, "bundled prompts must declare version")
+            expected_tail: list[str] = []
+            for key in ("version", "compatibility", "metadata"):
+                block = cli.extract_frontmatter_entry(prompt_front, key)
+                if block:
+                    expected_tail.extend(
+                        block.replace("%%CLIUSEREQVERSION%%", cli_version).splitlines()
+                    )
             self.assertTrue(
-                compatibility_block, "bundled prompts must declare compatibility"
+                expected_tail, "bundled prompts must declare compatibility/metadata"
             )
             skill = self.HOME / ".pi" / "agent" / "skills" / f"req-{prompt}" / "SKILL.md"
             content = skill.read_text(encoding="utf-8")
             self.assertNotIn("%%CLIUSEREQVERSION%%", content)
-            lines = cli.extract_frontmatter(content)[0].splitlines()
-            # SRS-368: name and description stay first; SRS-752/SRS-753: version and
-            # compatibility follow verbatim after the SRS-751 substitution.
+            installed_front = cli.extract_frontmatter(content)[0]
+            lines = installed_front.splitlines()
+            # SRS-368: name and description stay first; SRS-752/SRS-753/SRS-809:
+            # version, compatibility, and metadata follow verbatim after substitution.
             self.assertEqual(lines[0], f"name: req-{prompt}")
             self.assertTrue(lines[1].startswith('description: "'))
-            self.assertEqual(lines[2], version_block)
+            self.assertEqual(lines[2:], expected_tail)
             self.assertEqual(
-                lines[3:],
-                compatibility_block.replace("%%CLIUSEREQVERSION%%", cli_version).splitlines(),
+                cli.read_skill_version_pair(installed_front),
+                (expected_prompt_ver, cli_version),
             )
-            self.assertEqual(lines[4], f'  cli-usereq: "{cli_version}"')
 
 
 class TestSkillCheckAnomalies(HomeIsolatedTestCase):
@@ -3614,16 +3671,15 @@ class TestCheckCommand(HomeIsolatedTestCase):
         prompt_front = cli.extract_frontmatter(
             (cli.RESOURCE_ROOT / "prompts" / "flowchart.md").read_text(encoding="utf-8")
         )[0]
-        version_line = cli.extract_frontmatter_entry(prompt_front, "version")
+        flowchart_version = cli.read_skill_version_pair(prompt_front)[0]
         rewritten_frontmatter = frontmatter.replace(
-            version_line, 'version: "0.0.1"', 1
+            f'version: "{flowchart_version}"', 'version: "0.0.1"', 1
         )
         skill.write_text(
             f"---\n{rewritten_frontmatter}\n---\n{body}",
             encoding="utf-8",
         )
         cli_version = cli.load_package_version()
-        flowchart_version = cli.read_skill_version_pair(prompt_front)[0]
         # Act
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["check"])

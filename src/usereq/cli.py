@@ -1134,14 +1134,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub = subparsers.add_parser(
         "srs-renumber",
         parents=[base_options],
-        usage="req srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--no-preserve-prefixes] [--json]",
+        usage="req srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--preserve-prefixes | --no-preserve-prefixes] [--json]",
         help=(
             "Deterministically renumber REQUIREMENTS.md IDs and internal cross-references, optionally synchronizing @satisfies tags in code/tests."
         ),
     )
     sub.add_argument("--apply", action="store_true", default=False, help="Write updated REQUIREMENTS.md to disk (default: dry-run).")
     sub.add_argument("--update-code", action="store_true", default=False, help="Also update @satisfies tags in src-dir and tests-dir (requires --apply).")
-    sub.add_argument("--no-preserve-prefixes", action="store_true", default=False, help="Unify all IDs under the dominant prefix instead of preserving per-prefix sequences.")
+    sub.add_argument(
+        "--preserve-prefixes",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Preserve per-prefix numbering sequences (default: enabled; pass --no-preserve-prefixes to unify under the dominant prefix).",
+    )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
     return parser
 
@@ -6281,7 +6286,7 @@ def run_srs_renumber(args: Namespace) -> int:
             str(cfg["tests-dir"]),
             apply=bool(getattr(args, "apply", False)),
             update_code=bool(getattr(args, "update_code", False)),
-            preserve_prefixes=not bool(getattr(args, "no_preserve_prefixes", False)),
+            preserve_prefixes=bool(getattr(args, "preserve_prefixes", True)),
         )
     except ValueError as exc:
         raise ReqError(f"Error: {exc}", 1)

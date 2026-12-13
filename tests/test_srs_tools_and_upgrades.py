@@ -16,6 +16,7 @@ import os
 import shlex
 import subprocess  # nosec B404
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from usereq import cli
@@ -317,3 +318,47 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         sa.enrich(c_els, "c", str(c_file))
         assert any(e.element_type == ElementType.FUNCTION and e.name == "create_node" for e in c_els)  # nosec B101
         assert not any(e.element_type == ElementType.STRUCT for e in c_els)  # nosec B101
+
+    def test_srs_renumber_preserve_prefixes_cli_flags(self, tmp_path: Path) -> None:
+        proj = _make_sample_srs_project(tmp_path)
+        args_pos = cli.parse_args(
+            [
+                f"--prj-base={proj}",
+                "srs-renumber",
+                "--apply",
+                "--update-code",
+                "--preserve-prefixes",
+                "--json",
+            ]
+        )
+        assert args_pos.preserve_prefixes is True  # nosec B101
+        args_neg = cli.parse_args(
+            [f"--prj-base={proj}", "srs-renumber", "--no-preserve-prefixes", "--json"]
+        )
+        assert args_neg.preserve_prefixes is False  # nosec B101
+        args_default = cli.parse_args([f"--prj-base={proj}", "srs-renumber", "--json"])
+        assert args_default.preserve_prefixes is True  # nosec B101
+
+    def test_bundled_prompts_install_and_check_clean(self, tmp_path: Path, monkeypatch: Any) -> None:
+        import re
+        import yaml
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USEREQ_NO_UPDATE_CHECK", "1")
+        assert cli.main(["--enable", "pi", "--enable", "claude", "install"]) == 0  # nosec B101
+        assert cli.main(["check"]) == 0  # nosec B101
+        prompts_dir = cli.RESOURCE_ROOT / "prompts"
+        expected_stems = sorted(p.stem for p in prompts_dir.glob("*.md"))
+        assert len(expected_stems) == 17  # nosec B101
+        cli_ver = cli.load_package_version()
+        for stem in expected_stems:
+            skill_file = tmp_path / ".pi" / "agent" / "skills" / f"req-{stem}" / "SKILL.md"
+            text = skill_file.read_text(encoding="utf-8")
+            assert not re.search(r"%%[A-Z0-9_]+%%", text), f"Unresolved token in {stem}"  # nosec B101
+            assert "templates//" not in text, f"Double slash in {stem}"  # nosec B101
+            fm_raw, _ = cli.extract_frontmatter(text)
+            parsed = yaml.safe_load(fm_raw)
+            assert parsed["name"] == f"req-{stem}"  # nosec B101
+            assert ".usereq.conf" in parsed["description"]  # nosec B101
+            assert len(parsed["description"]) <= 1024  # nosec B101
+            assert cli.read_skill_version_pair(fm_raw)[1] == cli_ver  # nosec B101

@@ -712,7 +712,7 @@ No explicit performance optimizations identified.
 - **SRS-805**: MUST provide an `srs-lint --prj-base PRJ_BASE [--max-words N] [--json]` subcommand that validates `REQUIREMENTS.md` for H1 title, unique IDs, RFC 2119 keywords, banned `shall`, unfilled placeholders, broken cross-references, word count, ID order, and empty sections.
 - **SRS-806**: MUST provide a `trace --prj-base PRJ_BASE [--summary] [--json]` subcommand that maps `REQUIREMENTS.md` IDs to `@satisfies` tags across `src-dir` and `tests-dir`, reporting uncovered IDs, dangling `@satisfies`, and tombstoned references.
 - **SRS-807**: MUST provide `srs-diff --prj-base PRJ_BASE [--base REF] [--json]` and `impact --prj-base PRJ_BASE REQ_ID... [--json]` subcommands that map added, modified, removed, or queried requirement IDs to impacted source and test symbols.
-- **SRS-808**: MUST provide an `srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--no-preserve-prefixes] [--json]` subcommand that performs deterministic swap-safe ID renumbering and optional `@satisfies` synchronization across source and test files.
+- **SRS-808**: MUST provide an `srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--preserve-prefixes | --no-preserve-prefixes] [--json]` subcommand that performs deterministic swap-safe ID renumbering and optional `@satisfies` synchronization across source and test files.
 
 ### 7.3 Installer, Static-Check, and Analysis Enhancements
 - **SRS-809**: MUST prefer frontmatter `description` over `usage` when generating `SKILL.md`, support both mapping and Agent Skills string `compatibility` formats, render clean directory/template tokens without nested backticks or double slashes, and prune obsolete `req-*` skills on `install`.
