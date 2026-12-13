@@ -523,6 +523,7 @@ side_effect=http_error,
                 "install",
                 cli.TOOL_PROGRAM_NAME,
                 "--upgrade",
+                "--refresh",
             ],
             check=False,
         )
@@ -531,7 +532,9 @@ side_effect=http_error,
         """Standard --upgrade must run the plain install/update process (SRS-343, SRS-508).
 
         Without --force and with a registry-sourced installation no uv forcing option
-        (--force, --reinstall, --refresh) may appear in the executed command.
+        (--force, --reinstall) may appear in the executed command; --refresh is not a
+        forcing option (it revalidates cached index data without forcing download or
+        reinstallation) and is asserted by the cached-index reproducer test.
         """
         # Arrange
         result_mock = MagicMock(returncode=0)
@@ -547,7 +550,30 @@ side_effect=http_error,
         command = run_mock.call_args.args[0]
         self.assertNotIn("--force", command)
         self.assertNotIn("--reinstall", command)
-        self.assertNotIn("--refresh", command)
+
+    def test_upgrade_command_refreshes_cached_index_data(self) -> None:
+        """Default --upgrade must refresh cached uv index data before resolution (SRS-343, SRS-440).
+
+        UUT: run_upgrade. Level 1: depends only on mocked subprocess.run and the
+        installed-source probe.
+        uv re-resolves the requirement through cached simple-index HTTP data, so a freshly
+        published release is missed and the first --upgrade invocation reinstalls the stale
+        resolved version; the command must carry --refresh so resolution always reads fresh
+        PyPI index data and one invocation installs the latest published version.
+        """
+        # Arrange
+        result_mock = MagicMock(returncode=0)
+
+        # Act
+        with (
+            patch("usereq.cli._installed_tool_uses_registry_source", return_value=True),
+            patch("usereq.cli.subprocess.run", return_value=result_mock) as run_mock,
+        ):
+            cli.run_upgrade()
+
+        # Assert
+        command = run_mock.call_args.args[0]
+        self.assertIn("--refresh", command)
 
     def test_upgrade_command_with_force_reinstalls_completely(self) -> None:
         """--upgrade --force must force download and full reinstallation (SRS-509)."""
@@ -746,7 +772,8 @@ side_effect=http_error,
         UUT: run_upgrade. Level 1: installed-source probe and subprocess.run are mocked.
         A `--develop` installation records a git requirement, so `uv tool install <pkg>
         --upgrade` re-resolves that git source and never installs (or downgrades to) the
-        production PyPI release; the command must force the PyPI replacement.
+        production PyPI release; the command must carry `--refresh` (fresh index data) and
+        force the PyPI replacement.
         """
         # Arrange
         result_mock = MagicMock(returncode=0)
@@ -766,6 +793,7 @@ side_effect=http_error,
                 "install",
                 cli.TOOL_PROGRAM_NAME,
                 "--upgrade",
+                "--refresh",
                 "--force",
             ],
             check=False,
@@ -783,7 +811,7 @@ side_effect=http_error,
 
         # Assert
         manual_command = mock_stdout.getvalue()
-        self.assertIn("--upgrade --force", manual_command)
+        self.assertIn("--upgrade --refresh --force", manual_command)
 
     def test_installed_tool_uses_registry_source_detects_git_receipt(self) -> None:
         """Installed-source probe must detect a git requirement recorded by `--develop` (SRS-440)."""

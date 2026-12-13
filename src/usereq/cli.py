@@ -1177,17 +1177,22 @@ def run_upgrade(use_github: bool = False, force: bool = False) -> None:
     @param force {bool} When True, append `--force --reinstall --refresh` so uv re-downloads
         the package and fully reinstalls it (`--upgrade --force`, SRS-508, SRS-509, SRS-510).
     @details Builds the standard `uv tool install cli-usereq` command against the PyPI index
-    by default (SRS-343); without `force` no forcing option is passed so the standard
-    install/update process runs unchanged, and `--upgrade` is appended so uv resolves and
-    installs the latest PyPI version instead of reusing the already-installed tool version.
-    When the installed tool requirement does not resolve from the PyPI index (for example an
-    installation produced by `--upgrade --develop`), `--upgrade` alone re-resolves that
+    by default (SRS-343); without `force` no forcing option (`--force`, `--reinstall`) is
+    passed so the standard install/update process runs unchanged, and `--upgrade --refresh` is
+    appended so uv revalidates cached index data, resolves and
+    installs the latest PyPI version instead of reusing the already-installed tool version;
+    without `--refresh` the resolution could be served from cached simple-index HTTP data and
+    the first invocation would reinstall the stale resolved version instead of the latest
+    published release (SRS-343, SRS-440). When the installed tool requirement does not resolve
+    from the PyPI index (for example an installation produced by
+    `--upgrade --develop`), `--upgrade` alone re-resolves that
     non-registry source and never installs the production release, so
     `_installed_tool_uses_registry_source()` decides whether the single uv option `--force`
     must be appended: forcing makes uv discard the recorded git/URL/path requirement and
     install the PyPI distribution, which restores the production channel and downgrades when
     the production version is older (SRS-440). On a registry-sourced installation the command
-    stays byte-identical to the SRS-343 form. When `force` is True the command becomes the
+    keeps the SRS-343 base form `uv tool install cli-usereq` plus only the upgrade and cache
+    freshness options `--upgrade --refresh`. When `force` is True the command becomes the
     forced reinstallation form `uv tool install cli-usereq --force --reinstall --refresh`
     (SRS-509). When `use_github` is True, resolves the latest GitHub release tag through
     `_resolve_github_upgrade_tag()` (SRS-451) and appends
@@ -1216,7 +1221,7 @@ def run_upgrade(use_github: bool = False, force: bool = False) -> None:
     if force:
         command += ["--force", "--reinstall", "--refresh"]
     elif not use_github:
-        command += ["--upgrade"]
+        command += ["--upgrade", "--refresh"]
         if not _installed_tool_uses_registry_source():
             command += ["--force"]
     if use_github:
