@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.81.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.80.0..v0.81.0) - 2026-12-13
+### 🐛  Bug Fixes
+- Resolve ruff lint violations blocking pre-release-check [useReq] *(static-check)*
+  Replace conditional prefix/suffix slicing with str.removeprefix/removesuffix in doxygen_parser.py (FURB188), merge nested conditionals in source_analyzer.py (SIM102), remove non-executable shebangs and fix import formatting and implicit string concatenation in srs_tools.py and test_srs_tools_and_upgrades.py (EXE001, I001, ISC004), complete Doxygen documentation on format_lint_text, and regenerate REFERENCES.md.
+- align srs-renumber --preserve-prefixes and skill tests with CLI-Prompts v0.41.0 [useReq] *(cli)*
+
+### 🚜  Changes
+- Update bundled prompts from v0.39.1 to v0.41.0 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.39.1 to v0.41.0.
+- add deterministic SRS tools and upgrade analyzer, installer, and static-check [useReq] *(core)*
+  Add deterministic SRS subcommands (context, init, srs-lint, trace, srs-diff, impact, srs-renumber) and SRS-803..SRS-814 requirements. Fix skill frontmatter description/compatibility handling, nested backticks, double slashes, obsolete skill pruning, and uninstall --all. Harden static-check against filename shell injection, anchor per-file cwd to --prj-base, normalize fixture-only crate failures, and add --changed/--since/--lang filtering. Upgrade source_analyzer (Python AST spans, multiline signatures, 33 extensions, multi-language fixes), doxygen_parser, AST-safe Python compress, compact/trace-indexed markdown, git-wt-delete/create/name/check, and tests.
+
 ## [0.80.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.80.0) - 2026-12-13
 ### ⛰️  Features
 - Add .usereq.config file.
@@ -2082,6 +2094,7 @@
 - \[0.78.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.78.0
 - \[0.79.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.0
 - \[0.80.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.80.0
+- \[0.81.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.81.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2162,3 +2175,4 @@
 [0.78.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0
 [0.79.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0
 [0.80.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.80.0
+[0.81.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.80.0..v0.81.0
