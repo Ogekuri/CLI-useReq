@@ -120,7 +120,7 @@ def get_global_config_path() -> Path:
 def get_project_config_path(project_base: Path) -> Path:
     """!
     @brief Resolve the project-local configuration file path.
-    @details Composes `<project_base>/.usereq.config` lexically from the validated
+    @details Composes `<project_base>/.usereq.conf` lexically from the validated
     `--prj-base` project base; existence is never tested here. The file persists all
     project-scoped keys `docs-dir`, `tests-dir`, `src-dir`, and `static-check`, saving
     missing defaults automatically on read and write while preserving pre-existing values
@@ -455,7 +455,7 @@ def build_parser() -> argparse.ArgumentParser:
     static-check entry installation, and never requires ``--prj-base`` (SRS-621..SRS-628).
     Directory and static-check configuration is project-scoped: ``set-*-dir`` and the
     static-check configuration flags require ``--prj-base`` and persist in
-    ``<prj-base>/.usereq.config`` (SRS-769, SRS-772). Skill lifecycle subcommands
+    ``<prj-base>/.usereq.conf`` (SRS-769, SRS-772). Skill lifecycle subcommands
     (``install``, ``uninstall``, ``show``, ``check``) operate on project-level CLI
     skills directories under ``--prj-base`` and require ``--prj-base`` before or after
     the subcommand token (SRS-381, SRS-396, SRS-447, SRS-755, SRS-773).
@@ -481,7 +481,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         dest="prj_base",
         help=(
-            "Absolute project base directory holding the project-local .usereq.config "
+            "Absolute project base directory holding the project-local .usereq.conf "
             "file (docs-dir, tests-dir, src-dir, static-check) and project-level CLI "
             "skills directories. Required for install, uninstall, show, check, docs-check, "
             "git-wt-create, set-*-dir, --enable/--disable/--reset-static-check, "
@@ -511,7 +511,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Print the current configuration tree; with PATH, print only that "
             "canonical subtree or parameter. Project-scoped parameters resolve "
-            "from --prj-base/.usereq.config when --prj-base is supplied."
+            "from --prj-base/.usereq.conf when --prj-base is supplied."
         ),
     )
     parser.add_argument(
@@ -554,7 +554,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="config_get",
         help=(
             "Print the JSON value stored at the canonical configuration PATH; "
-            "project-scoped parameters resolve from --prj-base/.usereq.config "
+            "project-scoped parameters resolve from --prj-base/.usereq.conf "
             "when --prj-base is supplied."
         ),
     )
@@ -567,7 +567,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Validate and store VALUE at the canonical configuration PATH; "
             "project-scoped paths require --prj-base and persist in "
-            "<prj-base>/.usereq.config."
+            "<prj-base>/.usereq.conf."
         ),
     )
     parser.add_argument(
@@ -644,7 +644,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Configure a static-check tool for a language in "
-            "<prj-base>/.usereq.config; requires --prj-base. "
+            "<prj-base>/.usereq.conf; requires --prj-base. "
             "SPEC format: LANG=MODULE[,CMD[,PARAM...]]. "
             "MODULE: Command (the only module; case-insensitive). "
             "LANG: Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, "
@@ -663,7 +663,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="disable_static_check",
         help=(
             "Disable configured static-check entries in "
-            "<prj-base>/.usereq.config; requires --prj-base. "
+            "<prj-base>/.usereq.conf; requires --prj-base. "
             "SPEC format: LANG=MODULE[,CMD[,PARAM...]] removes the exact matching "
             "entry; bare LANG sets enabled to disable with an empty checkers list."
         ),
@@ -675,7 +675,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="reset_static_check",
         help=(
             "Reset the static-check configuration for all canonical languages in "
-            "<prj-base>/.usereq.config to the packaged default configuration; "
+            "<prj-base>/.usereq.conf to the packaged default configuration; "
             "requires --prj-base."
         ),
     )
@@ -2155,7 +2155,7 @@ def _project_payload_missing_defaults(raw: Mapping[str, Any]) -> bool:
       and verifies that every canonical language in `DEFAULT_STATIC_CHECK` exists inside
       `"static-check"` as a mapping with both `"enabled"` and `"checkers"` (SRS-771, SRS-791,
       SRS-798, SRS-799). Complexity: O(L) over 20 canonical languages. Side effects: none.
-    @param raw {Mapping[str, Any]} Raw JSON object read from `<prj-base>/.usereq.config`.
+    @param raw {Mapping[str, Any]} Raw JSON object read from `<prj-base>/.usereq.conf`.
     @return {bool} True when at least one canonical project parameter or language field is absent.
     @satisfies SRS-771, SRS-791, SRS-798, SRS-799
     """
@@ -2212,7 +2212,7 @@ def _sync_project_payload(
     raw: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """!
-    @brief Read `<prj-base>/.usereq.config` and persist any missing hardcoded defaults.
+    @brief Read `<prj-base>/.usereq.conf` and persist any missing hardcoded defaults.
     @details Validates existing JSON/object structure via `_read_project_payload` (exit 11 on
       malformed JSON, SRS-790) and validates any stored `"static-check"` section via
       `validate_static_check_config` (exit 1 on SRS-781/SRS-782 violations) BEFORE writing so
@@ -2269,14 +2269,14 @@ def _sync_project_payload(
 
 def load_full_config(project_base: Path) -> dict:
     """!
-    @brief Load ALL parameters stored in `<prj-base>/.usereq.config`, backfilling missing defaults.
-    @details Reads `<project_base>/.usereq.config`, validates stored structure, persists any
+    @brief Load ALL parameters stored in `<prj-base>/.usereq.conf`, backfilling missing defaults.
+    @details Reads `<project_base>/.usereq.conf`, validates stored structure, persists any
       missing hardcoded project defaults without altering pre-existing values or rewriting
       complete files (SRS-771, SRS-798, SRS-799), and returns the full dictionary including
       unknown keys (SRS-310, SRS-789). Complexity: O(K + L + E). Side effects: at most one
       atomic write when defaults are missing.
     @param project_base {Path} Absolute project base resolved from `--prj-base`.
-    @return {dict} Full dictionary of every key-value pair in `<project_base>/.usereq.config`.
+    @return {dict} Full dictionary of every key-value pair in `<project_base>/.usereq.conf`.
     @throws {ReqError} Exit 11 on invalid JSON/non-object/write failure; exit 1 on `static-check` schema error.
     @satisfies SRS-310, SRS-768, SRS-771, SRS-789, SRS-798, SRS-799
     """
@@ -2301,7 +2301,7 @@ def save_config(
       `"static-check"`; preserved unchanged when falsy (or filled from packaged defaults when absent).
     @param providers Optional list of provider names to persist under the `"providers"`
       key of the user-global file (SRS-279).
-    @details Read-modify-write of `<prj-base>/.usereq.config`: replaces `docs-dir`, `tests-dir`,
+    @details Read-modify-write of `<prj-base>/.usereq.conf`: replaces `docs-dir`, `tests-dir`,
       `src-dir`, and `static-check` (when supplied), preserves every other stored
       project-scoped key and unknown key, and persists all canonical project defaults
       including all 20 `static-check` languages without omitting default-equal values
@@ -2333,7 +2333,7 @@ def update_directory_config(
 ) -> None:
     """!
     @brief Persist one or more directory configuration keys while preserving unrelated keys.
-    @details Loads the existing raw payload of `<prj-base>/.usereq.config` when present,
+    @details Loads the existing raw payload of `<prj-base>/.usereq.conf` when present,
       replaces only the supplied directory keys, fills missing canonical project defaults,
       and atomically writes the complete project configuration without omitting default-equal
       values (SRS-394, SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-798).
@@ -2360,11 +2360,11 @@ def update_directory_config(
 def load_config(project_base: Path | None) -> dict[str, str | list[str]]:
     """!
     @brief Loads directory parameters from the project-local configuration file.
-    @details Reads `<prj-base>/.usereq.config`; when `project_base` is None, every key falls
+    @details Reads `<prj-base>/.usereq.conf`; when `project_base` is None, every key falls
       back to its in-memory default (`usereq/docs`, `tests`, `src`) (SRS-359, SRS-361,
       SRS-362). When `project_base` is provided, validates present directory values first so
       invalid files fail with `ReqError` exit 11 without mutation (SRS-799), then persists any
-      missing hardcoded project defaults into `<prj-base>/.usereq.config` without altering
+      missing hardcoded project defaults into `<prj-base>/.usereq.conf` without altering
       pre-existing values (SRS-771, SRS-798). Present values are normalized via
       `normalize_relative_dir` (SRS-788). Project-scoped keys are never read from the
       user-global file (SRS-388) and `--prj-base`/`--git-base` are never read from any file
@@ -2420,7 +2420,7 @@ def load_static_check_from_config(
 ) -> dict:
     """!
     @brief Load the effective `"static-check"` overlay merged over packaged defaults.
-    @details Reads `<prj-base>/.usereq.config` through `_read_project_payload` so malformed
+    @details Reads `<prj-base>/.usereq.conf` through `_read_project_payload` so malformed
       JSON or non-object files raise `ReqError` with exit code 11 without mutation (SRS-790,
       SRS-799). Seeds from `default_static_check_map()` (all 20 packaged defaults, SRS-424)
       and overlays each stored per-language entry validated through
@@ -2428,14 +2428,14 @@ def load_static_check_from_config(
       the language's packaged default and an omitted `"enabled"` derives `"enable"` if
       non-empty else `"disable"` (SRS-791). When `project_base` is provided and
       `persist_missing` is True, backfills any missing project defaults (including absent
-      file or absent canonical languages) into `<prj-base>/.usereq.config` without altering
+      file or absent canonical languages) into `<prj-base>/.usereq.conf` without altering
       pre-existing values (SRS-771, SRS-798, SRS-799). The user-global file is never
       consulted (SRS-388). Complexity: O(L + E). Side effects: filesystem read and at most
       one atomic write when `persist_missing` is True and defaults are missing.
     @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or
       None when no project context exists (`audit` without `--prj-base`).
     @param persist_missing {bool} When True and `project_base` is provided, persist missing
-      project defaults back to `<prj-base>/.usereq.config`.
+      project defaults back to `<prj-base>/.usereq.conf`.
     @return {dict} Effective mapping of canonical language name to
       `{"enabled": "enable"|"disable", "checkers": list[dict]}`.
     @throws {ReqError} Exit 11 on invalid JSON/non-object file (SRS-790); exit 1 on
@@ -2581,7 +2581,7 @@ def _read_project_payload(project_base: Path) -> dict:
     """!
     @brief Read the raw project-local configuration payload without key filtering.
     @param project_base {Path} Absolute project base resolved from `--prj-base`.
-    @return {dict} Raw JSON dictionary stored in `<project_base>/.usereq.config`; empty dict
+    @return {dict} Raw JSON dictionary stored in `<project_base>/.usereq.conf`; empty dict
       when the file is absent (SRS-771).
     @throws {ReqError} Raised when the file holds invalid JSON or is not a JSON object
       (exit code 11).
@@ -2695,13 +2695,13 @@ def apply_enable_static_check_specs(project_base: Path, specs: list[str]) -> Non
       appends only non-duplicate `(language, module, cmd, params)` tuples (SRS-301), preserves
       unrelated keys (SRS-401, SRS-789), and persists the complete project configuration
       (including all 20 canonical languages and missing project defaults) to
-      `<prj-base>/.usereq.config` in one atomic write (SRS-248, SRS-768, SRS-770, SRS-798).
+      `<prj-base>/.usereq.conf` in one atomic write (SRS-248, SRS-768, SRS-770, SRS-798).
       Complexity: O(S + L + E). Side effects: one atomic project-local config write.
     @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
     @param specs {list[str]} Raw SPEC strings in CLI order.
     @return {None} Function return value.
     @throws {ReqError} Exit 1 on invalid language/module, missing executable, or schema
-      error; exit 11 on malformed `.usereq.config`.
+      error; exit 11 on malformed `.usereq.conf`.
     @satisfies SRS-248, SRS-250, SRS-251, SRS-301, SRS-415, SRS-768, SRS-769, SRS-770, SRS-772, SRS-781, SRS-798
     """
     from .static_check import parse_enable_static_check as _parse_sc
@@ -2752,7 +2752,7 @@ def apply_disable_static_check_specs(project_base: Path, specs: list[str]) -> No
     @param specs {list[str]} SPEC strings (`LANG` or `LANG=MODULE[,CMD[,PARAM...]]`).
     @return {None} Function return value.
     @throws {ReqError} Exit 1 on unknown language/module or schema violation; exit 11 on
-      malformed `.usereq.config`.
+      malformed `.usereq.conf`.
     @satisfies SRS-414, SRS-415, SRS-422, SRS-424, SRS-768, SRS-769, SRS-770, SRS-772, SRS-781, SRS-798
     """
     from .static_check import (
@@ -2799,8 +2799,8 @@ def apply_disable_static_check_specs(project_base: Path, specs: list[str]) -> No
 
 def apply_reset_static_check(project_base: Path) -> None:
     """!
-    @brief Reset all static-check language configurations in `<prj-base>/.usereq.config` to packaged defaults.
-    @details Reads `<prj-base>/.usereq.config` (empty dict if absent; exit 11 on malformed
+    @brief Reset all static-check language configurations in `<prj-base>/.usereq.conf` to packaged defaults.
+    @details Reads `<prj-base>/.usereq.conf` (empty dict if absent; exit 11 on malformed
       JSON without mutation, SRS-790, SRS-799), replaces the entire `"static-check"` section
       with `default_static_check_map()` covering all 20 canonical languages with
       `"enabled": "enable"` and packaged default `"checkers"` (SRS-424, SRS-742), preserves
@@ -2811,7 +2811,7 @@ def apply_reset_static_check(project_base: Path) -> None:
       project-local config write.
     @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
     @return {None} Function return value.
-    @throws {ReqError} Exit 11 on malformed `.usereq.config` or atomic write failure.
+    @throws {ReqError} Exit 11 on malformed `.usereq.conf` or atomic write failure.
     @satisfies SRS-415, SRS-424, SRS-741, SRS-742, SRS-743, SRS-744, SRS-768, SRS-769, SRS-770, SRS-772, SRS-787, SRS-789, SRS-798
     """
     payload = _read_project_payload(project_base)
@@ -2825,7 +2825,7 @@ def _is_provider_config_command(args: Namespace) -> bool:
     @param args {Namespace} Parsed CLI namespace.
     @return {bool} True when any configuration flag is present.
     @details Provider configuration commands only update `~/.config/cli-usereq/config.json`;
-      static-check configuration commands update `<prj-base>/.usereq.config` and never install
+      static-check configuration commands update `<prj-base>/.usereq.conf` and never install
       artifacts (SRS-276, SRS-413, SRS-414, SRS-415, SRS-741..SRS-744, SRS-769). Complexity:
       O(1). Side effects: none.
     """
@@ -2846,7 +2846,7 @@ def run_config_commands(args: Namespace) -> None:
     @details Application order: `--enable`, `--disable`, `--enable-static-check`,
       `--disable-static-check`, `--reset-static-check`; each step persists immediately
       (SRS-275, SRS-413, SRS-414, SRS-741..SRS-744). The static-check steps resolve
-      the mandatory `--prj-base` before any mutation and write `<prj-base>/.usereq.config`
+      the mandatory `--prj-base` before any mutation and write `<prj-base>/.usereq.conf`
       (SRS-415, SRS-772). Complexity: O(P + S + L + E). Side effects: updates global or
       project config.
     @throws {ReqError} If a static-check flag is present and `--prj-base` is absent or invalid.
@@ -3642,7 +3642,7 @@ def run_show(args: Namespace) -> None:
     SRS-485, SRS-488), exactly one `Installation Status` table with `Type`, `Name`, `CLI`,
     `Enabled`, and `Installed` columns probing `<prj-base>` per packaged prompt and enabled
     provider pair ordered by prompt name then provider name (SRS-381, SRS-417, SRS-489,
-    SRS-490, SRS-491), and the enabled `Static Checks` table from `<prj-base>/.usereq.config`
+    SRS-490, SRS-491), and the enabled `Static Checks` table from `<prj-base>/.usereq.conf`
     (SRS-416, SRS-773). Complexity: O(P * V + E). Side effects: stdout table emission.
     @throws {ReqError} If `--prj-base` is absent (code 1) or invalid (code 2), or persisted providers/config are invalid.
     @satisfies SRS-381, SRS-395, SRS-396, SRS-416, SRS-417, SRS-447, SRS-462, SRS-463, SRS-485, SRS-488, SRS-489, SRS-490, SRS-491, SRS-773
@@ -3741,7 +3741,7 @@ def run_audit(args: Namespace) -> None:
     @return {None} Function return value.
     @details Resolves the optional `--prj-base` through the SRS-395 existence validation
     when provided and never requires it (SRS-621, SRS-622); loads the static-check entries
-    from `<prj-base>/.usereq.config` when `--prj-base` is supplied and the SRS-424 default
+    from `<prj-base>/.usereq.conf` when `--prj-base` is supplied and the SRS-424 default
     configuration otherwise (SRS-623, SRS-771); audits only `Command` entries through
     `shutil.which(cmd)` with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback
     (SRS-624) and prints exactly one audit table with `Language`,
@@ -3798,7 +3798,7 @@ def run_set_directories(args: Namespace) -> None:
     @brief Persist `set-docs-dir`, `set-src-dir`, and `set-tests-dir` positional values.
     @details Requires `--prj-base` (SRS-396), normalizes each supplied path against the
       project base, rejects absolute or escaping paths, and writes the supplied keys plus
-      any missing canonical project defaults to `<prj-base>/.usereq.config` while preserving
+      any missing canonical project defaults to `<prj-base>/.usereq.conf` while preserving
       pre-existing unrelated and unknown keys and retaining default-equal values (SRS-398,
       SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-789, SRS-798). No project directory is
       created and no provider artifact is generated.
@@ -3900,7 +3900,7 @@ def run(args: Namespace) -> None:
     (SRS-395, SRS-396, SRS-447), loads the persisted `"providers"` names from
     `~/.config/cli-usereq/config.json` (SRS-064, SRS-279) requiring at least one enabled
     provider (SRS-035), resolves `docs-dir`/`src-dir`/`tests-dir` from
-    `<prj-base>/.usereq.config` via :func:`load_config` (falling back to schema defaults
+    `<prj-base>/.usereq.conf` via :func:`load_config` (falling back to schema defaults
     when absent, SRS-359, SRS-361, SRS-362, SRS-500..SRS-502, SRS-506, SRS-771), and
     installs `req-<prompt_name>/SKILL.md` skill artifacts exclusively into project-level
     CLI configuration directories under `--prj-base` (SRS-381..SRS-386, SRS-354, SRS-464,
@@ -3958,7 +3958,7 @@ def run(args: Namespace) -> None:
     dlog(f"GUIDELINES_FILE_LIST={guidelines_file_list}")
     dlog(f"TEMPLATE_PATH={templates_path_value}")
 
-    # Resolve directory substitution values from <prj-base>/.usereq.config, backfilling
+    # Resolve directory substitution values from <prj-base>/.usereq.conf, backfilling
     # missing defaults (SRS-359, SRS-361, SRS-362, SRS-500..SRS-502, SRS-506, SRS-771,
     # SRS-798); no docs/src/tests directory is created on disk (SRS-448).
     directory_config = load_config(project_base)
@@ -4409,7 +4409,7 @@ def _require_prj_base(args: Namespace) -> Path:
     @return {Path} Absolute project base directory path.
     @throws {ReqError} Exit code 1 if `--prj-base` is absent; exit code 2 if missing or not a directory.
     @details `--prj-base` is command-line only and is never loaded from configuration
-    (SRS-392, SRS-394, SRS-395, SRS-396). It locates `<prj-base>/.usereq.config` and
+    (SRS-392, SRS-394, SRS-395, SRS-396). It locates `<prj-base>/.usereq.conf` and
     project-level CLI skills directories (SRS-381, SRS-388, SRS-768). Complexity: O(1).
     @satisfies SRS-381, SRS-392, SRS-394, SRS-395, SRS-396, SRS-768
     """
@@ -4884,7 +4884,7 @@ def run_references(args: Namespace) -> None:
     @brief Execute references: run summarize and overwrite REFERENCES.md with its output.
     @details Resolves the mandatory ``--prj-base`` project base, executes the ``summarize``
     pipeline through :func:`run_summarize` while capturing its stdout payload, then resolves
-    the ``docs-dir`` value from ``<prj-base>/.usereq.config`` (SRS-359 default when absent)
+    the ``docs-dir`` value from ``<prj-base>/.usereq.conf`` (SRS-359 default when absent)
     under the project base and overwrites ``<docs-dir>/REFERENCES.md`` with the exact captured payload before printing
     the literal ``success`` line (SRS-705, SRS-706, SRS-707). A zero-source selection follows
     SRS-581 semantics: the captured payload is the canonical empty-references directive and is
@@ -4978,7 +4978,7 @@ def run_tokens(args: Namespace) -> None:
     @return None.
     @exception ReqError Raised when no canonical documentation file exists in configured docs-dir.
     @details Uses the mandatory `--prj-base` project base joined with the docs-dir value
-      from `<prj-base>/.usereq.config` (SRS-359 default when absent), selects only
+      from `<prj-base>/.usereq.conf` (SRS-359 default when absent), selects only
       REQUIREMENTS.md/WORKFLOW.md/REFERENCES.md as direct regular files in fixed order, and
       delegates summary rendering to run_files_tokens.
     @satisfies SRS-387, SRS-392, SRS-396, SRS-408, SRS-388, SRS-771
@@ -5005,7 +5005,7 @@ def run_tokens(args: Namespace) -> None:
 def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
     """!
     @brief Execute `files-static-check`: run static analysis on an explicit file list.
-    @details Loads effective static-check configuration from `<prj-base>/.usereq.config`
+    @details Loads effective static-check configuration from `<prj-base>/.usereq.conf`
       merged over packaged SRS-424 defaults (SRS-254, SRS-424, SRS-771). For each valid
       file, resolves language via `STATIC_CHECK_EXT_TO_LANG`, skips disabled languages
       silently (SRS-783), probes executable availability before dispatch-mode selection
@@ -5383,7 +5383,7 @@ def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]:
     """!
     @brief Resolve project base and src-dirs for project source commands.
     @details Loads the `src-dir` list from the project-local configuration file
-    (`<prj-base>/.usereq.config`; SRS-362 default when absent) and resolves it against the
+    (`<prj-base>/.usereq.conf`; SRS-362 default when absent) and resolves it against the
     mandatory `--prj-base` project base (SRS-392, SRS-396, SRS-388, SRS-771).
     @param args Input parameter `args`.
     @return {tuple[Path, list[str]]} Tuple `(project_base, src_dirs)`.
@@ -5455,13 +5455,13 @@ def _config_write_store(
     @param args {Namespace} Parsed CLI namespace carrying the optional `prj_base` value.
     @param path {str} Canonical configuration path being written.
     @param config_path {Path} Absolute user-global configuration file path.
-    @param project_path {Optional[Path]} Absolute `<prj-base>/.usereq.config` path, or None
+    @param project_path {Optional[Path]} Absolute `<prj-base>/.usereq.conf` path, or None
       when `--prj-base` is absent.
     @return {tuple[Path, tuple[str, ...]]} `(file, keys)` of the addressed storage scope.
     @throws ReqError When a project-scoped path is written without a valid `--prj-base`
       (SRS-395, SRS-772).
-    @details Project-scoped paths address `<prj-base>/.usereq.config` and require `--prj-base`;
-      root-section paths address `<prj-base>/.usereq.config` when `--prj-base` is supplied
+    @details Project-scoped paths address `<prj-base>/.usereq.conf` and require `--prj-base`;
+      root-section paths address `<prj-base>/.usereq.conf` when `--prj-base` is supplied
       and `~/.config/cli-usereq/config.json` otherwise; global-scoped paths address
       `~/.config/cli-usereq/config.json` (SRS-529, SRS-772, SRS-776, SRS-777). Complexity:
       O(K). No side effects beyond the `--prj-base` validation.
@@ -5487,11 +5487,11 @@ def run_config_schema_command(args: Namespace) -> int:
       stderr (SRS-519, SRS-532, SRS-597). Storage routing (SRS-776): `--print-raw` and
       `--write-config` address only `~/.config/cli-usereq/config.json` and ignore `--prj-base`
       (SRS-778); `--print`, `--info`, and `--get` accept optional `--prj-base`, resolve
-      project-scoped parameters from `<prj-base>/.usereq.config` when supplied (persisting
+      project-scoped parameters from `<prj-base>/.usereq.conf` when supplied (persisting
       missing hardcoded defaults without altering pre-existing values, SRS-771, SRS-798,
       SRS-799) and from in-memory schema defaults otherwise (SRS-775); `--set` and `--unset`
       write global-scoped paths to `~/.config/cli-usereq/config.json` and project-scoped paths
-      to `<prj-base>/.usereq.config`, requiring `--prj-base` exactly for project-scoped paths
+      to `<prj-base>/.usereq.conf`, requiring `--prj-base` exactly for project-scoped paths
       through the SRS-395 error (SRS-772) and persisting all canonical keys of the addressed
       scope (SRS-768, SRS-770, SRS-798); a root-section write addresses the project-local file
       when `--prj-base` is supplied and the user-global file otherwise, persisting only
@@ -5641,7 +5641,7 @@ def main(argv: list[str] | None = None) -> int:
             run_set_directories(args)
             return 0
         # Provider configuration commands persist to ~/.config/cli-usereq/config.json;
-        # static-check configuration commands persist to <prj-base>/.usereq.config; none
+        # static-check configuration commands persist to <prj-base>/.usereq.conf; none
         # installs by itself (SRS-276, SRS-413, SRS-414, SRS-415, SRS-769); when combined
         # with the install subcommand they are applied first and installation proceeds
         # afterwards using mandatory --prj-base.

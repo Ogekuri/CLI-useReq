@@ -167,7 +167,7 @@ class HomeTestCase(unittest.TestCase):
     @property
     def project_config_path(self) -> Path:
         """! @brief Return the isolated project-local configuration file path. """
-        return self.project / ".usereq.config"
+        return self.project / ".usereq.conf"
 
     @property
     def prj_argv(self) -> list[str]:
@@ -462,7 +462,7 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertIn("must be a JSON array", err)
 
     def test_unset_restores_default_and_removes_keys(self) -> None:
-        """! @brief SRS-536/SRS-768/SRS-770: --unset restores defaults and persists them without deleting .usereq.config. """
+        """! @brief SRS-536/SRS-768/SRS-770: --unset restores defaults and persists them without deleting .usereq.conf. """
         self.write_project_payload({"docs-dir": "docs", "src-dir": ["lib"]})
         self.write_payload({"providers": ["pi"]})
         self.assertEqual(
@@ -827,9 +827,9 @@ class TestConfigurationCommands(HomeTestCase):
     def test_project_scoped_set_persists_default_equal_values(self) -> None:
         """!
         @brief SRS-768/SRS-770/SRS-780: default-equal project values are persisted and never deleted.
-        @details Arrange: custom docs-dir and src-dir in .usereq.config. Act: set src-dir and
+        @details Arrange: custom docs-dir and src-dir in .usereq.conf. Act: set src-dir and
           docs-dir back to their schema defaults. Assert: expected_output is exit code 0,
-          .usereq.config remains present holding all 4 canonical project keys and all 20
+          .usereq.conf remains present holding all 4 canonical project keys and all 20
           canonical static-check languages.
         """
         self.write_project_payload({"docs-dir": "handbook", "src-dir": ["lib"]})
@@ -859,12 +859,12 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_pi_usereq_interoperability_roundtrip(self) -> None:
         """!
-        @brief SRS-797: round-trip `.usereq.config` full default persistence and read backfill.
+        @brief SRS-797: round-trip `.usereq.conf` full default persistence and read backfill.
         @details Verifies read-time missing-default backfill preserving pre-existing values and
           unknown keys, full persistence of all 20 canonical static-check languages on write,
           acceptance of empty `checkers: []` and partial language objects, `gosec` with
           `scan-by-dir: true`, directory normalization on write, trailing newline, and
-          retention of `.usereq.config` when unsetting overrides (SRS-424, SRS-584, SRS-768,
+          retention of `.usereq.conf` when unsetting overrides (SRS-424, SRS-584, SRS-768,
           SRS-770, SRS-771, SRS-781, SRS-787, SRS-788, SRS-789, SRS-791, SRS-798, SRS-799).
         """
         self.write_project_payload(
@@ -967,7 +967,7 @@ class TestConfigurationCommands(HomeTestCase):
     def test_read_backfills_missing_defaults_in_absent_and_partial_files(self) -> None:
         """!
         @brief SRS-771/SRS-780/SRS-798/SRS-799: reads persist missing defaults and stay byte-stable when complete.
-        @details Level 1 test: reading with --prj-base creates an absent .usereq.config with
+        @details Level 1 test: reading with --prj-base creates an absent .usereq.conf with
           all project defaults, reading a partial global config.json backfills providers: [],
           invalid files are never mutated, and already-complete files are not rewritten.
         """

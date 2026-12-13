@@ -89,7 +89,7 @@ class GlobalConfigIsolatedTestCase(unittest.TestCase):
     @brief Base class isolating the user HOME and the project-local configuration file.
     @details Patches `usereq.cli.home_dir` to a disposable directory so
     `~/.config/cli-usereq/config.json` never touches the developer environment, and
-    resolves `config_path` as `<project>/.usereq.config`, where `<project>` is the
+    resolves `config_path` as `<project>/.usereq.conf`, where `<project>` is the
     subclass-assigned `self.tmp` passed as `--prj-base` or, without one, a disposable
     default project directory (SRS-768).
     """
@@ -111,11 +111,11 @@ class GlobalConfigIsolatedTestCase(unittest.TestCase):
 
     @property
     def config_path(self) -> Path:
-        """Return the isolated project-local configuration path `<project>/.usereq.config`."""
-        return self.project / ".usereq.config"
+        """Return the isolated project-local configuration path `<project>/.usereq.conf`."""
+        return self.project / ".usereq.conf"
 
     def write_project_config(self, payload: dict) -> None:
-        """Write the project-local configuration file `<project>/.usereq.config`."""
+        """Write the project-local configuration file `<project>/.usereq.conf`."""
         self.config_path.write_text(json.dumps(payload), encoding="utf-8")
 
     @staticmethod
@@ -3699,7 +3699,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
     """!
     @brief Tests for --enable-static-check config persistence (SRS-248, SRS-251, SRS-252, SRS-262, SRS-301).
     @details Verifies that static-check config is correctly written to the project-local
-      `<prj-base>/.usereq.config` file via `save_config()`, that identical entries are deduplicated within
+      `<prj-base>/.usereq.conf` file via `save_config()`, that identical entries are deduplicated within
       a single invocation (SRS-251), and that update merges preserve pre-existing entries
       while discarding identical duplicates (SRS-301).
       Uses direct API calls to `save_config` and `load_static_check_from_config` to avoid
@@ -3832,14 +3832,14 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         self.assertEqual(result, expected)
 
     def test_load_static_check_returns_defaults_when_no_config_file(self) -> None:
-        """SRS-424/SRS-771/SRS-798: missing .usereq.config resolves and persists defaults."""
+        """SRS-424/SRS-771/SRS-798: missing .usereq.conf resolves and persists defaults."""
         from usereq.cli import DEFAULT_STATIC_CHECK, load_static_check_from_config
 
         expected = {
             lang: {"enabled": "enable", "checkers": entries}
             for lang, entries in DEFAULT_STATIC_CHECK.items()
         }
-        # No .usereq.config written in setUp for this test
+        # No .usereq.conf written in setUp for this test
         result = load_static_check_from_config(self.tmp)
         self.assertEqual(result, expected)
         self.assertTrue(self.config_path.is_file())

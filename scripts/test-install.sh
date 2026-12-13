@@ -106,21 +106,21 @@ else
 
     # @brief Prints the exact smoke-test directory configuration command line.
     # @details Persists the project-relative docs/src/tests directories in the
-    # project-local `${FOLDER_PATH}/.usereq.config` file before installation.
+    # project-local `${FOLDER_PATH}/.usereq.conf` file before installation.
     echo "${SCRIPT_PATH}/cli-usereq.sh" \
         --prj-base "${FOLDER_PATH}" set-docs-dir docs \
         set-src-dir src set-tests-dir tests
 
     # @brief Executes the smoke-test directory configuration command.
     # @details Writes the non-default docs-dir, src-dir, and tests-dir values to
-    # the project-local `${FOLDER_PATH}/.usereq.config`.
+    # the project-local `${FOLDER_PATH}/.usereq.conf`.
     "${SCRIPT_PATH}/cli-usereq.sh" \
         --prj-base "${FOLDER_PATH}" set-docs-dir docs \
         set-src-dir src set-tests-dir tests
 
     # @brief Prints the exact smoke-test configuration command line.
     # @details Persists providers in the disposable HOME configuration file and
-    # the static-check tools in the project-local `${FOLDER_PATH}/.usereq.config`;
+    # the static-check tools in the project-local `${FOLDER_PATH}/.usereq.conf`;
     # no artifact is installed at this stage.
     echo "${SCRIPT_PATH}/cli-usereq.sh" \
         --prj-base "${FOLDER_PATH}" \
@@ -141,7 +141,7 @@ else
     # @brief Executes the smoke-test configuration command.
     # @details Writes the canonical provider configuration to the disposable
     # `~/.config/cli-usereq/config.json` and the static-check configuration to
-    # `${FOLDER_PATH}/.usereq.config` without installing artifacts.
+    # `${FOLDER_PATH}/.usereq.conf` without installing artifacts.
     "${SCRIPT_PATH}/cli-usereq.sh" \
         --prj-base "${FOLDER_PATH}" \
         --enable antigravity \

@@ -6,7 +6,7 @@ of the CLI under the user-level installation architecture: skills are
 installed into user-level CLI configuration directories under the user
 HOME; provider configuration is persisted in the user-global file
 `~/.config/cli-usereq/config.json`, and directory/static-check configuration
-is persisted in the project-local file `<prj-base>/.usereq.config`.
+is persisted in the project-local file `<prj-base>/.usereq.conf`.
 
 Covers: SRS-026/027 (read-only prompts), SRS-034/035 (provider gating),
 SRS-055/056 (uv runner), SRS-064 (update), SRS-249..252 (static-check
@@ -21,7 +21,7 @@ SRS-462..SRS-494 (show providers table, installation status, alphabetical
 order, skills path), SRS-495 (packaged templates directory), SRS-513..SRS-517
 (compact post-installation resource report), SRS-621..SRS-630, SRS-643/SRS-644 (audit
 static-check installation audit), SRS-685/SRS-687 (user-global `cli-usereq`
-configuration path), SRS-768..SRS-772/SRS-780 (project-local `.usereq.config`
+configuration path), SRS-768..SRS-772/SRS-780 (project-local `.usereq.conf`
 storage, default transparency, and scope routing),
 SRS-746/SRS-747 (packaged Google Rust Style Guide distribution),
 SRS-751..SRS-767 (skill version metadata propagation and `check` subcommand).
@@ -129,7 +129,7 @@ class HomeIsolatedTestCase(unittest.TestCase):
         tests: str = "tests",
         src: tuple[str, ...] = ("src",),
     ) -> None:
-        """Persist project-relative directory values in `<project_base>/.usereq.config` (SRS-398..SRS-400)."""
+        """Persist project-relative directory values in `<project_base>/.usereq.conf` (SRS-398..SRS-400)."""
         cli.update_directory_config(project_base, docs, tests, list(src))
 
 
@@ -295,7 +295,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertEqual(sorted(data.keys()), ["providers"])
         self.assertIsInstance(data["providers"], list)
         project_data = json.loads(
-            (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8")
+            (self.TEST_DIR / ".usereq.conf").read_text(encoding="utf-8")
         )
         self.assertEqual(
             sorted(project_data.keys()),
@@ -310,7 +310,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         """SRS-394: --prj-base and --git-base are never written to any configuration file."""
         for config_path in (
             self.HOME / ".config" / "cli-usereq" / "config.json",
-            self.TEST_DIR / ".usereq.config",
+            self.TEST_DIR / ".usereq.conf",
         ):
             data = json.loads(config_path.read_text(encoding="utf-8"))
             self.assertNotIn("prj-base", data)
@@ -350,7 +350,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertIn("src/usereq/resources/templates", content)
 
     def test_directory_tokens_use_project_configuration(self) -> None:
-        """SRS-500/SRS-501/SRS-502/SRS-503: install renders the <prj-base>/.usereq.config directory values."""
+        """SRS-500/SRS-501/SRS-502/SRS-503: install renders the <prj-base>/.usereq.conf directory values."""
         skill = self.TEST_DIR / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%DOC_PATH%%", content)
@@ -562,7 +562,7 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.assertNotIn("docs-dir", data)
         self.assertNotIn("tests-dir", data)
         self.assertNotIn("src-dir", data)
-        project_cfg = self.TEST_DIR / ".usereq.config"
+        project_cfg = self.TEST_DIR / ".usereq.conf"
         self.assertTrue(project_cfg.is_file())
         project_data = json.loads(project_cfg.read_text(encoding="utf-8"))
         self.assertEqual(project_data["docs-dir"], "usereq/docs")
@@ -592,12 +592,12 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
     def test_install_does_not_touch_persisted_configuration(self) -> None:
         """SRS-448: install persists no directory keys and rewrites nothing."""
         self.seed_directory_config(self.TEST_DIR)
-        before = (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8")
+        before = (self.TEST_DIR / ".usereq.conf").read_text(encoding="utf-8")
         self.run_cli(["--enable", "codex"])
         rc = self.run_cli(["install", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
         self.assertEqual(
-            (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8"), before
+            (self.TEST_DIR / ".usereq.conf").read_text(encoding="utf-8"), before
         )
         data = json.loads(
             (self.HOME / ".config" / "cli-usereq" / "config.json").read_text(
@@ -794,7 +794,7 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         self.assertEqual(config["tests-dir"], "tests")
 
     def test_install_substitutes_directory_tokens_with_defaults(self) -> None:
-        """SRS-500/SRS-501/SRS-503: install renders default directory tokens when .usereq.config is absent."""
+        """SRS-500/SRS-501/SRS-503: install renders default directory tokens when .usereq.conf is absent."""
         project = Path(tempfile.mkdtemp(prefix="usereq-token-default-"))
         self.addCleanup(shutil.rmtree, project, ignore_errors=True)
         self.run_cli(["--prj-base", str(project), "--enable", "claude", "install"])
@@ -808,7 +808,7 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
 
     def test_directory_tokens_render_configured_lexical_values(self) -> None:
         """SRS-500/SRS-506/SRS-507: project-local directory values render lexically without symlink resolution."""
-        # Arrange: configure custom docs/src/tests in <prj-base>/.usereq.config with
+        # Arrange: configure custom docs/src/tests in <prj-base>/.usereq.conf with
         # a symlinked docs directory inside the project; lexical configured strings must
         # render without resolving the symlink target.
         project = Path(tempfile.mkdtemp(prefix="usereq-token-prj-"))
@@ -1701,7 +1701,7 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
                 ]
             )
         self.assertEqual(rc, 0)
-        config_path = self.TEST_DIR / ".usereq.config"
+        config_path = self.TEST_DIR / ".usereq.conf"
         data = json.loads(config_path.read_text(encoding="utf-8"))
         self.assertEqual(sorted(data["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(data["static-check"]["Python"]["enabled"], "enable")
@@ -1734,7 +1734,7 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
                 ]
             )
         self.assertEqual(rc, 0)
-        config_path = self.TEST_DIR / ".usereq.config"
+        config_path = self.TEST_DIR / ".usereq.conf"
         data = json.loads(config_path.read_text(encoding="utf-8"))
         cmds = [e["cmd"] for e in data["static-check"]["Python"]["checkers"]]
         self.assertEqual(cmds, ["pyright", "ruff", "bandit", "mypy", "flake8"])
@@ -1753,7 +1753,7 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
                 ]
             )
         self.assertEqual(rc, 0)
-        config_path = self.TEST_DIR / ".usereq.config"
+        config_path = self.TEST_DIR / ".usereq.conf"
         data = json.loads(config_path.read_text(encoding="utf-8"))
         mypy_entries = [
             e
@@ -1774,8 +1774,8 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
 
     def read_config(self) -> dict:
-        """Read `<prj-base>/.usereq.config`; an absent file is an empty payload."""
-        config_path = self.TEST_DIR / ".usereq.config"
+        """Read `<prj-base>/.usereq.conf`; an absent file is an empty payload."""
+        config_path = self.TEST_DIR / ".usereq.conf"
         if not config_path.is_file():
             return {}
         return json.loads(config_path.read_text(encoding="utf-8"))
@@ -1824,7 +1824,7 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
                     "Python=Command,mypy,--strict",
                 ]
             )
-        cfg_path = self.TEST_DIR / ".usereq.config"
+        cfg_path = self.TEST_DIR / ".usereq.conf"
         seeded = json.loads(cfg_path.read_text(encoding="utf-8"))
         seeded["custom-meta"] = {"owner": "team"}
         cfg_path.write_text(json.dumps(seeded), encoding="utf-8")
@@ -1857,7 +1857,7 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
 
 
 class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
-    """SRS-768..SRS-772/SRS-780: project-local `<prj-base>/.usereq.config` storage."""
+    """SRS-768..SRS-772/SRS-780: project-local `<prj-base>/.usereq.conf` storage."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -1865,29 +1865,29 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         for sub in ("docs", "tests", "src"):
             (self.TEST_DIR / sub).mkdir(exist_ok=True)
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.project_config = self.TEST_DIR / ".usereq.config"
+        self.project_config = self.TEST_DIR / ".usereq.conf"
         self.global_config = self.HOME / ".config" / "cli-usereq" / "config.json"
         self.base_argv = ["--prj-base", str(self.TEST_DIR)]
 
     def read_project_config(self) -> dict:
-        """Read `<prj-base>/.usereq.config`; an absent file is an empty payload."""
+        """Read `<prj-base>/.usereq.conf`; an absent file is an empty payload."""
         if not self.project_config.is_file():
             return {}
         return json.loads(self.project_config.read_text(encoding="utf-8"))
 
     def write_project_config(self, payload: dict) -> None:
-        """Persist a raw payload as `<prj-base>/.usereq.config`."""
+        """Persist a raw payload as `<prj-base>/.usereq.conf`."""
         self.project_config.write_text(json.dumps(payload), encoding="utf-8")
 
     def test_project_config_path_resolves_under_prj_base(self) -> None:
-        """SRS-768: the project-local configuration file resolves as `<prj-base>/.usereq.config`."""
+        """SRS-768: the project-local configuration file resolves as `<prj-base>/.usereq.conf`."""
         self.assertEqual(cli.get_project_config_path(self.TEST_DIR), self.project_config)
 
     def test_default_values_are_persisted(self) -> None:
-        """SRS-768/SRS-770/SRS-780: default-equal directory values create .usereq.config with all defaults.
+        """SRS-768/SRS-770/SRS-780: default-equal directory values create .usereq.conf with all defaults.
 
         expected_output: exit code 0 for each default-valued set-*-dir command,
-        `<prj-base>/.usereq.config` created holding all canonical project keys and all 20
+        `<prj-base>/.usereq.conf` created holding all canonical project keys and all 20
         canonical static-check languages.
         """
         for argv in (
@@ -1909,7 +1909,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         )
 
     def test_stored_default_equal_value_is_retained_on_write(self) -> None:
-        """SRS-768/SRS-770/SRS-780: setting back to defaults preserves .usereq.config with all defaults."""
+        """SRS-768/SRS-770/SRS-780: setting back to defaults preserves .usereq.conf with all defaults."""
         self.write_project_config({"docs-dir": "usereq/docs", "tests-dir": "unit-tests"})
         rc = self.run_cli(self.base_argv + ["set-tests-dir", "tests"])
         self.assertEqual(rc, 0)
@@ -1921,7 +1921,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         self.assertEqual(sorted(stored["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
 
     def test_directory_and_static_check_keys_never_persist_globally(self) -> None:
-        """SRS-769/SRS-770: directory and static-check keys persist only in `<prj-base>/.usereq.config`."""
+        """SRS-769/SRS-770: directory and static-check keys persist only in `<prj-base>/.usereq.conf`."""
         with patch("shutil.which", side_effect=_which_resolves("pylint")):
             rc = self.run_cli(
                 self.base_argv
@@ -1964,7 +1964,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             rc = self.run_cli(["--set", "Configuration:docs-dir", "handbook"])
         self.assertEqual(rc, 1)
         self.assertIn("--prj-base", mock_stderr.getvalue())
-        # Project-scoped write lands in <prj-base>/.usereq.config with all project defaults (SRS-770, SRS-776).
+        # Project-scoped write lands in <prj-base>/.usereq.conf with all project defaults (SRS-770, SRS-776).
         self.assertEqual(
             self.run_cli(self.base_argv + ["--set", "Configuration:docs-dir", "handbook"]),
             0,
@@ -2052,7 +2052,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         )
 
     def test_install_renders_project_directory_tokens(self) -> None:
-        """SRS-500..SRS-502: install reads <prj-base>/.usereq.config and renders configured tokens."""
+        """SRS-500..SRS-502: install reads <prj-base>/.usereq.conf and renders configured tokens."""
         self.write_project_config(
             {"docs-dir": "docs", "src-dir": ["lib"], "tests-dir": "unit-tests"}
         )
@@ -2355,7 +2355,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         super().setUp()
         self.TEST_DIR = Path(tempfile.mkdtemp(prefix="usereq-sc-lifecycle-"))
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
-        self.config_path = self.TEST_DIR / ".usereq.config"
+        self.config_path = self.TEST_DIR / ".usereq.conf"
         self.global_config = self.HOME / ".config" / "cli-usereq" / "config.json"
         self.base_argv = ["--prj-base", str(self.TEST_DIR)]
 
@@ -2476,7 +2476,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertEqual(config["static-check"], cli.default_static_check_map())
 
     def test_reset_static_check_creates_config_when_absent(self) -> None:
-        """SRS-742/SRS-744/SRS-745/SRS-768: --reset-static-check creates .usereq.config with all defaults when absent."""
+        """SRS-742/SRS-744/SRS-745/SRS-768: --reset-static-check creates .usereq.conf with all defaults when absent."""
         self.assertFalse(self.config_path.exists())
         rc = self.run_cli(self.base_argv + ["--reset-static-check"])
         self.assertEqual(rc, 0)
@@ -3224,7 +3224,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
         self.seed_static_check_config(entry)
         sibling_project = Path(tempfile.mkdtemp(prefix="usereq-audit-sibling-"))
         self.addCleanup(shutil.rmtree, sibling_project, ignore_errors=True)
-        (sibling_project / ".usereq.config").write_text(
+        (sibling_project / ".usereq.conf").write_text(
             json.dumps(
                 {
                     "static-check": {

@@ -7,7 +7,7 @@ path resolver, typed value parser, tree renderer, and help generator of `usereq.
 consume this schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain
 duplicated parameter lists (SRS-521, SRS-542, SRS-774). Storage scopes: `providers` is global-scoped and persists in `~/.config/cli-usereq/config.json`;
 `docs-dir`, `tests-dir`, `src-dir`, and `static-check` are project-scoped and persist in
-`<prj-base>/.usereq.config` with all canonical defaults saved when missing while preserving
+`<prj-base>/.usereq.conf` with all canonical defaults saved when missing while preserving
 pre-existing values (SRS-288, SRS-769, SRS-770, SRS-798).
 The default `static-check` map is not declared in code:
 it is loaded once at application bootstrap from the packaged resource
@@ -46,9 +46,9 @@ SCOPE_GLOBAL = "global"
 """! @brief Storage scope of parameters persisted in `~/.config/cli-usereq/config.json` (SRS-774)."""
 
 SCOPE_PROJECT = "project"
-"""! @brief Storage scope of parameters persisted in `<prj-base>/.usereq.config` (SRS-774)."""
+"""! @brief Storage scope of parameters persisted in `<prj-base>/.usereq.conf` (SRS-774)."""
 
-PROJECT_CONFIG_FILENAME = ".usereq.config"
+PROJECT_CONFIG_FILENAME = ".usereq.conf"
 """! @brief Project-local configuration filename resolved directly under `--prj-base` (SRS-768)."""
 
 NO_DEFAULT: Any = object()
@@ -332,7 +332,7 @@ DEFAULT_STATIC_CHECK: dict[str, list[dict[str, Any]]] = load_default_static_chec
 @brief Default static-check checker arrays loaded at bootstrap from the packaged
 `static-check-default-config.json` resource (SRS-728, SRS-729).
 @details Seeds the effective per-language `static-check` overlay merged with project-local
-overrides stored in `<prj-base>/.usereq.config` (SRS-424). Every default entry is a
+overrides stored in `<prj-base>/.usereq.conf` (SRS-424). Every default entry is a
 `Command` entry resolved on the user `PATH` (SRS-244, SRS-338, SRS-675).
 @satisfies SRS-424, SRS-728, SRS-729, SRS-730
 """
@@ -621,7 +621,7 @@ GLOBAL_CONFIG_KEYS: tuple[str, ...] = tuple(
 PROJECT_CONFIG_KEYS: tuple[str, ...] = tuple(
     child.token for child in CONFIG_SECTION.children if child.scope == SCOPE_PROJECT
 )
-"""! @brief Canonical keys persisted in `<prj-base>/.usereq.config` (SRS-288, SRS-769, SRS-774)."""
+"""! @brief Canonical keys persisted in `<prj-base>/.usereq.conf` (SRS-288, SRS-769, SRS-774)."""
 
 
 def schema_parameter(token: str) -> SchemaNode | None:
@@ -643,7 +643,7 @@ def parameter_scope(token: str) -> str | None:
     @return {Optional[str]} `SCOPE_GLOBAL` or `SCOPE_PROJECT`; None for an unknown token.
     @details Scope selects the persisted file: global-scoped tokens persist in
       `~/.config/cli-usereq/config.json` and project-scoped tokens in
-      `<prj-base>/.usereq.config` (SRS-774, SRS-776). Complexity: O(K). No side effects.
+      `<prj-base>/.usereq.conf` (SRS-774, SRS-776). Complexity: O(K). No side effects.
     """
     node = schema_parameter(token)
     return None if node is None else node.scope

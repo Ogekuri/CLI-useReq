@@ -7,7 +7,7 @@ single recursive tree renderer shared by `--print` and `--info` (SRS-519..SRS-54
 The module never imports `usereq.cli`; callers pass the resolved configuration file path
 of the addressed storage scope and translate `ConfigError` into the CLI error channel.
 Storage scopes (SRS-774): global-scoped keys persist in `~/.config/cli-usereq/config.json`;
-project-scoped keys persist in `<prj-base>/.usereq.config`. Both files persist all canonical
+project-scoped keys persist in `<prj-base>/.usereq.conf`. Both files persist all canonical
 defaults of their storage scope whenever missing on read or write while preserving
 pre-existing values (SRS-768, SRS-769, SRS-770, SRS-771, SRS-798, SRS-799).
 @author useReq
@@ -130,7 +130,7 @@ def default_config(keys: Sequence[str] = CONFIG_KEYS) -> dict[str, Any]:
     @details Defaults are deep-copied so callers never mutate the shared schema objects
     (SRS-521, SRS-529). A key subset selects one storage scope: `GLOBAL_CONFIG_KEYS` for
     `~/.config/cli-usereq/config.json` and `PROJECT_CONFIG_KEYS` for
-    `<prj-base>/.usereq.config` (SRS-774). Complexity: O(K) over K requested keys.
+    `<prj-base>/.usereq.conf` (SRS-774). Complexity: O(K) over K requested keys.
     """
     result: dict[str, Any] = {}
     for child in CONFIG_SECTION.children:
@@ -564,7 +564,7 @@ def load_merged_effective_config(
       pre-existing values (SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: at
       most one atomic write per synchronized scope file when defaults are missing.
     @param global_path {Path} Absolute user-global configuration file path.
-    @param project_path {Optional[Path]} Absolute `<prj-base>/.usereq.config` path, or None
+    @param project_path {Optional[Path]} Absolute `<prj-base>/.usereq.conf` path, or None
       when no `--prj-base` was supplied.
     @param sync_global {bool} When True, persist missing global defaults into `global_path`.
     @param sync_project {bool} When True and `project_path` is not None, persist missing
@@ -697,7 +697,7 @@ def write_project_config(config_path: Path, payload: Mapping[str, Any]) -> bool:
       atomically with trailing `\n` (SRS-531, SRS-787). `--prj-base` and `--git-base` are
       never persisted (SRS-394). Complexity: O(K + L + E). Side effects: at most one atomic
       file write.
-    @param config_path {Path} Absolute `<prj-base>/.usereq.config` path.
+    @param config_path {Path} Absolute `<prj-base>/.usereq.conf` path.
     @param payload {Mapping[str, Any]} Resulting project-scoped payload.
     @return {bool} True when the file was written; False when already identical on disk.
     @throws {ConfigError} Raised when the existing file is unreadable or the atomic write

@@ -390,7 +390,7 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
     @details Patches `usereq.cli.home_dir` to a disposable directory so
       `~/.config/cli-usereq/config.json` never touches the developer environment, writes
       the activation static-check configuration into the project-local
-      `<project>/.usereq.config` (SRS-768, SRS-692), and materializes a unique temporary
+      `<project>/.usereq.conf` (SRS-768, SRS-692), and materializes a unique temporary
       git repository from `FIXTURE_SOURCE` per test.
       Every inherited test fails in `setUp` with the SRS-698 diagnostic when the
       SRS-693 pre-flight audit reports a not-installed configured checker.
@@ -418,14 +418,14 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
     def write_activation_config(self, project: Path) -> None:
         """!
         @brief Persist the activation project-local configuration driving both dispatch commands.
-        @param project {Path} Absolute project base receiving `.usereq.config`.
+        @param project {Path} Absolute project base receiving `.usereq.conf`.
         @details Writes `src-dir` root `src`, `tests-dir` root `tests` (SRS-256, SRS-336,
           SRS-691) and the full `static-check` section (SRS-692) into
-          `<project>/.usereq.config` (SRS-768).
+          `<project>/.usereq.conf` (SRS-768).
         @return {None} Function return value.
         """
         project.mkdir(parents=True, exist_ok=True)
-        (project / ".usereq.config").write_text(
+        (project / ".usereq.conf").write_text(
             json.dumps(
                 {
                     "src-dir": ["src"],

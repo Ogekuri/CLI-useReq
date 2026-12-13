@@ -1091,7 +1091,7 @@ class TestSummarizeCommand:
         src.mkdir()
         (src / "notes.txt").write_text("documentation only\n", encoding="utf-8")
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["empty_src"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1108,7 +1108,7 @@ class TestSummarizeCommand:
         src.mkdir()
         (src / "main.py").write_text("def hello():\n    pass\n")
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_lib"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1131,7 +1131,7 @@ class TestSummarizeCommand:
         excluded.mkdir()
         (excluded / "cached.py").write_text("x = 1\n")
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1148,7 +1148,7 @@ class TestSummarizeCommand:
         src.mkdir()
         (src / "code.py").write_text("x = 42\n")
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["lib"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config))
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config))
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1177,7 +1177,7 @@ class TestSummarizeCommand:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         source_counts = _count_effective_exportable_doxygen_tags(copied_fixture)
 
@@ -1222,7 +1222,7 @@ class TestSummarizeCommand:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1254,7 +1254,7 @@ class TestSummarizeCommand:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1286,7 +1286,7 @@ class TestCompressCommand:
         src.mkdir()
         (src / "main.py").write_text("# comment\nx = 1\n\ny = 2\n")
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1305,7 +1305,7 @@ class TestCompressCommand:
         src.mkdir()
         (src / "main.py").write_text("x = 1\n")
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1324,7 +1324,7 @@ class TestCompressCommand:
             "# header comment\nx = 1\n\ndef foo():\n    return 1\n", encoding="utf-8"
         )
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1368,7 +1368,7 @@ class TestTokensCommand:
         docs.mkdir()
         (docs / "REQUIREMENTS.md").write_text("# req\n", encoding="utf-8")
         config = {"docs-dir": "cfg_docs", "tests-dir": "tests/", "src-dir": ["src"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1388,7 +1388,7 @@ class TestTokensCommand:
         nested.mkdir()
         (nested / "skip.md").write_text("# ignored\n", encoding="utf-8")
         config = {"docs-dir": "cfg_docs", "tests-dir": "tests/", "src-dir": ["src"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1414,12 +1414,12 @@ class TestReferencesCommand:
     def _write_config(project_base: Path, src_dir: str, docs_dir: str = "docs") -> None:
         """Persist the isolated project-local configuration used by the command.
 
-        @param project_base Absolute project base receiving `.usereq.config`.
+        @param project_base Absolute project base receiving `.usereq.conf`.
         @param src_dir Project-relative src-dir entry stored under "src-dir".
         @param docs_dir Project-relative docs-dir entry stored under "docs-dir".
         """
         config = {"docs-dir": docs_dir, "tests-dir": "tests/", "src-dir": [src_dir]}
-        (project_base / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (project_base / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
     def test_references_requires_prj_base(self, capsys):
         """SRS-395/SRS-705: references must require --prj-base.
@@ -1587,7 +1587,7 @@ class TestFindCommandVerbose:
         src_dir.mkdir()
         (src_dir / "a.py").write_text("def foo():\n    return 1\n", encoding="utf-8")
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
             ["--verbose", "find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
@@ -1607,7 +1607,7 @@ class TestFindCommandVerbose:
             "def foo():\n    # internal comment\n    return 1\n", encoding="utf-8"
         )
         config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
             ["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
@@ -1775,7 +1775,7 @@ class TestFindCommandsDoxygen:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         tag_filter = _build_language_tag_filter(copied_fixture)
         pattern = _build_fixture_specific_pattern(copied_fixture, tag_filter)
@@ -1832,7 +1832,7 @@ class TestFindCommandsDoxygen:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
@@ -1876,7 +1876,7 @@ class TestFindCommandsDoxygen:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^inc$"])
@@ -1913,7 +1913,7 @@ class TestFindCommandsDoxygen:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^cmd_major$"])
@@ -2073,7 +2073,7 @@ class TestProjectExamplesSummarizeDoxygenParity:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         regex_counts = _count_source_doxygen_tags_with_regex(copied)
         expected_counts = _count_effective_exportable_doxygen_tags(copied)
@@ -2191,7 +2191,7 @@ class TestProjectExamplesFindDoxygenParity:
             "tests-dir": "tests/",
             "src-dir": ["src"],
         }
-        (repo_temp_dir / ".usereq.config").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
 
         tag_filter = _build_language_tag_filter(copied)
         constructs = _collect_expected_find_constructs(
