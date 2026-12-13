@@ -43,7 +43,7 @@
 !images/**/*
 !dist/
 !dist/**/*
-!.usereq.json
+!.usereq.conf
 !usereq/
 !usereq/docs/
 !usereq/docs/**/*.md
