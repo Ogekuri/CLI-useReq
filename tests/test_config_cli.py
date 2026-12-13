@@ -380,7 +380,11 @@ class TestConfigurationCommands(HomeTestCase):
             lines,
         )
         self.assertIn(
-            "    └── static-check - [Map[String, Dictionary]] Static-check tools keyed by canonical language name.",
+            "    ├── static-check - [Map[String, Dictionary]] Static-check tools keyed by canonical language name.",
+            lines,
+        )
+        self.assertIn(
+            "        Default : true (restored via: --unset Configuration:auto-install)",
             lines,
         )
         for line in lines:
@@ -400,6 +404,7 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(
             sorted(payload),
             [
+                "auto-install",
                 "docs-dir",
                 "providers",
                 "src-dir",
@@ -414,6 +419,7 @@ class TestConfigurationCommands(HomeTestCase):
             self.run_cli(self.prj_argv + ["--set", "Configuration:docs-dir", "documentation"])[0],
             0,
         )
+        self.assertEqual(self.run_cli(["--set", "Configuration:auto-install", "false"])[0], 0)
         self.assertEqual(self.run_cli(["--set", "Configuration:providers:+", "pi"])[0], 0)
         project_payload = self.read_project_config()
         self.assertEqual(sorted(project_payload), sorted(PROJECT_CONFIG_KEYS))
@@ -426,6 +432,7 @@ class TestConfigurationCommands(HomeTestCase):
         )
         payload = self.read_config()
         self.assertNotIn("docs-dir", payload)
+        self.assertIs(payload["auto-install"], False)
         self.assertEqual(payload["providers"], ["pi"])
 
     def test_set_rejects_invalid_enum_without_mutation(self) -> None:
@@ -606,12 +613,14 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(out, "", "no stdout payload on success")
         payload = self.read_config()
         self.assertEqual(sorted(payload), sorted(GLOBAL_CONFIG_KEYS))
+        self.assertIs(payload["auto-install"], True)
         self.assertEqual(payload["providers"], [])
         self.assertFalse(self.project_config_path.exists())
 
     def test_write_config_preserves_every_stored_value(self) -> None:
         """! @brief SRS-594: stored parameter values are never altered. """
         stored = {
+            "auto-install": False,
             "providers": ["pi"],
         }
         self.write_payload(stored)
@@ -649,7 +658,7 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_write_config_without_missing_keys_is_byte_stable(self) -> None:
         """! @brief SRS-594: complete payloads are not rewritten. """
-        self.write_payload({"providers": []})
+        self.write_payload({"auto-install": True, "providers": []})
         self.assertEqual(self.run_cli(["--write-config"])[0], 0)
         after_first = self.config_path.read_bytes()
         self.assertEqual(self.run_cli(["--write-config"])[0], 0)
@@ -985,12 +994,12 @@ class TestConfigurationCommands(HomeTestCase):
         )
         self.assertFalse(self.config_path.exists())
 
-        # Partial global config.json backfills missing providers on --get Configuration:providers.
+        # Partial global config.json backfills missing global defaults on --get Configuration:providers.
         self.write_payload({})
         code, out, err = self.run_cli(["--get", "Configuration:providers"])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), [])
-        self.assertEqual(self.read_config(), {"providers": []})
+        self.assertEqual(self.read_config(), {"providers": [], "auto-install": True})
 
         # Invalid project config fails without mutating file bytes (SRS-799).
         bad_bytes = b'{"docs-dir": ""}\n'
@@ -1030,8 +1039,13 @@ class TestConfigurationCommands(HomeTestCase):
             config_cli._has_missing_defaults(partial_lang, PROJECT_CONFIG_KEYS)
         )
         self.assertTrue(config_cli._has_missing_defaults({}, GLOBAL_CONFIG_KEYS))
-        self.assertFalse(
+        self.assertTrue(
             config_cli._has_missing_defaults({"providers": []}, GLOBAL_CONFIG_KEYS)
+        )
+        self.assertFalse(
+            config_cli._has_missing_defaults(
+                {"providers": [], "auto-install": True}, GLOBAL_CONFIG_KEYS
+            )
         )
 
         # Level 1 sync preserves existing values/unknown keys and stays byte-stable once complete.
@@ -1084,9 +1098,9 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertIn(
             "Reset cmd : --unset Configuration:docs-dir --prj-base <path>", out
         )
-        code, out, err = self.run_cli(["--info", "Configuration:providers"])
+        code, out, err = self.run_cli(["--info", "Configuration:auto-install"])
         self.assertEqual(code, 0, err)
-        self.assertIn("--set Configuration:providers:+", out)
+        self.assertIn("Set cmd : --set Configuration:auto-install false", out)
         self.assertNotIn("--prj-base <path>", out)
 
     def test_print_raw_and_write_config_ignore_prj_base(self) -> None:
@@ -1102,7 +1116,10 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(self.read_project_config(), {"docs-dir": "handbook"})
         self.assertEqual(
             (GLOBAL_CONFIG_KEYS, PROJECT_CONFIG_KEYS),
-            (("providers",), ("docs-dir", "tests-dir", "src-dir", "static-check")),
+            (
+                ("providers", "auto-install"),
+                ("docs-dir", "tests-dir", "src-dir", "static-check"),
+            ),
         )
 
 

@@ -28,7 +28,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 
 ### 1.2 Project Scope
 - Primary interface: CLI (`req`, `usereq`, `cli-usereq`).
-- Functional domains: project-level CLI skill generation, user-global and project-local configuration persistence, source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
+- Functional domains: user-level CLI resource generation, user-global and project-local configuration persistence, source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
 - Out-of-scope for this SRS rewrite: source-code modification.
 
 ### 1.3 Components and Dependencies
@@ -69,7 +69,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 ### 1.5 User Interface and Behavioral Overview
 - Implemented UI is CLI-only; no GUI behavior is implemented.
 - Output channels: stdout for normal payloads and stderr for warnings/errors/verbose status.
-- Configuration persistence: user-global file `~/.config/cli-usereq/config.json` (`providers`) and project-local file `<prj-base>/.usereq.conf` (`docs-dir`, `tests-dir`, `src-dir`, `static-check`), persisting all canonical defaults when missing while preserving pre-existing values.
+- Configuration persistence: user-global file `~/.config/cli-usereq/config.json` (`providers`, `auto-install`) and project-local file `<prj-base>/.usereq.conf` (`docs-dir`, `tests-dir`, `src-dir`, `static-check`), persisting all canonical defaults when missing while preserving pre-existing values.
 
 ### 1.6 Performance Evidence
 No explicit performance optimizations identified.
@@ -85,7 +85,7 @@ No explicit performance optimizations identified.
 ### 3.1 Design and Implementation Constraints
 
 ### 3.2 CLI Interface and Lifecycle
-- **SRS-034**: MUST accept `--upgrade` and `--uninstall`, keep provider configuration exclusive to `--enable`/`--disable PROVIDER`, and reject removed legacy flags (`--provider`, `--enable-provider`, `--disable-provider`, `--enable-auto-install`, `--disable-auto-install`, `--base`, `--here`, `--get-base-path`, `--docs-dir`, `--src-dir`, `--tests-dir`, `--guidelines-dir`, `--add-guidelines`, `--upgrade-guidelines`, `--update`, `--remove`).
+- **SRS-034**: MUST accept `--upgrade` and `--uninstall`, keep provider configuration exclusive to `--enable`/`--disable PROVIDER`, and reject removed legacy flags (`--provider`, `--enable-provider`, `--disable-provider`, `--base`, `--here`, `--get-base-path`, `--docs-dir`, `--src-dir`, `--tests-dir`, `--guidelines-dir`, `--add-guidelines`, `--upgrade-guidelines`, `--update`, `--remove`).
 - **SRS-035**: MUST implement the following behavior: The `install` command MUST require at least one enabled provider persisted under `"providers"`; otherwise it MUST print an English error and exit code 4. Each enabled provider installs skills only.
 - **SRS-036**: MUST implement the following behavior: The installation summary table MUST include rows only for providers whose skills were installed during the current invocation.
 - **SRS-049**: MUST implement the following behavior: Immediately after the SRS-513/SRS-514 resource report, CLI MUST print a Unicode box-drawing installation summary table with bright-red border lines.
@@ -109,7 +109,7 @@ No explicit performance optimizations identified.
 - **SRS-276**: MUST implement the following behavior: `--enable` MUST only update `~/.config/cli-usereq/config.json` and MUST NOT install provider artifacts.
 - **SRS-278**: MUST implement the following behavior: If an `--enable` or `--disable` token is unknown, invalid, or misplaced, the CLI MUST print an English error message identifying the invalid token and exit with code 1.
 - **SRS-279**: MUST implement the following behavior: The CLI MUST persist `--enable PROVIDER` provider names in the `"providers"` JSON array, replacing all previously persisted entries of the named providers while preserving other providers.
-- **SRS-280**: MUST accept bare `install`, `uninstall`, and `show` subcommands without the `--` prefix, accepting `--prj-base` before or after each token and never requiring `--git-base`.
+- **SRS-280**: MUST accept bare `install`, `uninstall`, and `show` subcommands without the `--` prefix and MUST NOT require `--git-base`.
 - **SRS-281**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-282**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-343**: MUST implement the following behavior: `--upgrade` MUST execute `uv tool install cli-usereq` from the PyPI index only on Linux; on non-Linux, it MUST NOT execute `uv` and MUST print the manual command.
@@ -140,7 +140,7 @@ No explicit performance optimizations identified.
 - **SRS-789**: MUST preserve unknown top-level keys stored in `<prj-base>/.usereq.conf` across read-modify-write mutations unless explicitly removed.
 - **SRS-790**: MUST raise `ReqError` with exit code 11 when `<prj-base>/.usereq.conf` contains invalid JSON or a non-object root payload during static-check configuration loading.
 - **SRS-771**: MUST resolve each absent project-scoped key or canonical `static-check` language of `<prj-base>/.usereq.conf`, including an absent file, to its SRS-359, SRS-361, SRS-362, or SRS-424 default and persist missing defaults without altering pre-existing values.
-- **SRS-798**: MUST persist missing hardcoded defaults into `~/.config/cli-usereq/config.json` (`providers`) or `<prj-base>/.usereq.conf` (`docs-dir`, `tests-dir`, `src-dir`, and all 20 `static-check` languages with `enabled`/`checkers`) whenever reading detects absent parameters, preserving pre-existing values.
+- **SRS-798**: MUST persist missing hardcoded defaults into `~/.config/cli-usereq/config.json` (`providers`, `auto-install`) or `<prj-base>/.usereq.conf` (`docs-dir`, `tests-dir`, `src-dir`, and all 20 `static-check` languages with `enabled`/`checkers`) whenever reading detects absent parameters, preserving pre-existing values.
 - **SRS-799**: MUST skip rewriting a configuration file during read when every canonical parameter of its scope and every `static-check` language field is already present, and MUST NOT mutate the file when validation fails.
 - **SRS-772**: MUST require `--prj-base` for every write of `docs-dir`, `tests-dir`, `src-dir`, or `static-check`, including `--set` and `--unset` on project-scoped paths, and MUST apply SRS-395 when absent.
 - **SRS-678**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -172,19 +172,19 @@ No explicit performance optimizations identified.
 - **SRS-742**: MUST replace the entire `"static-check"` section in `<prj-base>/.usereq.conf` with the packaged SRS-424 default map (`"enabled": "enable"` and default `"checkers"`) for all 20 canonical languages when `--reset-static-check` executes.
 - **SRS-743**: MUST preserve pre-existing non-`static-check` keys (`docs-dir`, `tests-dir`, `src-dir`, and unknown keys) in `<prj-base>/.usereq.conf` while persisting missing canonical project defaults when `--reset-static-check` executes.
 - **SRS-744**: MUST create or atomically update `<prj-base>/.usereq.conf` with the complete reset `"static-check"` map and all canonical project keys terminated by `\n` when `--reset-static-check` executes.
-- **SRS-416**: MUST print active configuration tables in `show` covering `docs-dir`, `tests-dir`, `src-dir`, enabled providers, and enabled static-check entries.
-- **SRS-773**: MUST require `--prj-base` for `show`, resolving `docs-dir`, `tests-dir`, `src-dir`, `static-check`, and project skills from `<prj-base>` and triggering SRS-395 when absent.
+- **SRS-416**: MUST print active configuration tables in `show` covering `docs-dir`, `tests-dir`, `src-dir`, `auto-install`, enabled providers, and enabled static-check entries.
+- **SRS-773**: MUST accept optional `--prj-base` in `show`, resolving `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.conf` when supplied and from schema defaults otherwise.
 - **SRS-417**: MUST implement the following behavior: The `show` subcommand MUST print exactly one installation-status table titled `Installation Status` covering every enabled provider.
 - **SRS-462**: MUST implement the following behavior: The `show` Providers table MUST print every configurable provider with the `CLI`, `Enabled`, and `Skills Path` columns.
-- **SRS-463**: MUST render each `show` Providers `Skills Path` cell as the project-relative POSIX provider skills path defined in SRS-382..SRS-386, SRS-486, and SRS-493.
-- **SRS-464**: MUST write `{project_skills_root}/req-{prompt_name}/SKILL.md` files under validated `--prj-base` for every enabled provider during skill installation.
+- **SRS-463**: MUST render each `show` Providers `Skills Path` cell as the home-relative `~/`-prefixed hardcoded provider skills root defined in SRS-382..SRS-386, SRS-486, and SRS-493.
+- **SRS-464**: MUST write `{skills_root}/req-{prompt_name}/SKILL.md` files for every enabled provider during skill installation.
 - **SRS-465**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-466**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-418**: MUST require `--prj-base` in `install`, install or update skills under `<prj-base>` for persisted `"providers"`, and print the installation summary report.
-- **SRS-419**: MUST require `--prj-base` in `uninstall`, remove `req-*` skill artifacts under `<prj-base>` for persisted `"providers"`, and prune emptied project skills directories.
-- **SRS-420**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-421**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-450**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
+- **SRS-418**: MUST install or update user-level skills for persisted `"providers"` in `install` and print the installation summary report.
+- **SRS-419**: MUST remove user-level `req-*` skill artifacts for persisted `"providers"` in `uninstall` and prune emptied skills directories.
+- **SRS-420**: MUST default `auto-install` to enabled; `--disable-auto-install` MUST persist `"auto-install": false` and `--enable-auto-install` MUST persist `"auto-install": true` in `~/.config/cli-usereq/config.json`.
+- **SRS-421**: MUST execute the provider installation flow with persisted providers after `--upgrade` succeeds when `auto-install` is enabled.
+- **SRS-450**: SHOULD print an English stderr warning and skip post-upgrade auto-install when no provider is persisted.
 - **SRS-422**: MUST print an English error and exit with code 1 when `--disable-static-check` receives an unknown language token or `--disable` receives an unknown provider token.
 - **SRS-440**: MUST implement the following behavior: `--upgrade --develop` MUST install the latest tagged GitHub release resolved per SRS-451; without `--develop`/`--dev`, `--upgrade` MUST install from the PyPI index.
 - **SRS-445**: MUST implement the following behavior: `--dev` MUST be accepted as an equivalent command-line alias of `--develop` when selecting the GitHub upgrade source for `--upgrade`.
@@ -193,8 +193,8 @@ No explicit performance optimizations identified.
 - **SRS-518**: MUST implement the following behavior: Each `--ver`/`--version` line MUST render `<LABEL>` left-justified in an 18-character field followed by `: <version>`; labels MUST be `Current Installed`, `Latest @ PyPI`, and `Latest @ GitHub`.
 - **SRS-443**: MUST implement the following behavior: `README.md` MUST present PyPI as the primary install/upgrade channel and a dedicated non-primary GitHub section covering GitHub installation and `--develop`/`--dev` upgrades.
 - **SRS-446**: MUST implement the following behavior: The CLI help output MUST NOT document removed legacy project-directory persistence and removal flags.
-- **SRS-447**: MUST define `--prj-base` on the `install`, `uninstall`, `show`, and `check` subparsers, require `--prj-base`, and exit with code 1 per SRS-395 when absent.
-- **SRS-448**: MUST create only enabled providers' project skills directories under `<prj-base>` during `install` and MUST NOT create `docs-dir`, `tests-dir`, or `src-dir` directories on disk.
+- **SRS-447**: MUST accept the `install` subcommand without `--prj-base`; the `install` subparser MUST NOT define or consume `--prj-base`.
+- **SRS-448**: MUST NOT create project directories, validate project-path containment, or persist `docs-dir`/`tests-dir`/`src-dir` values during `install`.
 - **SRS-449**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-451**: MUST implement the following behavior: `--upgrade --develop` MUST resolve the installation tag by querying `https://api.github.com/repos/Ogekuri/CLI-useReq/releases/latest` and reading `tag_name`, regardless of the branch holding that tag.
 - **SRS-452**: MUST implement the following behavior: On Linux, `--upgrade --develop` MUST execute `uv tool install cli-usereq --from git+https://github.com/Ogekuri/CLI-useReq.git@<TAG>`; non-Linux MUST print this manual command and MUST NOT execute `uv`.
@@ -202,18 +202,18 @@ No explicit performance optimizations identified.
 - **SRS-485**: MUST implement the following behavior: The `show` subcommand MUST print providers in alphabetical order by provider name in every provider table.
 - **SRS-488**: MUST implement the following behavior: The Providers table `Enabled` cell MUST print `yes` when the provider is enabled and `no` when the provider is disabled.
 - **SRS-489**: MUST implement the following behavior: The installation-status table MUST contain one row for every packaged prompt name and enabled provider pair, ordered by prompt name then provider name.
-- **SRS-490**: MUST print `OK` in each `Installation Status` `Installed` cell when `req-<prompt_name>` exists under `<prj-base>` provider skills root and `MISSING` otherwise.
+- **SRS-490**: MUST print `OK` in each `Installation Status` `Installed` cell when `req-<prompt_name>` exists under the user-level provider skills root and `MISSING` otherwise.
 - **SRS-491**: MUST implement the following behavior: Each installation-status row MUST report `Type` `Skill`, the skill name `req-<prompt_name>`, the provider CLI name, and the provider enabled state.
-- **SRS-755**: MUST support `check` as a bare subcommand requiring `--prj-base` before or after `check` and MUST NOT require `--git-base`.
+- **SRS-755**: MUST support `check` as a bare subcommand without the `--` prefix; the `check` subparser MUST NOT define or consume `--prj-base` or `--git-base`.
 - **SRS-756**: MUST implement the following behavior: `check` MUST require at least one enabled provider persisted under `"providers"`; otherwise it MUST print an English error and exit with code 4.
-- **SRS-757**: MUST evaluate every packaged prompt and enabled provider pair in prompt-then-provider order against `{project_skills_root}/req-<prompt_name>/SKILL.md` under `--prj-base`.
+- **SRS-757**: MUST evaluate every packaged prompt and enabled provider pair in prompt-then-provider order against `{skills_root}/req-<prompt_name>/SKILL.md`.
 - **SRS-758**: MUST implement the following behavior: `check` MUST report status `MISSING` for a pair whose `SKILL.md` is not a regular file.
 - **SRS-759**: MUST implement the following behavior: `check` MUST report status `VERSION MISMATCH` when the installed front matter `version` or `compatibility.cli-usereq` value differs from the packaged prompt `version` or the running cli-usereq version.
 - **SRS-760**: MUST implement the following behavior: `check` MUST print exactly one table titled `Skills Check` with columns `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected`, one row per anomaly, or `(none)` when no anomaly exists.
 - **SRS-761**: MUST implement the following behavior: `check` rows MUST render `Type` `Skill`, `Name` `req-<prompt_name>`, `CLI` as the provider name, and `Installed`/`Expected` as `<version> (cli-usereq <version>)` pairs, using `-` for absent values or a missing skill.
 - **SRS-762**: MUST implement the following behavior: `check` MUST exit with code 0 when no anomaly is reported and with code 1 when at least one anomaly is reported.
-- **SRS-763**: MUST document `check` in CLI inline help, usage synopsis, and subcommand metavar, including mandatory `--prj-base`, columns, anomaly statuses, and exit codes.
-- **SRS-764**: MUST document `check` in `README.md`, including mandatory `--prj-base`, enabled-provider requirement, anomaly table, and exit code 1 on anomalies.
+- **SRS-763**: MUST document `check` in CLI inline help, usage synopsis, and subcommand metavar, including its columns, anomaly statuses, and exit codes.
+- **SRS-764**: MUST document `check` in `README.md`, including enabled-provider requirement, anomaly table, and exit code 1 on anomalies.
 - **SRS-508**: MUST implement the following behavior: `--upgrade` MUST accept the auxiliary `--force` argument that forces full package download and complete reinstallation.
 - **SRS-509**: MUST implement the following behavior: `--upgrade --force` MUST execute `uv tool install cli-usereq --force --reinstall --refresh` on Linux only; on non-Linux it MUST print this command and MUST NOT execute `uv`.
 - **SRS-510**: MUST implement the following behavior: `--upgrade --develop --force` MUST execute `uv tool install cli-usereq --force --reinstall --refresh --from git+https://github.com/Ogekuri/CLI-useReq.git@<TAG>` on Linux; non-Linux MUST print this manual command and MUST NOT execute `uv`.
@@ -227,8 +227,8 @@ No explicit performance optimizations identified.
 ### 3.2.1 Configuration Schema, CLI Access, and Tree Rendering
 - **SRS-519**: MUST expose configuration display and mutation exclusively through `--print [Path]`, `--info [Path]`, `--print-raw`, `--get Path`, `--set Path Value`, `--unset Path`, and `--write-config`.
 - **SRS-520**: MUST resolve canonical configuration paths as colon-separated case-sensitive schema tokens and MUST NOT accept the virtual root label `Application_Configuration` inside any CLI path.
-- **SRS-521**: MUST define one canonical schema for the `Configuration` section containing `docs-dir`, `tests-dir`, `src-dir`, `providers`, and `static-check` that drives parsing, validation, defaults, display, and help.
-- **SRS-774**: MUST annotate every canonical top-level schema parameter with one storage scope: `global` for `providers`; `project` for `docs-dir`, `tests-dir`, `src-dir`, and `static-check`.
+- **SRS-521**: MUST define one canonical schema for the `Configuration` section containing `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, and `auto-install` that drives parsing, validation, defaults, display, and help.
+- **SRS-774**: MUST annotate every canonical top-level schema parameter with one storage scope: `global` for `providers` and `auto-install`; `project` for `docs-dir`, `tests-dir`, `src-dir`, and `static-check`.
 - **SRS-522**: MUST display every configuration node identifier as its exact canonical schema token, byte for byte, with descriptions and statuses appended after the token.
 - **SRS-523**: MUST render every section heading in `--print` and `--info` output as `Token - [Path: <full canonical path>]`.
 - **SRS-524**: MUST render `--print` and `--info` through one recursive renderer whose `├──`, `└──`, `│   `, and four-space prefixes derive only from real configuration node topology.
@@ -269,21 +269,21 @@ No explicit performance optimizations identified.
 - **SRS-642**: MUST NOT constrain the color or font of CLI-generated table cell content; table style requirements govern only structural border and separator glyphs.
 
 ### 3.3 Provider Resource Generation
-- **SRS-381**: MUST install provider skills exclusively into project-level CLI configuration directories under validated `--prj-base` and MUST NOT read, write, or delete skills under user HOME.
-- **SRS-382**: MUST install provider `claude` skills to `<prj-base>/.claude/skills`.
-- **SRS-383**: MUST install provider `codex` skills to `<prj-base>/.codex/skills`.
-- **SRS-384**: MUST install provider `antigravity` skills to `<prj-base>/.gemini/skills`.
-- **SRS-385**: MUST install provider `opencode` skills to `<prj-base>/.opencode/skills`.
-- **SRS-386**: MUST install provider `pi` skills to `<prj-base>/.pi/skills`.
+- **SRS-381**: MUST install provider skills exclusively into user-level CLI configuration directories under the user HOME directory and MUST NOT write into project or git-repository directories.
+- **SRS-382**: MUST install provider `claude` skills to `~/.claude/skills`.
+- **SRS-383**: MUST install provider `codex` skills to `~/.codex/skills`.
+- **SRS-384**: MUST install provider `antigravity` skills to `~/.gemini/config/skills`.
+- **SRS-385**: MUST install provider `opencode` skills to `~/.config/opencode/skills`.
+- **SRS-386**: MUST install provider `pi` skills to `~/.pi/agent/skills`.
 - **SRS-095**: MUST generate `SKILL.md` for each skill subdirectory of every enabled provider using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%DOC_PATH%%`, `%%SRC_PATHS%%`, `%%TEST_PATH%%`, `%%ARGS%%`, and `%%CLIUSEREQVERSION%%` tokens, and provider-resolved YAML front matter.
 - **SRS-368**: MUST set `SKILL.md` YAML `name` to `req-<prompt_name>` and `description` to the YAML-escaped output of `extract_skill_description(prompt_frontmatter)`.
 - **SRS-389**: MUST NOT emit `model`, `tools`, or `allowed-tools` fields in generated skill artifacts.
 - **SRS-402**: MUST render the `%%GUIDELINES_PATH%%` substitution as the home-relative `~/`-prefixed GUIDELINES_DIR path ending with `/`.
 - **SRS-403**: MUST render the `%%GUIDELINES_FILES%%` substitution as a comma-separated list of home-relative `~/`-prefixed guideline file paths.
 - **SRS-498**: MUST render the `%%TEMPLATE_PATH%%` substitution as the home-relative `~/`-prefixed packaged `resources/templates` directory path of the running installation, ending with `/`.
-- **SRS-500**: MUST render `%%DOC_PATH%%` from `<prj-base>/.usereq.conf` `docs-dir`, falling back to the SRS-359 schema default when absent.
-- **SRS-501**: MUST render `%%SRC_PATHS%%` as comma-separated backticked `src-dir` entries from `<prj-base>/.usereq.conf` (SRS-362 default when absent), each ending with `/`.
-- **SRS-502**: MUST render `%%TEST_PATH%%` as the backticked `tests-dir` value from `<prj-base>/.usereq.conf` (SRS-361 default when absent), ending with `/`.
+- **SRS-500**: MUST render `%%DOC_PATH%%` as the SRS-359 schema default `docs-dir` value because `install` consumes no `--prj-base` (SRS-447).
+- **SRS-501**: MUST render `%%SRC_PATHS%%` as comma-separated backticked SRS-362 schema default `src-dir` entries, each ending with `/`.
+- **SRS-502**: MUST render `%%TEST_PATH%%` as the backticked SRS-361 schema default `tests-dir` value, ending with `/`.
 - **SRS-504**: MUST enumerate the `%%GUIDELINES_FILES%%` substitution without following symbolic links, excluding symbolic-link directory entries.
 - **SRS-505**: MUST render the `%%GUIDELINES_PATH%%` and `%%TEMPLATE_PATH%%` substitutions as lexical packaged directory paths without resolving symbolic links.
 - **SRS-404**: MUST NOT copy, create, update, or delete guideline files in project or user directories.
@@ -291,19 +291,19 @@ No explicit performance optimizations identified.
 
 - **SRS-353**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 
-- **SRS-354**: MUST write provider `pi` skill artifacts as `req-<prompt_name>/SKILL.md` files under `<prj-base>/.pi/skills`.
+- **SRS-354**: MUST write provider `pi` skill artifacts as `req-<prompt_name>/SKILL.md` files under `~/.pi/agent/skills`.
 
-- **SRS-366**: MUST configure `scripts/test-install.sh` to pass `--enable pi` during configuration and invoke `install --prj-base "${FOLDER_PATH}"` for installation.
+- **SRS-366**: MUST configure `scripts/test-install.sh` to pass `--enable pi` during configuration and invoke the `install` subcommand without `--prj-base` for installation.
 
-- **SRS-367**: MUST configure `scripts/test-install.sh` to isolate `HOME` for global config and clean project-level provider skills directories under `${FOLDER_PATH}` before clean installation.
+- **SRS-367**: MUST configure `scripts/test-install.sh` to isolate `HOME` to a disposable directory and remove user-level provider skills directories including `~/.pi/agent/skills` inside it before clean installation.
 
 - **SRS-263**: MUST implement the following behavior: The CLI MUST treat files under `src/usereq/resources/prompts` as read-only package inputs and MUST NOT create, modify, overwrite, rename, or delete files in that directory.
 - **SRS-467**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-468**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-469**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-470**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-486**: MUST install provider `openclaw` skills to `<prj-base>/.openclaw/skills`.
-- **SRS-493**: MUST install provider `copilot` skills to `<prj-base>/.github/skills`.
+- **SRS-486**: MUST install provider `openclaw` skills to `~/.openclaw/workspace/skills`.
+- **SRS-493**: MUST install provider `copilot` skills to `~/.copilot/skills`.
 - **SRS-751**: MUST substitute every `%%CLIUSEREQVERSION%%` occurrence of a packaged prompt document with the running cli-usereq version resolved by `load_package_version()` before front matter extraction.
 - **SRS-752**: MUST copy the prompt front matter top-level `version` entry line verbatim into the generated `SKILL.md` front matter immediately after the `description` entry.
 - **SRS-753**: MUST copy the prompt front matter top-level `compatibility` entry block verbatim, after SRS-751 substitution, into the generated `SKILL.md` front matter immediately after the `version` entry.
@@ -442,7 +442,7 @@ No explicit performance optimizations identified.
 - **SRS-285**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that multiple `--enable PROVIDER` occurrences enable distinct providers independently.
 - **SRS-286**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that `--enable` provider names are persisted to `~/.config/cli-usereq/config.json` under the `"providers"` key and restored by the `install` command.
 - **SRS-287**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-288**: MUST persist canonical global key `providers` exclusively in `~/.config/cli-usereq/config.json` and project keys (`docs-dir`, `tests-dir`, `src-dir`, `static-check`) exclusively in `<prj-base>/.usereq.conf`.
+- **SRS-288**: MUST persist canonical global keys (`providers`, `auto-install`) exclusively in `~/.config/cli-usereq/config.json` and project keys (`docs-dir`, `tests-dir`, `src-dir`, `static-check`) exclusively in `<prj-base>/.usereq.conf`.
 - **SRS-293**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that `Skills Installed` content wraps with a maximum display width of 50 characters.
 - **SRS-294**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that the installation summary table renders exactly the `Provider` and `Skills Installed` columns.
 - **SRS-297**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -450,18 +450,18 @@ No explicit performance optimizations identified.
 - **SRS-374**: MUST implement the following behavior: The project MUST include unit tests in `tests/test_cli.py` verifying that a CLI installation generates representative `req-flowchart` skill artifacts from the packaged `flowchart.md` template.
 - **SRS-412**: MUST include unit tests in `tests/test_cli.py` and `tests/test_files_commands.py` verifying that SRS-408 subcommands dispatch correctly with their mandatory base arguments, and that legacy `--`-prefixed forms are rejected by the parser.
 - **SRS-663**: MUST include unit tests in `tests/test_cli.py` verifying that every SRS-657 subcommand dispatches per SRS-311..SRS-332 and SRS-398..SRS-401, and that every SRS-658 legacy form is rejected by the parser.
-- **SRS-423**: MUST include unit tests in `tests/test_cli.py` verifying `--enable`/`--disable` persistence, `--disable-static-check` removal, `show`, `install`, and `uninstall` with `--prj-base`, and `--enable-auto-install`/`--disable-auto-install` rejection.
+- **SRS-423**: MUST include unit tests in `tests/test_cli.py` verifying `--enable`/`--disable` persistence, `--enable-auto-install`/`--disable-auto-install` persistence, `--disable-static-check` removal, `show`, `install`, `uninstall`, and post-upgrade auto-install.
 - **SRS-745**: MUST include unit tests in `tests/test_cli.py` verifying that `--reset-static-check` resets all 20 canonical languages to SRS-424 defaults, persists full project defaults, preserves unrelated keys, requires `--prj-base`, and rejects positional arguments.
 - **SRS-438**: MUST include unit tests in `tests/test_release_workflow.py` verifying the `.github/workflows/release-pypi.yml` location, the SRS-433 OIDC publication steps, the SRS-434 master-only publication gating, and the SRS-432 release independence from master reachability.
 - **SRS-439**: MUST include unit tests in `tests/test_dependency_manifests.py` verifying the SRS-435 project name, the SRS-436 author, and the SRS-437 repository URLs in `pyproject.toml`.
 - **SRS-444**: MUST include unit tests in `tests/test_update_check.py` verifying the SRS-430 PyPI endpoint, the SRS-343/SRS-440/SRS-509/SRS-510 upgrade commands, and the SRS-441/SRS-442 `--ver` output.
 - **SRS-459**: MUST include unit tests in `tests/test_release_workflow.py` verifying the SRS-455 Node24 runtime, the SRS-456/SRS-457 action-major floors, and the SRS-458 opt-out override prohibition.
-- **SRS-461**: MUST include unit tests in `tests/test_cli.py` verifying mandatory `--prj-base` on `install`/`uninstall`/`show`/`check`, project-only skill installation, and `git-wt-create` `.venv`/`node_modules` seeding.
+- **SRS-461**: MUST include unit tests in `tests/test_cli.py` verifying that `install` neither accepts `--prj-base` nor performs project-side operations, and that `git-wt-create` requires `--prj-base` and seeds `.venv`/`node_modules`.
 - **SRS-487**: MUST include unit tests in `tests/test_cli.py` verifying that the `show` Providers table renders every configurable provider with `CLI`, `Enabled`, and `Skills Path` columns in alphabetical order.
 - **SRS-492**: MUST include unit tests in `tests/test_cli.py` verifying the single `Installation Status` table with `Type`, `Name`, `CLI`, `Enabled`, and `Installed` columns reporting only enabled providers with `OK` and `MISSING` rows.
-- **SRS-494**: MUST include unit tests in `tests/test_cli.py` verifying that `codex` skills install to `<prj-base>/.codex/skills` and `copilot` skills install to `<prj-base>/.github/skills`.
+- **SRS-494**: MUST include unit tests in `tests/test_cli.py` verifying that `codex` skills install to `~/.codex/skills` and `copilot` skills install to `~/.copilot/skills`.
 - **SRS-499**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%TEMPLATE_PATH%%` token and rendered template and guideline paths target the packaged resources of the running installation.
-- **SRS-503**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` tokens and render SRS-500..SRS-502 values.
+- **SRS-503**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` tokens and render SRS-500..SRS-502 schema default directory values.
 - **SRS-506**: MUST render the `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` substitutions from the SRS-500..SRS-502 values without filesystem resolution.
 - **SRS-507**: MUST include unit tests in `tests/test_cli.py` verifying substitution sources exclude or do not resolve symbolic links.
 - **SRS-517**: MUST include unit tests in `tests/test_cli.py` verifying that the installation completion report prints guidelines and templates directory paths followed by bare file-name lists without symbolic-link resolution.
@@ -658,7 +658,7 @@ No explicit performance optimizations identified.
 - **SRS-393**: MUST accept `--git-base PATH` as the sole command-line source of the git repository base used for git operations.
 - **SRS-394**: MUST NOT persist `--prj-base` or `--git-base` in `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.conf` and MUST NOT load them from either file.
 - **SRS-395**: MUST print an English error to stderr and exit with code 1 when a required `--prj-base` or `--git-base` is absent, and exit with code 2 when `--prj-base` is missing or not a directory.
-- **SRS-396**: MUST require `--prj-base` for `install`, `uninstall`, `show`, `check`, `summarize`, `references`, `compress`, `tokens`, `find`, `static-check`, `files-static-check`, `docs-check`, `set-docs-dir`, `set-src-dir`, and `set-tests-dir`.
+- **SRS-396**: MUST require `--prj-base` for `summarize`, `references`, `compress`, `tokens`, `find`, `static-check`, `files-static-check`, `docs-check`, `set-docs-dir`, `set-src-dir`, and `set-tests-dir`.
 - **SRS-397**: MUST require `--git-base` for `git-check`, `git-wt-name`, `git-wt-create`, and `git-wt-delete`.
 - **SRS-310**: MUST implement the following behavior: When `<prj-base>/.usereq.conf` is loaded, ALL key-value parameters stored in that file MUST be loaded and available to CLI command functions.
 

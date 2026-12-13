@@ -3,15 +3,15 @@
 # VERSION: 0.79.3
 # AUTHORS: Ogekuri
 # @file test-install.sh
-# @brief Rebuilds a disposable project-level installation with the repository
+# @brief Rebuilds a disposable user-level installation with the repository
 # smoke-test configuration.
 # @details Resolves repository-relative paths, isolates HOME to a disposable
-# directory for the global configuration file, removes previously generated
-# project-level provider skills directories under `${FOLDER_PATH}`, recreates
-# the required project directory scaffold, persists the project-relative
-# docs/src/tests directories, and invokes `scripts/cli-usereq.sh` with the
-# canonical installation argument set. The provider list includes Pi skills so
-# `<prj-base>/.pi/skills` resources are exercised during smoke installation.
+# directory, removes previously generated user-level provider skills directories
+# from the disposable HOME, recreates the required project directory scaffold,
+# persists the project-relative docs/src/tests directories, and invokes
+# `scripts/cli-usereq.sh` with the canonical installation argument set.
+# The provider list includes Pi skills so `~/.pi/agent/skills` resources are
+# exercised during smoke installation.
 # @satisfies SRS-366, SRS-367
 
 # @brief Stores a timestamp string for ad hoc diagnostics.
@@ -64,40 +64,39 @@ else
 fi
 
 # @brief Isolates HOME to a disposable directory for the smoke run.
-# @details The global configuration file `~/.config/cli-usereq/config.json` is
-# written under this HOME so the developer environment is never modified.
+# @details User-level provider artifacts and the global configuration file
+# `~/.config/cli-usereq/config.json` are written under this HOME so the
+# developer environment is never modified.
 # @satisfies SRS-367
 SMOKE_HOME="$BASE_DIR/temp/test-install-home"
 export HOME="$SMOKE_HOME"
 
-# @brief Declares generated project-level provider skills directories deleted before reinstall.
-# @details Enumerates project-level provider skills roots under `${FOLDER_PATH}` that are
+# @brief Declares generated user-level provider skills directories deleted before reinstall.
+# @details Enumerates user-level provider skills roots under the disposable HOME that are
 # removed before the smoke-test installation runs. The Pi skills root is included to keep
 # repeated executions deterministic (SRS-367).
 # @satisfies SRS-367
-delete_project_dirs=(
-    ".gemini/skills"
+delete_dirs=(
+    ".gemini/config/skills"
     ".claude/skills"
     ".codex/skills"
-    ".github/skills"
-    ".openclaw/skills"
-    ".opencode/skills"
-    ".pi/skills"
+    ".copilot/skills"
+    ".openclaw/workspace/skills"
+    ".config/opencode/skills"
+    ".config/cli-usereq"
+    ".pi/agent/skills"
 )
 
 if [ ! -d "$FOLDER_PATH" ]; then
     echo "Path does not exist"
     exit 1
 else
-    echo "Remove old project-level skills dirs under ${FOLDER_PATH} and disposable global config."
-    for del in "${delete_project_dirs[@]}"; do
-        if [ -d "${FOLDER_PATH}/${del}" ]; then
-            rm -rf "${FOLDER_PATH}/${del}"
+    echo "Remove old user-level dirs under disposable HOME."
+    for del in "${delete_dirs[@]}"; do
+        if [ -d "${HOME}/${del}" ]; then
+            rm -rf "${HOME}/${del}"
         fi
     done
-    if [ -d "${HOME}/.config/cli-usereq" ]; then
-        rm -rf "${HOME}/.config/cli-usereq"
-    fi
 
     # make dirs
     mkdir -p "${FOLDER_PATH}/docs"
@@ -161,11 +160,11 @@ else
     # @brief Prints the exact smoke-test installation command line.
     # @details Mirrors the execution command for manual reproduction and keeps
     # the Pi provider visible in installation logs.
-    echo "${SCRIPT_PATH}/cli-usereq.sh" install --prj-base "${FOLDER_PATH}"
+    echo "${SCRIPT_PATH}/cli-usereq.sh" install
 
     # @brief Executes the smoke-test installation command.
     # @details Installs the configured providers' skills, including Pi skills,
-    # into project-level directories under `${FOLDER_PATH}`, from the persisted
+    # into user-level directories under the disposable HOME, from the persisted
     # configuration.
-    "${SCRIPT_PATH}/cli-usereq.sh" install --prj-base "${FOLDER_PATH}"
+    "${SCRIPT_PATH}/cli-usereq.sh" install
 fi

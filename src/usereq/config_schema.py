@@ -5,7 +5,8 @@
 parameter tokens, node kinds, defaults, constraints, canonical paths, and storage scope. The
 path resolver, typed value parser, tree renderer, and help generator of `usereq.config_cli`
 consume this schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain
-duplicated parameter lists (SRS-521, SRS-542, SRS-774). Storage scopes: `providers` is global-scoped and persists in `~/.config/cli-usereq/config.json`;
+duplicated parameter lists (SRS-521, SRS-542, SRS-774). Storage scopes: `providers` and
+`auto-install` are global-scoped and persist in `~/.config/cli-usereq/config.json`;
 `docs-dir`, `tests-dir`, `src-dir`, and `static-check` are project-scoped and persist in
 `<prj-base>/.usereq.conf` with all canonical defaults saved when missing while preserving
 pre-existing values (SRS-288, SRS-769, SRS-770, SRS-798).
@@ -62,6 +63,9 @@ DEFAULT_TESTS_DIR = "tests"
 
 DEFAULT_SRC_DIRS = ("src",)
 """! @brief Default src-dir list when the configuration stores no src-dir entry (SRS-362)."""
+
+DEFAULT_AUTO_INSTALL = True
+"""! @brief Default auto-install state when the configuration stores no entry (SRS-420)."""
 
 VALID_PROVIDER_NAMES = (
     "antigravity",
@@ -602,6 +606,14 @@ CONFIG_SECTION = SchemaNode(
             key_enum=STATIC_CHECK_LANGUAGES,
             item=_STATIC_CHECK_LANGUAGE,
             scope=SCOPE_PROJECT,
+        ),
+        SchemaNode(
+            token="auto-install",  # nosec B106
+            kind=KIND_BOOLEAN,
+            description="Reinstall configured providers after a successful upgrade.",
+            type_label="Boolean",
+            constraints="",
+            default=DEFAULT_AUTO_INSTALL,
         ),
     ),
 )
