@@ -890,21 +890,45 @@ def build_parser() -> argparse.ArgumentParser:
     sub = subparsers.add_parser(
         "summarize",
         parents=[base_options],
-        usage="req summarize --prj-base PRJ_BASE",
+        usage="req summarize --prj-base PRJ_BASE [--detail full|compact] [--trace-index]",
         help=(
             "Generate LLM reference markdown for all source files in the configured "
             "src-dir directories."
         ),
     )
+    sub.add_argument(
+        "--detail",
+        choices=("full", "compact"),
+        default="full",
+        help="Markdown rendering density: full (default) or compact (~75%% fewer tokens).",
+    )
+    sub.add_argument(
+        "--trace-index",
+        action="store_true",
+        default=False,
+        help="Append a reverse Traceability Index (SRS -> Symbols) section.",
+    )
 
     sub = subparsers.add_parser(
         "references",
         parents=[base_options],
-        usage="req references --prj-base PRJ_BASE",
+        usage="req references --prj-base PRJ_BASE [--detail full|compact] [--trace-index]",
         help=(
             "Execute summarize and overwrite REFERENCES.md in the configured "
             "docs-dir with its captured output (requires --prj-base)."
         ),
+    )
+    sub.add_argument(
+        "--detail",
+        choices=("full", "compact"),
+        default="full",
+        help="Markdown rendering density: full (default) or compact (~75%% fewer tokens).",
+    )
+    sub.add_argument(
+        "--trace-index",
+        action="store_true",
+        default=False,
+        help="Append a reverse Traceability Index (SRS -> Symbols) section.",
     )
 
     sub = subparsers.add_parser(
@@ -947,11 +971,30 @@ def build_parser() -> argparse.ArgumentParser:
     sub = subparsers.add_parser(
         "static-check",
         parents=[base_options],
-        usage="req static-check --prj-base PRJ_BASE",
+        usage="req static-check --prj-base PRJ_BASE [--changed] [--since REF] [--lang LANG]",
         help=(
             "Run static analysis on source and test files selected from the "
             "configured src-dir and tests-dir directories."
         ),
+    )
+    sub.add_argument(
+        "--changed",
+        action="store_true",
+        default=False,
+        help="Check only files modified relative to HEAD (staged, unstaged, and untracked).",
+    )
+    sub.add_argument(
+        "--since",
+        default=None,
+        metavar="REF",
+        help="Check only files modified since git REF.",
+    )
+    sub.add_argument(
+        "--lang",
+        action="append",
+        default=None,
+        metavar="LANG",
+        help="Restrict static-check to the specified language(s) (repeatable).",
     )
 
     sub = subparsers.add_parser(
@@ -966,8 +1009,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = subparsers.add_parser(
         "uninstall",
-        usage="req uninstall",
-        help="Remove req-* skill artifacts of the configured providers.",
+        usage="req uninstall [--all]",
+        help="Remove req-* skill artifacts of the configured providers (or all providers with --all).",
+    )
+    sub.add_argument(
+        "--all",
+        dest="uninstall_all",
+        action="store_true",
+        default=False,
+        help="Remove req-* skill artifacts across all supported providers, including disabled ones.",
     )
 
     # show (SRS-416, SRS-773): --prj-base is optional context selecting the
@@ -1010,6 +1060,89 @@ def build_parser() -> argparse.ArgumentParser:
             "at least one anomaly is reported."
         ),
     )
+
+    # Deterministic SRS workflow subcommands
+    sub = subparsers.add_parser(
+        "context",
+        parents=[base_options],
+        usage="req context --prj-base PRJ_BASE [--git-base GIT_BASE] [--json]",
+        help=(
+            "Emit resolved project context (prj_base, git_base, docs_dir, src_dirs, "
+            "tests_dir, templates_dir, guidelines_dir, detected languages, docs status)."
+        ),
+    )
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "init",
+        parents=[base_options],
+        usage="req init --prj-base PRJ_BASE [--docs-dir DIR] [--src-dir DIR ...] [--tests-dir DIR] [--force] [--json]",
+        help=(
+            "Bootstrap a project with a minimal .usereq.conf and REQUIREMENTS.md template."
+        ),
+    )
+    sub.add_argument("--docs-dir", dest="init_docs_dir", default=None, help="Docs directory override.")
+    sub.add_argument("--src-dir", dest="init_src_dirs", nargs="+", default=None, help="Source directories override.")
+    sub.add_argument("--tests-dir", dest="init_tests_dir", default=None, help="Tests directory override.")
+    sub.add_argument("--force", dest="init_force", action="store_true", default=False, help="Overwrite existing .usereq.conf and REQUIREMENTS.md.")
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "srs-lint",
+        parents=[base_options],
+        usage="req srs-lint --prj-base PRJ_BASE [--max-words N] [--json]",
+        help=(
+            "Deterministically validate REQUIREMENTS.md (IDs, RFC 2119, cross-references, word counts, empty sections)."
+        ),
+    )
+    sub.add_argument("--max-words", type=int, default=35, help="Recommended max words per active requirement (default: 35).")
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "trace",
+        parents=[base_options],
+        usage="req trace --prj-base PRJ_BASE [--summary] [--json]",
+        help=(
+            "Build a bidirectional SRS traceability matrix mapping REQUIREMENTS.md IDs to @satisfies tags in src-dir and tests-dir."
+        ),
+    )
+    sub.add_argument("--summary", action="store_true", default=False, help="Print compact summary without full table.")
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "srs-diff",
+        parents=[base_options],
+        usage="req srs-diff --prj-base PRJ_BASE [--base REF] [--json]",
+        help=(
+            "Diff REQUIREMENTS.md against a git ref and list impacted source files, symbols, and tests."
+        ),
+    )
+    sub.add_argument("--base", dest="base_ref", default="HEAD", metavar="REF", help="Git ref to compare against (default: HEAD).")
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "impact",
+        parents=[base_options],
+        usage="req impact --prj-base PRJ_BASE REQ_ID [REQ_ID ...] [--json]",
+        help=(
+            "Report requirement details and all linked source/test symbols for one or more requirement IDs."
+        ),
+    )
+    sub.add_argument("impact_ids", nargs="+", metavar="REQ_ID", help="Requirement ID(s) to analyze.")
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "srs-renumber",
+        parents=[base_options],
+        usage="req srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--no-preserve-prefixes] [--json]",
+        help=(
+            "Deterministically renumber REQUIREMENTS.md IDs and internal cross-references, optionally synchronizing @satisfies tags in code/tests."
+        ),
+    )
+    sub.add_argument("--apply", action="store_true", default=False, help="Write updated REQUIREMENTS.md to disk (default: dry-run).")
+    sub.add_argument("--update-code", action="store_true", default=False, help="Also update @satisfies tags in src-dir and tests-dir (requires --apply).")
+    sub.add_argument("--no-preserve-prefixes", action="store_true", default=False, help="Unify all IDs under the dominant prefix instead of preserving per-prefix sequences.")
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
     return parser
 
 
@@ -1561,7 +1694,7 @@ def get_release_check_idle_file_path(
     @satisfies SRS-345
     """
     return (
-        Path.home()
+        home_dir()
         / RELEASE_CHECK_IDLE_CACHE_ROOT_DIRNAME
         / program_name
         / RELEASE_CHECK_IDLE_FILENAME
@@ -1834,6 +1967,13 @@ def maybe_notify_newer_version(
     @return {Optional[str]} The fetched PyPI latest version on successful validation; None when the check is idle-gated or fails.
     @satisfies SRS-345, SRS-348, SRS-349, SRS-350, SRS-351, SRS-430
     """
+
+    if os.environ.get("USEREQ_NO_UPDATE_CHECK", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }:
+        return None
 
     current_version = load_package_version()
     idle_state_path = get_release_check_idle_file_path()
@@ -3190,10 +3330,17 @@ def read_skill_version_pair(frontmatter: str) -> tuple[str, str]:
     if not isinstance(data, dict):
         return "", ""
     compatibility = data.get("compatibility")
-    cli_version = (
-        compatibility.get("cli-usereq") if isinstance(compatibility, dict) else None
-    )
-    return _version_text(data.get("version")), _version_text(cli_version)
+    cli_version: Any = None
+    if isinstance(compatibility, dict):
+        cli_version = compatibility.get("cli-usereq")
+    elif isinstance(compatibility, str):
+        compat_match = re.search(r"cli-usereq\s+([^\s,;]+)", compatibility)
+        if compat_match:
+            cli_version = compat_match.group(1)
+    prompt_version = data.get("version")
+    if prompt_version is None and isinstance(data.get("metadata"), dict):
+        prompt_version = data["metadata"].get("version")
+    return _version_text(prompt_version), _version_text(cli_version)
 
 
 def format_skill_version_pair(prompt_version: str, cli_version: str) -> str:
@@ -3262,11 +3409,12 @@ def _extract_section_text(body: str, section_name: str) -> str:
 
 
 def extract_skill_description(frontmatter: str) -> str:
-    """! @brief Extracts the usage field from YAML front matter as a single YAML-safe line.
-    @details Parses the YAML front matter and returns the `usage` field value with all
-    whitespace normalized to a single line. Returns an empty string if the field is absent.
+    """! @brief Extracts the skill description from YAML front matter as a single YAML-safe line.
+    @details Parses the YAML front matter and prefers the `description` field (which carries
+    the `.usereq.conf` activation guard), falling back to `usage` when `description` is absent.
+    All whitespace is normalized to a single line. Returns an empty string if neither is present.
     @param[in] frontmatter str -- YAML front matter text (without the leading/trailing `---` delimiters).
-    @return str -- Single-line text of the usage field; empty string if absent.
+    @return str -- Single-line description text; empty string if absent.
     """
     try:
         data = yaml.safe_load(frontmatter)
@@ -3274,10 +3422,10 @@ def extract_skill_description(frontmatter: str) -> str:
         return ""
     if not isinstance(data, dict):
         return ""
-    usage = data.get("usage", "")
-    if not usage:
+    desc = data.get("description") or data.get("usage") or ""
+    if not desc:
         return ""
-    return " ".join(str(usage).split())
+    return " ".join(str(desc).split())
 
 
 def yaml_double_quote_escape(value: str) -> str:
@@ -3363,24 +3511,26 @@ def prune_empty_dirs(root: Path) -> None:
             continue
 
 
-def remove_generated_resources() -> None:
+def remove_generated_resources(*, all_providers: bool = False) -> None:
     """!
     @brief Removes `req-*` skill artifacts generated by the tool from user-level provider directories.
-    @details Loads the persisted `providers` array from the user-global configuration file,
-    resolves each enabled provider user-level skills root via :func:`provider_skills_root`,
-    and deletes only `req-*` skill directories and files. Empty user-level skills roots are
-    pruned afterwards; unrelated user content is never touched (SRS-381, SRS-419).
-    Complexity: O(V * F) over V enabled providers and F entries in each skills root.
-    Side effects: deletes `req-*` skill files/directories and empty skills roots under HOME.
+    @details Loads the persisted `providers` array from the user-global configuration file (or
+    iterates all known providers when `all_providers=True`), resolves each provider user-level
+    skills root via :func:`provider_skills_root`, and deletes only `req-*` skill directories
+    and files. Empty user-level skills roots are pruned afterwards; unrelated user content is
+    never touched (SRS-381, SRS-419).
+    @param all_providers {bool} When True, removes `req-*` artifacts across all supported providers.
     @return {None} Function return value.
     @throws {ReqError} Raised if a persisted provider name is invalid.
     @satisfies SRS-381, SRS-419
     """
-    providers = load_persisted_providers()
-    configs = resolve_provider_configs(providers)
-    for provider, enabled in configs.items():
-        if not enabled:
-            continue
+    if all_providers:
+        target_providers = sorted(VALID_PROVIDERS)
+    else:
+        providers = load_persisted_providers()
+        configs = resolve_provider_configs(providers)
+        target_providers = [p for p, enabled in configs.items() if enabled]
+    for provider in target_providers:
         root = provider_skills_root(provider)
         if not root.is_dir():
             continue
@@ -3391,9 +3541,7 @@ def remove_generated_resources() -> None:
                 shutil.rmtree(path)
             elif path.is_file():
                 path.unlink()
-    for provider, enabled in configs.items():
-        if not enabled:
-            continue
+    for provider in target_providers:
         root = provider_skills_root(provider)
         if root.is_dir():
             prune_empty_dirs(root)
@@ -3693,19 +3841,18 @@ def run_uninstall_providers(args: Namespace) -> None:
     @brief Execute uninstall: remove user-level skill artifacts of configured providers under HOME.
     @param args {Namespace} Parsed CLI namespace.
     @return {None} Function return value.
-    @details Requires the user-global configuration file for persisted `"providers"` and
-    removes `req-*` skill artifacts under user HOME (SRS-381, SRS-419). Complexity: O(V * F).
-    Side effects: deletes `req-*` artifacts and empty user-level skills roots under HOME.
-    @throws {ReqError} If the global configuration file is missing (code 11).
+    @details Requires the user-global configuration file for persisted `"providers"` (unless
+    `--all` is passed) and removes `req-*` skill artifacts under user HOME (SRS-381, SRS-419).
+    @throws {ReqError} If the global configuration file is missing (code 11) and `--all` is not set.
     @satisfies SRS-381, SRS-419
     """
-    _ = args
-    if not get_global_config_path().is_file():
+    uninstall_all = bool(getattr(args, "uninstall_all", False))
+    if not uninstall_all and not get_global_config_path().is_file():
         raise ReqError(
             f"Error: global configuration file not found at {get_global_config_path()}",
             11,
         )
-    remove_generated_resources()
+    remove_generated_resources(all_providers=uninstall_all)
 
 
 def run_show(args: Namespace) -> None:
@@ -4049,23 +4196,25 @@ def run(args: Namespace) -> None:
         )
 
     # Resolve the packaged-resource substitution values (SRS-360, SRS-402, SRS-403, SRS-498).
+    # Strip trailing slashes from directory tokens so `%%TEMPLATE_PATH%%/file.md` renders
+    # without double slashes (`//`).
     guidelines_file_list = generate_guidelines_file_list()
-    guidelines_path_value = f"{format_home_relative_path(guidelines_dir())}/"
-    templates_path_value = f"{format_home_relative_path(templates_dir())}/"
+    guidelines_path_value = format_home_relative_path(guidelines_dir()).rstrip("/")
+    templates_path_value = format_home_relative_path(templates_dir()).rstrip("/")
 
     dlog(f"GUIDELINES_DIR={guidelines_path_value}")
     dlog(f"GUIDELINES_FILE_LIST={guidelines_file_list}")
     dlog(f"TEMPLATE_PATH={templates_path_value}")
 
     # Resolve directory substitution values from schema defaults (SRS-359, SRS-361, SRS-362,
-    # SRS-500..SRS-502, SRS-506); install consumes no --prj-base and persists nothing for
-    # project directories (SRS-447, SRS-448).
+    # SRS-500..SRS-502, SRS-506); omit inner backticks so `{{PRJ_BASE}}/%%SRC_PATHS%%`
+    # renders valid Markdown without broken nested backticks.
     directory_config = load_config(None)
     doc_path_value = str(directory_config["docs-dir"])
     src_paths_value = ", ".join(
-        f"`{src_entry}/`" for src_entry in directory_config["src-dir"]
+        f"{src_entry}/" for src_entry in directory_config["src-dir"]
     )
-    test_path_value = f"`{directory_config['tests-dir']}/`"
+    test_path_value = f"{directory_config['tests-dir']}/"
 
     dlog(f"DOC_PATH={doc_path_value}")
     dlog(f"SRC_PATHS={src_paths_value}")
@@ -4128,15 +4277,14 @@ def run(args: Namespace) -> None:
         skill_body = apply_replacements(prompt_body, skill_replacements)
         if not skill_body.endswith("\n"):
             skill_body += "\n"
-        # SRS-752..SRS-754: the prompt top-level version entry line and compatibility
-        # entry block are copied verbatim (after the SRS-751 substitution) immediately
-        # after the name and description entries; an absent entry is omitted.
+        # SRS-752..SRS-754: copy top-level version, compatibility, and optional metadata
+        # entries verbatim (after SRS-751 substitution) immediately after name and description.
         skill_frontmatter_lines = [
             "---",
             f"name: req-{prompt_name}",
             f'description: "{skill_desc_yaml}"',
         ]
-        for entry_key in ("version", "compatibility"):
+        for entry_key in ("version", "compatibility", "metadata"):
             entry_block = extract_frontmatter_entry(frontmatter, entry_key)
             if entry_block:
                 skill_frontmatter_lines.extend(entry_block.splitlines())
@@ -4150,6 +4298,18 @@ def run(args: Namespace) -> None:
             if VERBOSE:
                 log(f"COPIED: {skill_file}")
             skills_installed[provider_name].add(prompt_name)
+
+    # Prune obsolete req-* skills no longer present in the packaged prompt catalog.
+    expected_skill_dirs = {f"req-{p.stem}" for p in prompts_dir.glob("*.md")}
+    for provider_name in enabled_providers:
+        root = skills_roots[provider_name]
+        if not root.is_dir():
+            continue
+        for entry in sorted(root.iterdir()):
+            if entry.is_dir() and entry.name.startswith("req-") and entry.name not in expected_skill_dirs:
+                shutil.rmtree(entry)
+                if VERBOSE:
+                    log(f"PRUNED: {entry}")
 
     # Final success notification: printed only when the command completed all
     # intended filesystem modifications without raising an exception.
@@ -4282,18 +4442,29 @@ EXCLUDED_DIRS: frozenset[str] = frozenset()
 SUPPORTED_EXTENSIONS = frozenset(
     {
         ".c",
+        ".cc",
+        ".cjs",
         ".cpp",
         ".cs",
+        ".cts",
+        ".cxx",
         ".ex",
+        ".exs",
         ".go",
+        ".h",
+        ".hh",
+        ".hpp",
         ".hs",
         ".java",
         ".js",
-        ".mjs",
+        ".jsx",
         ".kt",
         ".lua",
-        ".pl",
+        ".mjs",
+        ".mts",
         ".php",
+        ".pl",
+        ".pm",
         ".py",
         ".rb",
         ".rs",
@@ -4301,6 +4472,7 @@ SUPPORTED_EXTENSIONS = frozenset(
         ".sh",
         ".swift",
         ".ts",
+        ".tsx",
         ".zig",
     }
 )
@@ -4337,58 +4509,80 @@ This repository is structured exclusively for documentation or otherwise lacks a
 
 def _collect_source_files(src_dirs: list[str], project_base: Path) -> list[str]:
     """!
-    @brief Collect source files from git-indexed project paths.
-        @details Uses `git ls-files --cached --others --exclude-standard` in project root, filters by src-dir prefixes, applies EXCLUDED_DIRS filtering, and keeps only SUPPORTED_EXTENSIONS files.
+    @brief Collect source files from git-indexed project paths (with non-git walk fallback).
+    @details Uses `git ls-files -z --cached --others --exclude-standard` in project root (handling spaces and non-ASCII filenames safely), falling back to a filtered filesystem walk when `project_base` is outside a git repository. Filters by `src_dirs`, excludes `EXCLUDED_DIRS`, and keeps only `SUPPORTED_EXTENSIONS`.
     @param src_dirs Input parameter `src_dirs`.
     @param project_base Input parameter `project_base`.
-    @return {list[str]} Function return value.
+    @return {list[str]} Sorted absolute paths of matching source files.
     """
-    cmd = [
-        "git",
-        "-C",
-        str(project_base),
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-    ]
-    try:
-        output = subprocess.check_output(  # nosec B603
-            cmd,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-    except subprocess.CalledProcessError:
-        raise ReqError(
-            "Error: failed to collect source files with `git ls-files` in project root.",
-            1,
-        )
-
     normalized_src_dirs: list[str] = []
     for src_dir in src_dirs:
         normalized = make_relative_if_contains_project(src_dir, project_base)
         normalized = Path(normalized).as_posix().strip("/")
         normalized_src_dirs.append(normalized)
 
+    cmd = [
+        "git",
+        "-C",
+        str(project_base),
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ]
     collected: set[str] = set()
-    for rel_path in output.splitlines():
-        rel_posix = Path(rel_path.strip()).as_posix()
-        rel_posix = rel_posix.removeprefix("./")
-        if not rel_posix:
-            continue
-        if not any(
-            src_dir in {"", "."}
-            or rel_posix == src_dir
-            or rel_posix.startswith(f"{src_dir}/")
-            for src_dir in normalized_src_dirs
-        ):
-            continue
-        rel_obj = Path(rel_posix)
-        if any(part in EXCLUDED_DIRS for part in rel_obj.parts[:-1]):
-            continue
-        if rel_obj.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            continue
-        collected.add(str((project_base / rel_obj).resolve()))
+    used_git = False
+    try:
+        proc = subprocess.run(  # nosec B603
+            cmd,
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        if proc.returncode == 0:
+            used_git = True
+            for raw_entry in proc.stdout.split(b"\x00"):
+                if not raw_entry:
+                    continue
+                rel_posix = Path(
+                    raw_entry.decode("utf-8", errors="surrogateescape").strip()
+                ).as_posix().removeprefix("./")
+                if not rel_posix:
+                    continue
+                if not any(
+                    src_dir in {"", "."}
+                    or rel_posix == src_dir
+                    or rel_posix.startswith(f"{src_dir}/")
+                    for src_dir in normalized_src_dirs
+                ):
+                    continue
+                rel_obj = Path(rel_posix)
+                if any(part in EXCLUDED_DIRS for part in rel_obj.parts[:-1]):
+                    continue
+                if rel_obj.suffix.lower() not in SUPPORTED_EXTENSIONS:
+                    continue
+                candidate = (project_base / rel_obj).resolve()
+                if candidate.is_file():
+                    collected.add(str(candidate))
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        used_git = False
+
+    if not used_git:
+        for src_dir in normalized_src_dirs:
+            root = (
+                (project_base / src_dir).resolve()
+                if src_dir not in {"", "."}
+                else project_base.resolve()
+            )
+            if not root.is_dir():
+                continue
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in sorted(dirnames) if d not in EXCLUDED_DIRS]
+                for fname in filenames:
+                    candidate = Path(dirpath) / fname
+                    if candidate.suffix.lower() in SUPPORTED_EXTENSIONS and candidate.is_file():
+                        collected.add(str(candidate.resolve()))
     return sorted(collected)
 
 
@@ -4586,24 +4780,52 @@ def run_git_check(args: Namespace) -> None:
     @satisfies SRS-311, SRS-312, SRS-391, SRS-397
     """
     git_path = _require_git_base(args)
-    cmd = (
-        "git rev-parse --is-inside-work-tree "
-        "&& ! git status --porcelain | grep -q . "
-        "&& { git symbolic-ref -q HEAD || git rev-parse --verify HEAD ; }"
-    )
     try:
-        result = subprocess.run(  # nosec B603 B607
-            ["bash", "-c", cmd],
+        in_tree = subprocess.run(  # nosec B603 B607
+            ["git", "rev-parse", "--is-inside-work-tree"],
             check=False,
             capture_output=True,
             text=True,
             cwd=str(git_path),
-            timeout=30,
+            timeout=15,
         )
+        if in_tree.returncode != 0 or in_tree.stdout.strip().lower() != "true":
+            print("ERROR: Git status unclear!")
+            raise ReqError("ERROR: Git status unclear!", 1)
+
+        porcelain = subprocess.run(  # nosec B603 B607
+            ["git", "status", "--porcelain"],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=str(git_path),
+            timeout=15,
+        )
+        if porcelain.returncode != 0 or porcelain.stdout.strip():
+            print("ERROR: Git status unclear!")
+            raise ReqError("ERROR: Git status unclear!", 1)
+
+        sym_head = subprocess.run(  # nosec B603 B607
+            ["git", "symbolic-ref", "-q", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=str(git_path),
+            timeout=15,
+        )
+        if sym_head.returncode != 0:
+            rev_head = subprocess.run(  # nosec B603 B607
+                ["git", "rev-parse", "--verify", "HEAD"],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=str(git_path),
+                timeout=15,
+            )
+            if rev_head.returncode != 0:
+                print("ERROR: Git status unclear!")
+                raise ReqError("ERROR: Git status unclear!", 1)
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        print("ERROR: Git status unclear!")
-        raise ReqError("ERROR: Git status unclear!", 1)
-    if result.returncode != 0:
         print("ERROR: Git status unclear!")
         raise ReqError("ERROR: Git status unclear!", 1)
 
@@ -4657,6 +4879,17 @@ def run_git_wt_name(args: Namespace) -> None:
             timeout=10,
         )
         branch = branch_result.stdout.strip()
+        if not branch:
+            sha_result = subprocess.run(  # nosec B603 B607
+                ["git", "rev-parse", "--short", "HEAD"],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=str(git_path),
+                timeout=10,
+            )
+            short_sha = sha_result.stdout.strip() if sha_result.returncode == 0 else ""
+            branch = f"detached-{short_sha}" if short_sha else "detached"
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
         branch = "unknown"
     sanitized_branch = sanitize_branch_name(branch)
@@ -4785,7 +5018,12 @@ def run_git_wt_create(args: Namespace) -> None:
                 dst_seed = wt_dest / rel_seed
                 if not dst_seed.is_dir():
                     dst_seed.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copytree(str(prj_seed), str(dst_seed))
+                    shutil.copytree(
+                        str(prj_seed),
+                        str(dst_seed),
+                        symlinks=True,
+                        ignore_dangling_symlinks=True,
+                    )
     except (OSError, ReqError):
         _rollback_worktree_create(git_path, wt_dest, wt_name)
         raise ReqError(
@@ -4804,8 +5042,29 @@ def run_git_wt_delete(args: Namespace) -> None:
     """
     wt_name: str = args.git_wt_delete
     git_path = _require_git_base(args)
-    base_path = git_path
-    parent_path = git_path.parent
+    # Resolve the main worktree root so deletion succeeds even when invoked with
+    # `--git-base` pointing at the isolated worktree itself.
+    main_git_path = git_path
+    try:
+        wt_list_proc = subprocess.run(  # nosec B603 B607
+            ["git", "worktree", "list", "--porcelain"],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=str(git_path),
+            timeout=10,
+        )
+        if wt_list_proc.returncode == 0:
+            for line in wt_list_proc.stdout.splitlines():
+                if line.startswith("worktree "):
+                    candidate = Path(line[len("worktree ") :].strip()).resolve()
+                    if candidate.is_dir():
+                        main_git_path = candidate
+                    break
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        pass
+    base_path = main_git_path
+    parent_path = main_git_path.parent
     # SRS-327: validate branch or worktree exists.
     branch_exists = False
     try:
@@ -4814,7 +5073,7 @@ def run_git_wt_delete(args: Namespace) -> None:
             check=False,
             capture_output=True,
             text=True,
-            cwd=str(git_path),
+            cwd=str(main_git_path),
             timeout=10,
         )
         if br.returncode == 0:
@@ -4823,7 +5082,7 @@ def run_git_wt_delete(args: Namespace) -> None:
         pass
     wt_path = parent_path / wt_name
     try:
-        wt_exists = _worktree_path_exists_exact(git_path, wt_path)
+        wt_exists = _worktree_path_exists_exact(main_git_path, wt_path)
     except ReqError:
         wt_exists = False
     if not branch_exists and not wt_exists:
@@ -4975,7 +5234,15 @@ def run_summarize(args: Namespace) -> None:
     if not files:
         print(EMPTY_REFERENCES_DIRECTIVE)
         return
-    md = generate_markdown(files, verbose=VERBOSE, output_base=project_base)
+    detail_mode = getattr(args, "detail", "full") or "full"
+    trace_index = bool(getattr(args, "trace_index", False))
+    md = generate_markdown(
+        files,
+        verbose=VERBOSE,
+        output_base=project_base,
+        detail=detail_mode,
+        include_traceability_index=trace_index,
+    )
     files_structure = _format_files_structure_markdown(files, project_base)
     print(f"{files_structure}\n\n{md}")
 
@@ -5067,6 +5334,7 @@ def run_find(args: Namespace) -> None:
             tag_filter,
             pattern,
             verbose=VERBOSE,
+            output_base=project_base,
         )
         print(output)
     except ValueError as e:
@@ -5304,9 +5572,41 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             continue
         filtered_files.append(filepath)
     files = filtered_files
+
+    # Optional incremental filtering: --changed / --since <ref> and --lang <LANG>
+    changed_only = bool(getattr(args, "changed", False))
+    since_ref = getattr(args, "since", None)
+    requested_langs_raw = getattr(args, "lang", None) or []
+
+    if requested_langs_raw:
+        from .static_check import STATIC_CHECK_LANG_CANONICAL
+
+        allowed_langs: set[str] = set()
+        for tok in requested_langs_raw:
+            canonical = STATIC_CHECK_LANG_CANONICAL.get(str(tok).strip().lower())
+            if canonical is None:
+                raise ReqError(f"Error: unknown language '{tok}' for --lang.", 1)
+            allowed_langs.add(canonical)
+        files = [
+            fp
+            for fp in files
+            if STATIC_CHECK_EXT_TO_LANG.get(Path(fp).suffix.lower()) in allowed_langs
+        ]
+
+    incremental_mode = changed_only or (since_ref is not None)
+    if incremental_mode:
+        changed_paths = _collect_git_changed_files(project_base, since_ref=since_ref)
+        files = [fp for fp in files if str(Path(fp).resolve()) in changed_paths]
+        if not files:
+            print("No changed source files matched static-check selection.")
+            return 0
+
     if not files:
         print(EMPTY_STATIC_CHECK_DIRECTIVE)
         return 0
+
+    if incremental_mode:
+        return run_files_static_check_cmd(files, args)
 
     # SRS-588: ordered, deduplicated qualifying scan roots (src-dir entries plus tests-dir).
     scan_roots: list[Path] = []
@@ -5694,6 +5994,390 @@ def run_config_schema_command(args: Namespace) -> int:
         return exc.code
 
 
+def _collect_git_changed_files(
+    project_base: Path,
+    *,
+    since_ref: str | None = None,
+) -> set[str]:
+    """!
+    @brief Collect absolute paths of files modified in git relative to HEAD or `since_ref`.
+    @param project_base Project root directory inside a git repository.
+    @param since_ref Optional git ref (e.g. `HEAD~1`, `main`); when None, inspects working tree + index vs HEAD plus untracked files.
+    @return {set[str]} Set of resolved absolute file paths.
+    @throws ReqError When git cannot resolve the repository or ref.
+    """
+    git_root_proc = subprocess.run(  # nosec B603 B607
+        ["git", "-C", str(project_base), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    if git_root_proc.returncode != 0:
+        raise ReqError(
+            f"Error: --changed/--since requires a git repository ({project_base}).",
+            1,
+        )
+    git_root = Path(git_root_proc.stdout.strip()).resolve()
+    changed: set[str] = set()
+    ref_target = since_ref if since_ref is not None else "HEAD"
+    diff_proc = subprocess.run(  # nosec B603 B607
+        ["git", "-C", str(git_root), "diff", "--name-only", "-z", ref_target],
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+    if diff_proc.returncode != 0:
+        raise ReqError(
+            f"Error: git diff failed for ref '{ref_target}'.",
+            1,
+        )
+    for raw in diff_proc.stdout.split(b"\x00"):
+        if raw:
+            rel = raw.decode("utf-8", errors="surrogateescape")
+            changed.add(str((git_root / rel).resolve()))
+
+    if since_ref is None:
+        untracked_proc = subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(git_root), "ls-files", "--others", "--exclude-standard", "-z"],
+            capture_output=True,
+            check=False,
+            timeout=15,
+        )
+        if untracked_proc.returncode == 0:
+            for raw in untracked_proc.stdout.split(b"\x00"):
+                if raw:
+                    rel = raw.decode("utf-8", errors="surrogateescape")
+                    changed.add(str((git_root / rel).resolve()))
+    return changed
+
+
+def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
+    """!
+    @brief Read project directory configuration from `<prj-base>/.usereq.conf` without mutating disk.
+    @param project_base Resolved project base directory.
+    @return {dict[str, Any]} Effective `docs-dir`, `src-dir`, and `tests-dir` mapping.
+    """
+    effective: dict[str, Any] = {
+        "docs-dir": DEFAULT_DOCS_DIR,
+        "src-dir": list(DEFAULT_SRC_DIRS),
+        "tests-dir": DEFAULT_TESTS_DIR,
+    }
+    conf_path = project_base / PROJECT_CONFIG_FILENAME
+    if conf_path.is_file():
+        try:
+            raw = json.loads(conf_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ReqError(f"Error: invalid project config {conf_path}: {exc}", 11)
+        if isinstance(raw, dict):
+            if isinstance(raw.get("docs-dir"), str) and raw["docs-dir"].strip():
+                effective["docs-dir"] = raw["docs-dir"].strip().rstrip("/\\")
+            if isinstance(raw.get("src-dir"), list) and raw["src-dir"]:
+                effective["src-dir"] = [
+                    str(s).strip().rstrip("/\\") for s in raw["src-dir"] if str(s).strip()
+                ]
+            elif isinstance(raw.get("src-dir"), str) and raw["src-dir"].strip():
+                effective["src-dir"] = [raw["src-dir"].strip().rstrip("/\\")]
+            if isinstance(raw.get("tests-dir"), str) and raw["tests-dir"].strip():
+                effective["tests-dir"] = raw["tests-dir"].strip().rstrip("/\\")
+    return effective
+
+
+def run_context(args: Namespace) -> int:
+    """!
+    @brief Execute `context`: print resolved dynamic project context without writing config.
+    """
+    from .srs_tools import build_project_context
+
+    project_base = _require_prj_base(args)
+    git_base_raw = getattr(args, "git_base", None)
+    git_base = Path(git_base_raw).expanduser().resolve() if git_base_raw else None
+    cfg = _load_project_config_readonly(project_base)
+    payload = build_project_context(
+        project_base,
+        git_base,
+        cfg,
+        templates_dir(),
+        guidelines_dir(),
+    )
+    if getattr(args, "as_json", False):
+        print(json.dumps(payload, indent=2))
+    else:
+        for key in (
+            "prj_base",
+            "git_base",
+            "docs_dir",
+            "src_dirs",
+            "tests_dir",
+            "templates_dir",
+            "guidelines_dir",
+            "languages",
+            "source_file_count",
+        ):
+            print(f"{key}: {payload[key]}")
+    return 0
+
+
+def run_init(args: Namespace) -> int:
+    """!
+    @brief Execute `init`: bootstrap `.usereq.conf`, docs directory, and `REQUIREMENTS.md`.
+    """
+    from .srs_tools import init_project
+
+    project_base = _require_prj_base(args)
+    try:
+        result = init_project(
+            project_base,
+            templates_dir(),
+            docs_dir=getattr(args, "init_docs_dir", None),
+            src_dirs=getattr(args, "init_src_dirs", None),
+            tests_dir=getattr(args, "init_tests_dir", None),
+            force=bool(getattr(args, "init_force", False)),
+        )
+    except (ValueError, OSError) as exc:
+        raise ReqError(f"Error: {exc}", 1)
+    if getattr(args, "as_json", False):
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"Initialized useReq project at {result['prj_base']}")
+        for path in result["created"]:
+            print(f"  created: {path}")
+        for path in result["skipped"]:
+            print(f"  kept:    {path}")
+    return 0
+
+
+def run_srs_lint(args: Namespace) -> int:
+    """!
+    @brief Execute `srs-lint`: deterministically validate REQUIREMENTS.md.
+    """
+    from .srs_tools import format_lint_text, lint_srs_document
+
+    project_base = _require_prj_base(args)
+    cfg = _load_project_config_readonly(project_base)
+    srs_path = (project_base / str(cfg["docs-dir"]) / "REQUIREMENTS.md").resolve()
+    if not srs_path.is_file():
+        raise ReqError(f"Error: REQUIREMENTS.md not found at {srs_path}", 1)
+    report = lint_srs_document(srs_path, max_words=int(getattr(args, "max_words", 35)))
+    if getattr(args, "as_json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_lint_text(report))
+    return 0 if report["ok"] else 1
+
+
+def run_trace(args: Namespace) -> int:
+    """!
+    @brief Execute `trace`: build bidirectional SRS-to-code/tests traceability matrix.
+    """
+    from .srs_tools import build_traceability_matrix, format_trace_text
+
+    project_base = _require_prj_base(args)
+    cfg = _load_project_config_readonly(project_base)
+    srs_path = (project_base / str(cfg["docs-dir"]) / "REQUIREMENTS.md").resolve()
+    if not srs_path.is_file():
+        raise ReqError(f"Error: REQUIREMENTS.md not found at {srs_path}", 1)
+    report = build_traceability_matrix(
+        project_base,
+        str(cfg["docs-dir"]),
+        list(cfg["src-dir"]),
+        str(cfg["tests-dir"]),
+    )
+    summary_only = bool(getattr(args, "summary", False))
+    if getattr(args, "as_json", False):
+        out = (
+            {k: v for k, v in report.items() if k != "requirements"}
+            if summary_only
+            else report
+        )
+        print(json.dumps(out, indent=2))
+    else:
+        print(format_trace_text(report, summary_only=summary_only))
+    return 0
+
+
+def run_srs_diff(args: Namespace) -> int:
+    """!
+    @brief Execute `srs-diff`: diff REQUIREMENTS.md against git ref and show impacted code/tests.
+    """
+    from .srs_tools import diff_srs_against_git
+
+    project_base = _require_prj_base(args)
+    cfg = _load_project_config_readonly(project_base)
+    srs_path = (project_base / str(cfg["docs-dir"]) / "REQUIREMENTS.md").resolve()
+    if not srs_path.is_file():
+        raise ReqError(f"Error: REQUIREMENTS.md not found at {srs_path}", 1)
+    try:
+        report = diff_srs_against_git(
+            project_base,
+            str(cfg["docs-dir"]),
+            list(cfg["src-dir"]),
+            str(cfg["tests-dir"]),
+            base_ref=str(getattr(args, "base_ref", "HEAD")),
+        )
+    except ValueError as exc:
+        raise ReqError(f"Error: {exc}", 1)
+    if getattr(args, "as_json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"SRS Diff vs {report['base_ref']}: {report['srs_file']}")
+        print(f"  Added ({len(report['added'])}): {', '.join(report['added']) or '(none)'}")
+        print(f"  Modified ({len(report['modified'])}): {', '.join(report['modified']) or '(none)'}")
+        print(f"  Removed ({len(report['removed'])}): {', '.join(report['removed']) or '(none)'}")
+        print(f"  Impacted src files: {', '.join(report['impacted_src_files']) or '(none)'}")
+        print(f"  Impacted test files: {', '.join(report['impacted_test_files']) or '(none)'}")
+    return 0
+
+
+def run_impact(args: Namespace) -> int:
+    """!
+    @brief Execute `impact`: resolve impacted source and test symbols for requirement IDs.
+    """
+    from .srs_tools import compute_impact
+
+    project_base = _require_prj_base(args)
+    cfg = _load_project_config_readonly(project_base)
+    srs_path = (project_base / str(cfg["docs-dir"]) / "REQUIREMENTS.md").resolve()
+    if not srs_path.is_file():
+        raise ReqError(f"Error: REQUIREMENTS.md not found at {srs_path}", 1)
+    req_ids = list(getattr(args, "impact_ids", []) or [])
+    report = compute_impact(
+        project_base,
+        str(cfg["docs-dir"]),
+        list(cfg["src-dir"]),
+        str(cfg["tests-dir"]),
+        req_ids,
+    )
+    if getattr(args, "as_json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        if report["unknown_ids"]:
+            print(f"Unknown IDs: {', '.join(report['unknown_ids'])}")
+        for item in report["items"]:
+            print(f"- **{item['id']}** (L{item['line']}, {item['status']}): {item['text']}")
+            print(f"  src:   {', '.join(item['src_symbols']) or '(none)'}")
+            print(f"  tests: {', '.join(item['test_symbols']) or '(none)'}")
+        print(f"Impacted src files: {', '.join(report['impacted_src_files']) or '(none)'}")
+        print(f"Impacted test files: {', '.join(report['impacted_test_files']) or '(none)'}")
+    return 0 if not report["unknown_ids"] else 1
+
+
+def run_srs_renumber(args: Namespace) -> int:
+    """!
+    @brief Execute `srs-renumber`: deterministically renumber REQUIREMENTS.md and optional `@satisfies` tags.
+    """
+    from .srs_tools import renumber_srs
+
+    project_base = _require_prj_base(args)
+    cfg = _load_project_config_readonly(project_base)
+    srs_path = (project_base / str(cfg["docs-dir"]) / "REQUIREMENTS.md").resolve()
+    if not srs_path.is_file():
+        raise ReqError(f"Error: REQUIREMENTS.md not found at {srs_path}", 1)
+    try:
+        report = renumber_srs(
+            project_base,
+            str(cfg["docs-dir"]),
+            list(cfg["src-dir"]),
+            str(cfg["tests-dir"]),
+            apply=bool(getattr(args, "apply", False)),
+            update_code=bool(getattr(args, "update_code", False)),
+            preserve_prefixes=not bool(getattr(args, "no_preserve_prefixes", False)),
+        )
+    except ValueError as exc:
+        raise ReqError(f"Error: {exc}", 1)
+    if getattr(args, "as_json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        mode = "APPLIED" if report["applied"] else "DRY-RUN"
+        print(
+            f"SRS Renumber ({mode}): {report['changed_count']}/{report['total_requirements']} IDs changed"
+        )
+        for old_id, new_id in report["mapping"].items():
+            if old_id != new_id:
+                print(f"  {old_id} -> {new_id}")
+        if report["updated_files"]:
+            print("Updated files:")
+            for ufile in report["updated_files"]:
+                print(f"  - {ufile}")
+    return 0
+
+
+_KNOWN_SUBCOMMAND_TOKENS = frozenset(
+    {
+        "set-docs-dir",
+        "set-src-dir",
+        "set-tests-dir",
+        "test-static-check",
+        "git-check",
+        "docs-check",
+        "git-wt-name",
+        "git-wt-create",
+        "git-wt-delete",
+        "files-tokens",
+        "files-summarize",
+        "files-compress",
+        "files-find",
+        "files-static-check",
+        "tokens",
+        "summarize",
+        "references",
+        "compress",
+        "find",
+        "static-check",
+        "install",
+        "uninstall",
+        "show",
+        "audit",
+        "check",
+        "context",
+        "init",
+        "srs-lint",
+        "trace",
+        "srs-diff",
+        "impact",
+        "srs-renumber",
+    }
+)
+
+
+def _top_level_flags_before_subcommand(argv_list: list[str]) -> list[str]:
+    """!
+    @brief Extract leading top-level option tokens appearing before any subcommand or `--set`/`--get` value.
+    @details Prevents positional values such as `req find FUNCTION --upgrade` or
+      `req test-static-check command echo --version` from hijacking execution via pre-parse substring checks.
+    @param argv_list Raw CLI argument tokens.
+    @return {list[str]} Leading top-level tokens eligible for early `--upgrade`/`--uninstall`/`--ver` handling.
+    """
+    value_flags = {
+        "--prj-base",
+        "--git-base",
+        "--enable",
+        "--disable",
+        "--enable-static-check",
+        "--disable-static-check",
+        "--get",
+        "--unset",
+        "--print",
+        "--info",
+    }
+    two_value_flags = {"--set"}
+    leading: list[str] = []
+    idx = 0
+    while idx < len(argv_list):
+        arg = argv_list[idx]
+        if arg == "--" or arg in _KNOWN_SUBCOMMAND_TOKENS:
+            break
+        if arg in two_value_flags:
+            idx += 3
+            continue
+        if arg in value_flags:
+            idx += 2
+            continue
+        leading.append(arg)
+        idx += 1
+    return leading
+
+
 def main(argv: list[str] | None = None) -> int:
     """!
     @brief CLI entry point for console_scripts and `-m` execution.
@@ -5704,7 +6388,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         global VERBOSE, DEBUG
         argv_list = sys.argv[1:] if argv is None else argv
-        force_online_release_check = "--ver" in argv_list or "--version" in argv_list
+        top_level_flags = _top_level_flags_before_subcommand(argv_list)
+        force_online_release_check = (
+            "--ver" in top_level_flags or "--version" in top_level_flags
+        )
         # Run release-check at startup before argument parsing/validation.
         global FORCE_ONLINE_RELEASE_CHECK
         previous_force_online_release_check = FORCE_ONLINE_RELEASE_CHECK
@@ -5719,17 +6406,17 @@ def main(argv: list[str] | None = None) -> int:
         if not argv_list:
             build_parser().print_help()
             return 0
-        if "--uninstall" in argv_list:
+        if "--uninstall" in top_level_flags:
             run_uninstall()
             return 0
-        if "--upgrade" in argv_list:
+        if "--upgrade" in top_level_flags:
             run_upgrade(
-                use_github=("--develop" in argv_list or "--dev" in argv_list),
-                force=("--force" in argv_list),
+                use_github=("--develop" in top_level_flags or "--dev" in top_level_flags),
+                force=("--force" in top_level_flags),
             )
             _maybe_auto_install_after_upgrade(argv_list)
             return 0
-        if maybe_print_version(argv_list, pypi_latest=pypi_latest_from_check):
+        if maybe_print_version(top_level_flags, pypi_latest=pypi_latest_from_check):
             return 0
         args = parse_args(argv_list)
         VERBOSE = getattr(args, "verbose", False)
@@ -5812,6 +6499,20 @@ def main(argv: list[str] | None = None) -> int:
                 run_find(args)
             elif command == "static-check":
                 return run_project_static_check_cmd(args)
+            elif command == "context":
+                return run_context(args)
+            elif command == "init":
+                return run_init(args)
+            elif command == "srs-lint":
+                return run_srs_lint(args)
+            elif command == "trace":
+                return run_trace(args)
+            elif command == "srs-diff":
+                return run_srs_diff(args)
+            elif command == "impact":
+                return run_impact(args)
+            elif command == "srs-renumber":
+                return run_srs_renumber(args)
             return 0
         # Implicit install flow: user-level only, never requires --prj-base (SRS-381, SRS-447).
         run(args)

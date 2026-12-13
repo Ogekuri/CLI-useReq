@@ -103,19 +103,16 @@ else
     mkdir -p "${FOLDER_PATH}/tests"
     mkdir -p "${FOLDER_PATH}/src"
 
-    # @brief Prints the exact smoke-test directory configuration command line.
+    # @brief Prints and executes the smoke-test directory configuration commands.
     # @details Persists the project-relative docs/src/tests directories in the
-    # project-local `${FOLDER_PATH}/.usereq.conf` file before installation.
-    echo "${SCRIPT_PATH}/cli-usereq.sh" \
-        --prj-base "${FOLDER_PATH}" set-docs-dir docs \
-        set-src-dir src set-tests-dir tests
-
-    # @brief Executes the smoke-test directory configuration command.
-    # @details Writes the non-default docs-dir, src-dir, and tests-dir values to
-    # the project-local `${FOLDER_PATH}/.usereq.conf`.
-    "${SCRIPT_PATH}/cli-usereq.sh" \
-        --prj-base "${FOLDER_PATH}" set-docs-dir docs \
-        set-src-dir src set-tests-dir tests
+    # project-local `${FOLDER_PATH}/.usereq.conf` file before installation using
+    # separate subcommand invocations.
+    echo "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-docs-dir docs
+    "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-docs-dir docs
+    echo "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-src-dir src
+    "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-src-dir src
+    echo "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-tests-dir tests
+    "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-tests-dir tests
 
     # @brief Prints the exact smoke-test configuration command line.
     # @details Persists providers in the disposable HOME configuration file and

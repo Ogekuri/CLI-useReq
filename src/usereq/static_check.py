@@ -59,6 +59,7 @@ import abc
 import glob
 import os
 import re
+import shlex
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -150,12 +151,22 @@ STATIC_CHECK_LANG_CANONICAL: dict[str, str] = {
 STATIC_CHECK_EXT_TO_LANG: dict[str, str] = {
     ".py": "Python",
     ".c": "C",
+    ".h": "C",
     ".cpp": "C++",
+    ".cc": "C++",
+    ".cxx": "C++",
+    ".hpp": "C++",
+    ".hh": "C++",
     ".cs": "C#",
     ".rs": "Rust",
     ".js": "JavaScript",
     ".mjs": "JavaScript",
+    ".cjs": "JavaScript",
+    ".jsx": "JavaScript",
     ".ts": "TypeScript",
+    ".mts": "TypeScript",
+    ".cts": "TypeScript",
+    ".tsx": "TypeScript",
     ".java": "Java",
     ".go": "Go",
     ".rb": "Ruby",
@@ -166,9 +177,11 @@ STATIC_CHECK_EXT_TO_LANG: dict[str, str] = {
     ".lua": "Lua",
     ".sh": "Shell",
     ".pl": "Perl",
+    ".pm": "Perl",
     ".hs": "Haskell",
     ".zig": "Zig",
     ".ex": "Elixir",
+    ".exs": "Elixir",
 }
 """!
 @brief Maps file extensions (lowercase, dot-prefixed) to canonical language names.
@@ -1362,6 +1375,7 @@ class StaticCheckBase(abc.ABC):
         *,
         fail_only: bool = False,
         report_commands: bool = False,
+        timeout: int | None = 300,
     ) -> None:
         """!
         @brief Initialize the static checker with resolved inputs, options, and output mode.
@@ -1369,6 +1383,7 @@ class StaticCheckBase(abc.ABC):
         @param extra_args Additional CLI arguments forwarded to the external tool (may be None).
         @param fail_only When True, suppress all stdout output for passing checks (SRS-244).
         @param report_commands When True, render SRS-673 command-report blocks.
+        @param timeout Optional per-invocation subprocess timeout in seconds (default 300).
         @throws ValueError When `fail_only` and `report_commands` are both True.
         @details Resolves `inputs` immediately into `self._files` via `_resolve_files`.
           Recursive traversal is expressed via `**` glob patterns in `inputs` (e.g.,
@@ -1383,6 +1398,7 @@ class StaticCheckBase(abc.ABC):
         self._extra_args: list[str] = list(extra_args) if extra_args else []
         self._fail_only: bool = fail_only
         self._report_commands: bool = report_commands
+        self._timeout: int | None = timeout
         self._files = _resolve_files(inputs)
 
     # ------------------------------------------------------------------
@@ -1509,6 +1525,7 @@ class StaticCheckBase(abc.ABC):
             self._directory_cwd(targets[0]),
             " ".join(targets),
             SCAN_TYPE_DIRECTORY,
+            target_count=len(targets),
         )
 
     def _directory_cwd(self, target: str) -> str | None:
@@ -1559,18 +1576,17 @@ class StaticCheckBase(abc.ABC):
         scan_type: str,
         *,
         evidence_filter: Callable[[str], str] | None = None,
+        target_count: int = 0,
     ) -> int:
         """!
         @brief Execute one checker argv and render its result block per the active output mode.
         @details Runs one subprocess per invocation with `check=False`, `capture_output=True`,
-          `text=True`, and `cwd=cwd`. When `_arguments_require_shell(cmd[1:])` holds (any
-          argument token carries a shell control operator `[|;&<>]`, quote `'`/`"`, or
-          whitespace), executes `_render_shell_command_line(cmd[0], cmd[1:])` through
-          `/bin/sh -c` with quote-bearing and whitespace-free tokens verbatim and other
-          whitespace-bearing tokens double-quoted (SRS-713, SRS-748, SRS-749). Otherwise
-          executes `list(cmd)` directly without shell interpretation (SRS-739). Applies
-          optional `evidence_filter` before rendering (SRS-792). Complexity: O(1) plus
-          subprocess execution. Side effects: stdout emission and one OS subprocess.
+          `text=True`, `cwd=cwd`, and bounded `timeout`. Only configured option tokens (not
+          trailing filesystem target paths) trigger `/bin/sh -c`; when shell mode is needed by
+          configured params, trailing target paths are escaped via `shlex.quote` so filenames
+          containing spaces, quotes, `$`, or shell metacharacters can never inject commands or
+          break quoting. When `evidence_filter` strips every line of non-empty diagnostic output
+          (e.g. fixture-only crate warnings), exit status is normalized to 0.
         @param cmd {Sequence[str]} Full subprocess argument vector.
         @param cwd {Optional[str]} Subprocess working directory; None inherits process cwd.
         @param target {str} File, directory, or config-file path rendered in verbose header.
@@ -1578,21 +1594,27 @@ class StaticCheckBase(abc.ABC):
           `scan-by-config`, `scan-by-crate`).
         @param evidence_filter {Optional[Callable[[str], str]]} Optional transform applied
           to captured stdout+stderr before block rendering.
-        @return {int} Checker exit code; 1 when the checker executable is missing.
-        @warning Shell-mode execution passes quote-bearing tokens verbatim; configured
-          entries are trusted input whose quoted tokens must be shell-balanced.
+        @param target_count {int} Number of trailing filesystem target tokens in `cmd` to keep
+          strictly data-escaped (never shell-interpreted).
+        @return {int} Checker exit code; 1 when the checker executable is missing or times out.
         @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701, SRS-713, SRS-739, SRS-748, SRS-749, SRS-792
         """
         evidence: str
+        split_at = len(cmd) - target_count if target_count > 0 else len(cmd)
+        configured_args = list(cmd[1:split_at])
+        target_args = list(cmd[split_at:])
         try:
-            if _arguments_require_shell(cmd[1:]):
-                shell_line = _render_shell_command_line(cmd[0], cmd[1:])
+            if _arguments_require_shell(configured_args):
+                shell_line = _render_shell_command_line(cmd[0], configured_args)
+                if target_args:
+                    shell_line += " " + " ".join(shlex.quote(t) for t in target_args)
                 result = subprocess.run(  # nosec B603
                     ["/bin/sh", "-c", shell_line],
                     check=False,
                     capture_output=True,
                     text=True,
                     cwd=cwd,
+                    timeout=self._timeout,
                 )
             else:
                 result = subprocess.run(  # nosec B603
@@ -1601,15 +1623,22 @@ class StaticCheckBase(abc.ABC):
                     capture_output=True,
                     text=True,
                     cwd=cwd,
+                    timeout=self._timeout,
                 )
         except FileNotFoundError:
             rc = 1
             evidence = f"  checker executable not available: {cmd[0]}"
+        except subprocess.TimeoutExpired:
+            rc = 1
+            evidence = f"  checker timed out after {self._timeout}s: {cmd[0]}"
         else:
             rc = result.returncode
-            evidence = ((result.stdout or "") + (result.stderr or "")).rstrip()
+            raw_evidence = ((result.stdout or "") + (result.stderr or "")).rstrip()
+            evidence = raw_evidence
             if evidence_filter is not None:
-                evidence = evidence_filter(evidence)
+                evidence = evidence_filter(raw_evidence)
+                if rc != 0 and raw_evidence.strip() and not evidence.strip():
+                    rc = 0
         self._render_block(list(cmd), target, rc, evidence, scan_type)
         return rc
 
@@ -1797,7 +1826,8 @@ class StaticCheckCommand(StaticCheckBase):
         """
         executable = self._executable()
         cmd = [executable, *self._extra_args, filepath]
-        return self._execute(cmd, None, filepath, SCAN_TYPE_PER_FILE)
+        cwd = str(self._project_base) if self._project_base is not None else None
+        return self._execute(cmd, cwd, filepath, SCAN_TYPE_PER_FILE, target_count=1)
 
     def _dir_exclude_tokens(self, exclude_dir: str) -> list[str]:
         """!
@@ -1931,7 +1961,13 @@ class StaticCheckCommand(StaticCheckBase):
             return 0
         cmd = [self._executable(), *self._extra_args, *self._files]
         cwd = str(self._project_base) if self._project_base is not None else None
-        return self._execute(cmd, cwd, self._files[0], SCAN_TYPE_PER_FILE)
+        return self._execute(
+            cmd,
+            cwd,
+            self._files[0],
+            SCAN_TYPE_PER_FILE,
+            target_count=len(self._files),
+        )
 
 
 # ---------------------------------------------------------------------------

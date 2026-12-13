@@ -10,6 +10,7 @@
 import os
 import re
 import sys
+from pathlib import Path
 
 from .compress import detect_language
 from .doxygen_parser import format_doxygen_fields_as_markdown, parse_doxygen_comment
@@ -120,15 +121,20 @@ def _extract_construct_doxygen_fields(element) -> dict[str, list[str]]:
     if hasattr(element, "doxygen_fields") and element.doxygen_fields:
         _merge_doxygen_fields(aggregate, element.doxygen_fields)
 
+    first_line = getattr(element, "extract", "").split("\n")[0]
+    has_multiline_sig = "(" in first_line and first_line.count("(") > first_line.count(")")
+    max_offset = 30 if has_multiline_sig else 3
     for body_comment in getattr(element, "body_comments", []):
         if not isinstance(body_comment, tuple) or len(body_comment) < 3:
             continue
         comment_line_start = body_comment[0]
-        if comment_line_start > element.line_start + 3:
+        if comment_line_start > element.line_start + max_offset:
             continue
         parsed_fields = parse_doxygen_comment(body_comment[2])
         if parsed_fields:
             _merge_doxygen_fields(aggregate, parsed_fields)
+            if has_multiline_sig:
+                break
 
     return aggregate
 
@@ -200,21 +206,25 @@ def find_constructs_in_files(
     tag_filter: str,
     pattern: str,
     verbose: bool = False,
+    output_base: Path | None = None,
 ) -> str:
     """! @brief Find and extract constructs matching tag filter and regex pattern from multiple files, emitting as-is line-numbered code.
     @param filepaths {List[str]} List of source file paths.
     @param tag_filter {str} Pipe-separated TAG identifiers (e.g., "CLASS|FUNCTION").
     @param pattern {str} Regex pattern for construct name matching.
     @param verbose {bool} If True, emits progress status messages on stderr.
+    @param output_base {Path | None} Optional base directory used to render relative file headers.
     @return {str} Concatenated markdown output string with `<n>:` line-numbered as-is construct extracts (SRS-605, SRS-609).
     @throws ValueError If no files could be processed or no constructs found.
-    @details Analyzes each file with SourceAnalyzer, filters elements by tag and name pattern, formats results as markdown with file headers. No line-number toggle parameter exists (SRS-607); no comment stripping is performed (SRS-609).
+    @details Analyzes each file with a single reused SourceAnalyzer instance, filters elements by tag and name pattern, formats results as markdown with file headers. No line-number toggle parameter exists (SRS-607); no comment stripping is performed (SRS-609).
     """
     tag_set = parse_tag_filter(tag_filter)
     if not tag_set:
         available = format_available_tags()
         raise ValueError(f"No valid tags specified in tag filter.\n\nAvailable tags by language:\n{available}")
 
+    analyzer = SourceAnalyzer()
+    resolved_base = output_base.resolve() if output_base is not None else None
     parts = []
     ok_count = 0
     skip_count = 0
@@ -247,7 +257,6 @@ def find_constructs_in_files(
             with open(fpath, 'r', encoding='utf-8', errors='replace') as f:
                 source_lines = f.readlines()
 
-            analyzer = SourceAnalyzer()
             elements = analyzer.analyze(fpath, lang)
             analyzer.enrich(elements, lang, fpath)
 
@@ -255,7 +264,12 @@ def find_constructs_in_files(
             matches = [el for el in elements if construct_matches(el, tag_set, pattern)]
 
             if matches:
-                header = f"@@@ {fpath} | {lang}"
+                display_path = (
+                    Path(os.path.relpath(Path(fpath).resolve(), resolved_base)).as_posix()
+                    if resolved_base is not None
+                    else fpath
+                )
+                header = f"@@@ {display_path} | {lang}"
                 file_level_doxygen_fields = _extract_file_level_doxygen_fields(elements)
                 file_level_doxygen_lines = []
                 if file_level_doxygen_fields:

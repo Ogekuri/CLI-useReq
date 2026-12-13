@@ -1158,8 +1158,8 @@ class TestStaticCheckExtToLang(unittest.TestCase):
         self.assertIsNone(STATIC_CHECK_EXT_TO_LANG.get(".xyz"))
 
     def test_covers_21_extensions(self) -> None:
-        """Exactly 21 extensions are mapped with JavaScript supporting .js and .mjs."""
-        self.assertEqual(len(STATIC_CHECK_EXT_TO_LANG), 21)
+        """All 33 canonical language extensions (including headers, TSX/JSX, CJS/MTS/CTS, EXS, PM) are mapped."""
+        self.assertEqual(len(STATIC_CHECK_EXT_TO_LANG), 33)
 
 
 # ---------------------------------------------------------------------------
@@ -2764,6 +2764,8 @@ class TestQuoteDelimiterStrippingExecution(unittest.TestCase):
             )
             rc = checker.run()
         self.assertEqual(rc, 0)
+        import shlex
+
         self.assertEqual(
             mock_run.call_args.args[0],
             [
@@ -2771,7 +2773,7 @@ class TestQuoteDelimiterStrippingExecution(unittest.TestCase):
                 "-c",
                 (
                     "clang-tidy --checks='-*,clang-analyzer-*,cert-*' --quiet "
-                    f'--use-color=false "{f.resolve()}"'
+                    f"--use-color=false {shlex.quote(str(f.resolve()))}"
                 ),
             ],
         )

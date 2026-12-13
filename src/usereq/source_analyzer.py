@@ -8,6 +8,7 @@
 """
 
 import argparse
+import ast
 import os
 import re
 import sys
@@ -163,11 +164,11 @@ def build_language_specs() -> dict:
         multi_comment_end="*/",
         patterns=[
             (ElementType.STRUCT, re.compile(
-                r"^(\s*(?:typedef\s+)?struct\s+(\w+))")),
+                r"^(\s*(?:typedef\s+)?struct\s+(\w+)(?!\s*\*+\s*\w+\s*\()(?![^{;]*\())")),
             (ElementType.UNION, re.compile(
-                r"^(\s*(?:typedef\s+)?union\s+(\w+))")),
+                r"^(\s*(?:typedef\s+)?union\s+(\w+)(?!\s*\*+\s*\w+\s*\()(?![^{;]*\())")),
             (ElementType.ENUM, re.compile(
-                r"^(\s*(?:typedef\s+)?enum\s+(\w+))")),
+                r"^(\s*(?:typedef\s+)?enum\s+(\w+)(?!\s*\*+\s*\w+\s*\()(?![^{;]*\())")),
             (ElementType.TYPEDEF, re.compile(
                 r"^(\s*typedef\s+.+?\s+(\w+)\s*;)")),
             (ElementType.MACRO, re.compile(
@@ -175,7 +176,7 @@ def build_language_specs() -> dict:
             (ElementType.FUNCTION, re.compile(
                 r"^(\s*(?:static\s+|inline\s+|extern\s+|const\s+)*"
                 r"(?:(?:unsigned|signed|long|short|volatile|register)\s+)*"
-                r"(?:void|int|char|float|double|long|short|unsigned|signed|"
+                r"(?:(?:struct|union|enum)\s+\w+|void|int|char|float|double|long|short|unsigned|signed|"
                 r"size_t|ssize_t|uint\d+_t|int\d+_t|bool|_Bool|FILE|"
                 r"\w+_t|\w+)\s+(?:\*+\s*)?"
                 r"(\w+)\s*\()")),
@@ -208,8 +209,11 @@ def build_language_specs() -> dict:
                 r"^(\s*(?:static\s+|inline\s+|virtual\s+|explicit\s+|"
                 r"constexpr\s+|consteval\s+|constinit\s+|extern\s+|const\s+)*"
                 r"(?:auto|void|int|char|float|double|long|short|unsigned|signed|"
-                r"bool|string|wstring|size_t|\w+(?:::\w+)*)\s*[&*]*\s*"
-                r"(\w+(?:::\w+)*)\s*\()")),
+                r"bool|string|wstring|size_t|\w+(?:::\w+)*(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?)(?:\s+[&*]*|[&*]+\s*)"
+                r"(~?\w+(?:::\w+)*)\s*\()")),
+            (ElementType.FUNCTION, re.compile(
+                r"^(\s*(?:virtual\s+|inline\s+|explicit\s+|constexpr\s+)*"
+                r"(~[A-Z_]\w*)\s*\()")),
             (ElementType.MACRO, re.compile(
                 r"^(\s*#\s*define\s+(\w+))")),
             (ElementType.IMPORT, re.compile(
@@ -227,15 +231,16 @@ def build_language_specs() -> dict:
         multi_comment_end="*/",
         patterns=[
             (ElementType.FUNCTION, re.compile(
-                r"^(\s*(?:pub(?:\(\w+\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\"C\"\s+)?fn\s+(\w+))")),
+                r"^(\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+(\w+))")),
             (ElementType.STRUCT, re.compile(
-                r"^(\s*(?:pub(?:\(\w+\))?\s+)?struct\s+(\w+))")),
+                r"^(\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+))")),
             (ElementType.ENUM, re.compile(
-                r"^(\s*(?:pub(?:\(\w+\))?\s+)?enum\s+(\w+))")),
+                r"^(\s*(?:pub(?:\([^)]*\))?\s+)?enum\s+(\w+))")),
             (ElementType.TRAIT, re.compile(
-                r"^(\s*(?:pub(?:\(\w+\))?\s+)?(?:unsafe\s+)?trait\s+(\w+))")),
+                r"^(\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?trait\s+(\w+))")),
             (ElementType.IMPL, re.compile(
-                r"^(\s*impl(?:<[^>]*>)?\s+(?:(\w+(?:<[^>]*>)?)\s+for\s+)?(\w+))")),
+                r"^(\s*(?:unsafe\s+)?impl(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?\s+"
+                r"(?:(\w+(?:::\w+)*(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?)\s+for\s+)?(\w+))")),
             (ElementType.MODULE, re.compile(
                 r"^(\s*(?:pub(?:\(\w+\))?\s+)?mod\s+(\w+))")),
             (ElementType.MACRO, re.compile(
@@ -265,7 +270,11 @@ def build_language_specs() -> dict:
                 r"^(\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s+(\w+)\s*\()")),
             (ElementType.FUNCTION, re.compile(
                 r"^(\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s+)?"
-                r"(?:function|\([^)]*\)\s*=>|[a-zA-Z_]\w*\s*=>))")),
+                r"(?:function|\([^)]*\)\s*=>|[a-zA-Z_]\w*\s*=>|\(\s*$))")),
+            (ElementType.FUNCTION, re.compile(
+                r"^([ \t]+(?:static\s+)?(?:async\s+)?(?:get\s+|set\s+)?"
+                r"(?!(?:if|for|while|switch|catch|return|else|do|try|finally|with|new|throw|typeof|await|yield|case|default)\b)"
+                r"(\w+)\s*\([^)]*\)\s*\{)")),
             (ElementType.COMPONENT, re.compile(
                 r"^(\s*(?:export\s+)?(?:default\s+)?(?:const|let|var)\s+(\w+)\s*=\s*"
                 r"(?:React\.)?(?:memo|forwardRef|lazy)\s*\()")),
@@ -300,7 +309,11 @@ def build_language_specs() -> dict:
             (ElementType.FUNCTION, re.compile(
                 r"^(\s*(?:export\s+)?(?:const|let|var)\s+(\w+)\s*(?::\s*[^=]+)?\s*=\s*"
                 r"(?:async\s+)?(?:function|\([^)]*\)\s*(?::\s*[^=]+)?\s*=>|"
-                r"[a-zA-Z_]\w*\s*=>))")),
+                r"[a-zA-Z_]\w*\s*=>|\(\s*$))")),
+            (ElementType.FUNCTION, re.compile(
+                r"^([ \t]+(?:public\s+|private\s+|protected\s+)?(?:static\s+)?(?:override\s+)?(?:abstract\s+)?(?:async\s+)?(?:get\s+|set\s+)?"
+                r"(?!(?:if|for|while|switch|catch|return|else|do|try|finally|with|new|throw|typeof|await|yield|case|default)\b)"
+                r"(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)(?:\s*:\s*[^{;]+)?\s*\{)")),
             (ElementType.NAMESPACE, re.compile(
                 r"^(\s*(?:export\s+)?(?:declare\s+)?namespace\s+(\w+))")),
             (ElementType.MODULE, re.compile(
@@ -331,7 +344,7 @@ def build_language_specs() -> dict:
                 r"(?:final\s+)?(?:synchronized\s+)?(?:native\s+)?"
                 r"(?:abstract\s+)?(?:<[^>]+>\s+)?"
                 r"(?:void|int|char|float|double|long|short|byte|boolean|"
-                r"String|Object|List|Map|Set|Optional|\w+(?:<[^>]*>)?)\s*(?:\[\])?\s+"
+                r"String|Object|List|Map|Set|Optional|\w+(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?)\s*(?:\[\])?\s+"
                 r"(\w+)\s*\()")),
             (ElementType.IMPORT, re.compile(
                 r"^(\s*import\s+(?:static\s+)?(.+?);)")),
@@ -353,9 +366,9 @@ def build_language_specs() -> dict:
         string_delimiters=("\"", "`"),
         patterns=[
             (ElementType.FUNCTION, re.compile(
-                r"^(\s*func\s+(\w+)\s*\()")),
+                r"^(\s*func\s+(\w+)\s*(?:\[[^\]]+\])?\s*\()")),
             (ElementType.METHOD, re.compile(
-                r"^(\s*func\s+\(\s*\w+\s+\*?\w+\s*\)\s+(\w+)\s*\()")),
+                r"^(\s*func\s+\(\s*\w+\s+\*?\w+(?:\[[^\]]+\])?\s*\)\s+(\w+)\s*\()")),
             (ElementType.STRUCT, re.compile(
                 r"^(\s*type\s+(\w+)\s+struct\b)")),
             (ElementType.INTERFACE, re.compile(
@@ -407,7 +420,7 @@ def build_language_specs() -> dict:
             (ElementType.TRAIT, re.compile(
                 r"^(\s*trait\s+(\w+))")),
             (ElementType.FUNCTION, re.compile(
-                r"^(\s*(?:public\s+|private\s+|protected\s+)?(?:static\s+)?function\s+(\w+)\s*\()")),
+                r"^(\s*(?:final\s+|abstract\s+)?(?:public\s+|private\s+|protected\s+)?(?:static\s+)?function\s+(\w+)\s*\()")),
             (ElementType.NAMESPACE, re.compile(
                 r"^(\s*namespace\s+(.+?);)")),
             (ElementType.IMPORT, re.compile(
@@ -426,7 +439,7 @@ def build_language_specs() -> dict:
         patterns=[
             (ElementType.CLASS, re.compile(
                 r"^(\s*(?:public\s+|private\s+|internal\s+|open\s+|fileprivate\s+)?"
-                r"(?:final\s+)?class\s+(\w+))")),
+                r"(?:final\s+)?(?:class|actor)\s+(\w+))")),
             (ElementType.STRUCT, re.compile(
                 r"^(\s*(?:public\s+|private\s+|internal\s+)?struct\s+(\w+))")),
             (ElementType.ENUM, re.compile(
@@ -455,14 +468,14 @@ def build_language_specs() -> dict:
         multi_comment_end="*/",
         patterns=[
             (ElementType.CLASS, re.compile(
-                r"^(\s*(?:open\s+|abstract\s+|sealed\s+|data\s+|inner\s+)*class\s+(\w+))")),
+                r"^(\s*(?:public\s+|private\s+|protected\s+|internal\s+)?(?:open\s+|abstract\s+|sealed\s+|data\s+|inner\s+)*class\s+(\w+))")),
             (ElementType.INTERFACE, re.compile(
-                r"^(\s*interface\s+(\w+))")),
+                r"^(\s*(?:public\s+|private\s+|protected\s+|internal\s+)?interface\s+(\w+))")),
             (ElementType.ENUM, re.compile(
-                r"^(\s*enum\s+class\s+(\w+))")),
+                r"^(\s*(?:public\s+|private\s+|protected\s+|internal\s+)?enum\s+class\s+(\w+))")),
             (ElementType.FUNCTION, re.compile(
                 r"^(\s*(?:public\s+|private\s+|protected\s+|internal\s+)?(?:open\s+|override\s+)?"
-                r"(?:suspend\s+)?fun\s+(?:<[^>]+>\s+)?(\w+)\s*\()")),
+                r"(?:suspend\s+)?fun\s+(?:<[^>]+>\s+)?(?:[\w.<>?]+\.)?(\w+)\s*\()")),
             (ElementType.CONSTANT, re.compile(
                 r"^(\s*(?:const\s+)?val\s+(\w+))")),
             (ElementType.VARIABLE, re.compile(
@@ -484,13 +497,13 @@ def build_language_specs() -> dict:
         multi_comment_end="*/",
         patterns=[
             (ElementType.CLASS, re.compile(
-                r"^(\s*(?:abstract\s+|sealed\s+|case\s+)?class\s+(\w+))")),
+                r"^(\s*(?:private(?:\[\w+\])?\s+|protected(?:\[\w+\])?\s+)?(?:abstract\s+|sealed\s+|final\s+|case\s+)*class\s+(\w+))")),
             (ElementType.TRAIT, re.compile(
-                r"^(\s*trait\s+(\w+))")),
+                r"^(\s*(?:private(?:\[\w+\])?\s+|protected(?:\[\w+\])?\s+)?(?:sealed\s+)?trait\s+(\w+))")),
             (ElementType.MODULE, re.compile(
-                r"^(\s*object\s+(\w+))")),
+                r"^(\s*(?:private(?:\[\w+\])?\s+|protected(?:\[\w+\])?\s+)?(?:case\s+)?object\s+(\w+))")),
             (ElementType.FUNCTION, re.compile(
-                r"^(\s*(?:override\s+)?def\s+(\w+))")),
+                r"^(\s*(?:private(?:\[\w+\])?\s+|protected(?:\[\w+\])?\s+)?(?:override\s+)?def\s+(\w+))")),
             (ElementType.CONSTANT, re.compile(
                 r"^(\s*val\s+(\w+))")),
             (ElementType.VARIABLE, re.compile(
@@ -526,7 +539,7 @@ def build_language_specs() -> dict:
         multi_comment_end=None,
         patterns=[
             (ElementType.FUNCTION, re.compile(
-                r"^(\s*(?:function\s+)?(\w+)\s*\(\s*\))")),
+                r"^(\s*(?:function\s+(\w+)\s*(?:\(\s*\))?\s*\{|(\w+)\s*\(\s*\)))")),
             (ElementType.VARIABLE, re.compile(
                 r"^(\s*(?:export\s+|readonly\s+|declare\s+(?:-\w+\s+)*)?"
                 r"([A-Z_][A-Z_0-9]*)\s*=)")),
@@ -586,7 +599,7 @@ def build_language_specs() -> dict:
         multi_comment_end=None,
         patterns=[
             (ElementType.FUNCTION, re.compile(
-                r"^(\s*(?:pub\s+|export\s+)?fn\s+(\w+))")),
+                r"^(\s*(?:pub\s+|export\s+)?(?:inline\s+|comptime\s+|extern\s+(?:\"[^\"]*\"\s+)?)?fn\s+(\w+))")),
             (ElementType.STRUCT, re.compile(
                 r"^(\s*(?:pub\s+)?const\s+(\w+)\s*=\s*(?:extern\s+|packed\s+)?struct\b)")),
             (ElementType.ENUM, re.compile(
@@ -647,7 +660,7 @@ def build_language_specs() -> dict:
                 r"^(\s*(?:public\s+|private\s+|protected\s+|internal\s+)?(?:static\s+)?"
                 r"(?:async\s+)?(?:virtual\s+|override\s+|abstract\s+)?"
                 r"(?:void|int|char|float|double|long|short|byte|bool|decimal|"
-                r"string|object|var|Task|IEnumerable|\w+(?:<[^>]*>)?)\s*(?:\[\])?\s+"
+                r"string|object|var|Task|IEnumerable|\w+(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?)\s*(?:\[\])?\s+"
                 r"(\w+)\s*\()")),
             (ElementType.PROPERTY, re.compile(
                 r"^(\s*(?:public\s+|private\s+|protected\s+|internal\s+)?(?:static\s+)?"
@@ -735,6 +748,22 @@ class SourceAnalyzer:
         in_multiline_comment = False
         multiline_comment_start_line = 0
         multiline_comment_lines = []
+        multiline_comment_end_delim = spec.multi_comment_end
+        is_python = language in ("python", "py")
+
+        # For Python files, precompute exact AST end line numbers for classes and functions
+        # so multiline signatures, embedded triple quotes in strings, and >200-line bodies
+        # always receive 100% accurate spans.
+        python_ast_ends: dict[int, int] = {}
+        if is_python:
+            try:
+                tree = ast.parse("".join(lines), filename=filepath)
+                for node in ast.walk(tree):
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        if node.end_lineno is not None:
+                            python_ast_ends[node.lineno] = node.end_lineno
+            except SyntaxError:
+                python_ast_ends = {}
 
         for line_num, line in enumerate(lines, start=1):
             stripped = line.rstrip("\n\r")
@@ -742,7 +771,7 @@ class SourceAnalyzer:
             # ── Multi-line comment handling ──────────────────────────
             if in_multiline_comment:
                 multiline_comment_lines.append(stripped)
-                if spec.multi_comment_end and spec.multi_comment_end in stripped:
+                if multiline_comment_end_delim and multiline_comment_end_delim in stripped:
                     in_multiline_comment = False
                     full_text = "\n".join(multiline_comment_lines)
                     mc_extract = multiline_comment_lines
@@ -760,40 +789,51 @@ class SourceAnalyzer:
 
             # ── Multi-line comment start ────────────────────────────
             if spec.multi_comment_start:
-                # Special handling for Python docstrings and =begin/=pod blocks
-                mc_start = spec.multi_comment_start
-                if mc_start in stripped:
+                # Special handling for Python docstrings (both """ and ''') and =begin/=pod blocks
+                candidate_starts = ('"""', "'''") if is_python else (spec.multi_comment_start,)
+                matched_mc = False
+                for mc_start in candidate_starts:
+                    if mc_start not in stripped:
+                        continue
                     start_idx = stripped.index(mc_start)
+                    # For Python, only treat standalone triple-quoted strings (not assigned values like x = """...""") as docstrings
+                    if is_python and stripped[:start_idx].strip():
+                        continue
                     # Check not inside a string
-                    if not self._in_string_context(stripped, start_idx, spec):
-                        # Check if multi-line comment closes on same line
-                        after_start = stripped[start_idx + len(mc_start):]
-                        if (spec.multi_comment_end
-                                and spec.multi_comment_end in after_start
-                                and mc_start != spec.multi_comment_end):
+                    if self._in_string_context(stripped, start_idx, spec):
+                        continue
+                    mc_end = mc_start if is_python else spec.multi_comment_end
+                    after_start = stripped[start_idx + len(mc_start):]
+                    if mc_end and mc_end in after_start and mc_start != mc_end:
+                        elements.append(SourceElement(
+                            element_type=ElementType.COMMENT_MULTI,
+                            line_start=line_num,
+                            line_end=line_num,
+                            extract=stripped,
+                            comment_source=stripped,
+                        ))
+                        matched_mc = True
+                        break
+                    if mc_start in ('"""', "'''"):
+                        if mc_start in after_start:
                             elements.append(SourceElement(
                                 element_type=ElementType.COMMENT_MULTI,
                                 line_start=line_num,
                                 line_end=line_num,
                                 extract=stripped,
+                                comment_source=stripped,
                             ))
-                            continue
-                        # Python: """ ... """ sulla stessa riga
-                        if mc_start == '"""' or mc_start == "'''":
-                            rest = stripped[start_idx + 3:]
-                            if mc_start in rest:
-                                elements.append(SourceElement(
-                                    element_type=ElementType.COMMENT_MULTI,
-                                    line_start=line_num,
-                                    line_end=line_num,
-                                    extract=stripped,
-                                ))
-                                continue
+                            matched_mc = True
+                            break
 
-                        in_multiline_comment = True
-                        multiline_comment_start_line = line_num
-                        multiline_comment_lines = [stripped]
-                        continue
+                    in_multiline_comment = True
+                    multiline_comment_start_line = line_num
+                    multiline_comment_lines = [stripped]
+                    multiline_comment_end_delim = mc_end
+                    matched_mc = True
+                    break
+                if matched_mc:
+                    continue
 
             # ── Single-line comment ───────────────────────────────────
             if spec.single_comment:
@@ -843,6 +883,8 @@ class SourceAnalyzer:
 
                     if elem_type in single_line_types:
                         block_end = line_num
+                    elif is_python and line_num in python_ast_ends:
+                        block_end = python_ast_ends[line_num]
                     else:
                         block_end = self._find_block_end(
                             lines, line_num - 1, language, stripped)
@@ -949,52 +991,141 @@ class SourceAnalyzer:
         @param language Language identifier.
         @param first_line Content of the start line.
         @return 1-based index of the end line.
-        @details Returns the index (1-based) of the final line of the block. Limits search for performance.
+        @details Returns the 1-based index of the final line of the block. Handles multiline Python signatures, string/comment-aware brace counting (including Shell and Perl), Elixir single-line `do:` defs, and removes artificial small line-count caps.
         """
-        # Per Python: basato sull'indentazione
+        max_scan = 5000
+
+        # Python: handle multiline signatures (open paren/bracket depth) then indentation
         if language in ("python", "py"):
             indent = len(first_line) - len(first_line.lstrip())
-            end = start_idx + 1
-            while end < min(len(lines), start_idx + 200):
+            header_idx = start_idx
+            paren_depth = 0
+            in_str = None
+            while header_idx < min(len(lines), start_idx + 200):
+                hline = lines[header_idx].rstrip("\n\r")
+                i = 0
+                while i < len(hline):
+                    ch = hline[i]
+                    if in_str is not None:
+                        if ch == "\\" and i + 1 < len(hline):
+                            i += 2
+                            continue
+                        if hline[i:].startswith(in_str):
+                            i += len(in_str)
+                            in_str = None
+                            continue
+                        i += 1
+                        continue
+                    if ch == "#":
+                        break
+                    if hline[i:i + 3] in ('"""', "'''"):
+                        in_str = hline[i:i + 3]
+                        i += 3
+                        continue
+                    if ch in ('"', "'"):
+                        in_str = ch
+                        i += 1
+                        continue
+                    if ch in "([{":
+                        paren_depth += 1
+                    elif ch in ")]}":
+                        paren_depth = max(0, paren_depth - 1)
+                    i += 1
+                if paren_depth == 0 and in_str is None:
+                    break
+                header_idx += 1
+
+            end = header_idx + 1
+            in_triple = None
+            limit = min(len(lines), start_idx + max_scan)
+            while end < limit:
                 line = lines[end].rstrip("\n\r")
-                if line.strip() == "":
+                stripped = line.strip()
+                if in_triple is not None:
+                    if in_triple in line:
+                        in_triple = None
+                    end += 1
+                    continue
+                if stripped == "":
                     end += 1
                     continue
                 line_indent = len(line) - len(line.lstrip())
-                if line_indent <= indent and line.strip():
+                if line_indent <= indent:
                     break
+                for q in ('"""', "'''"):
+                    if stripped.count(q) % 2 == 1:
+                        in_triple = q
+                        break
                 end += 1
             return end
 
-        # Per linguaggi con parentesi graffe
+        # Brace-delimited languages (including Shell and Perl)
         if language in ("c", "cpp", "cc", "cxx", "h", "hpp", "rust", "rs",
                         "javascript", "js", "typescript", "ts", "java",
                         "go", "csharp", "cs", "swift", "kotlin", "kt",
-                        "php", "scala", "zig"):
+                        "php", "scala", "zig", "shell", "bash", "sh", "zsh",
+                        "perl", "pl"):
+            spec = self.specs.get(language)
+            single_comment = spec.single_comment if spec else "//"
+            mc_start = spec.multi_comment_start if spec else "/*"
+            mc_end = spec.multi_comment_end if spec else "*/"
             brace_count = 0
             found_open = False
+            in_block_comment = False
             end = start_idx
-            while end < min(len(lines), start_idx + 300):
+            limit = min(len(lines), start_idx + max_scan)
+            while end < limit:
                 line = lines[end].rstrip("\n\r")
-                for ch in line:
-                    if ch == "{":
+                i = 0
+                in_str = None
+                while i < len(line):
+                    if in_block_comment:
+                        if mc_end and line[i:].startswith(mc_end):
+                            in_block_comment = False
+                            i += len(mc_end)
+                            continue
+                        i += 1
+                        continue
+                    if in_str is not None:
+                        if line[i] == "\\" and i + 1 < len(line):
+                            i += 2
+                            continue
+                        if line[i] == in_str:
+                            in_str = None
+                        i += 1
+                        continue
+                    if single_comment and line[i:].startswith(single_comment):
+                        break
+                    if mc_start and line[i:].startswith(mc_start):
+                        in_block_comment = True
+                        i += len(mc_start)
+                        continue
+                    if line[i] in ('"', "'", "`"):
+                        in_str = line[i]
+                        i += 1
+                        continue
+                    if line[i] == "{":
                         brace_count += 1
                         found_open = True
-                    elif ch == "}":
+                    elif line[i] == "}":
                         brace_count -= 1
+                    i += 1
                 if found_open and brace_count <= 0:
                     return end + 1
                 end += 1
-            # If no opening braces found, return just the first line
             if not found_open:
                 return start_idx + 1
             return end
 
-        # Per Ruby/Elixir/Lua: basato su end keyword
+        # Ruby / Elixir / Lua: keyword `end`
         if language in ("ruby", "rb", "elixir", "ex", "exs", "lua"):
+            # Elixir single-line `def foo(...), do: ...` ends on the same line
+            if language in ("elixir", "ex", "exs") and re.search(r",\s*do:", first_line):
+                return start_idx + 1
             indent = len(first_line) - len(first_line.lstrip())
             end = start_idx + 1
-            while end < min(len(lines), start_idx + 200):
+            limit = min(len(lines), start_idx + max_scan)
+            while end < limit:
                 line = lines[end].rstrip("\n\r")
                 if line.strip() == "end" or line.strip().startswith("end "):
                     line_indent = len(line) - len(line.lstrip())
@@ -1003,11 +1134,12 @@ class SourceAnalyzer:
                 end += 1
             return start_idx + 1
 
-        # Per Haskell: basato sull'indentazione
+        # Haskell: indentation-based
         if language in ("haskell", "hs"):
             indent = len(first_line) - len(first_line.lstrip())
             end = start_idx + 1
-            while end < min(len(lines), start_idx + 100):
+            limit = min(len(lines), start_idx + max_scan)
+            while end < limit:
                 line = lines[end].rstrip("\n\r")
                 if line.strip() == "":
                     end += 1
@@ -1034,7 +1166,7 @@ class SourceAnalyzer:
         """
         language = language.lower().strip().lstrip(".")
         self._clean_names(elements, language)
-        self._extract_signatures(elements, language)
+        self._extract_signatures(elements, language, filepath=filepath)
         self._detect_hierarchy(elements)
         self._extract_visibility(elements, language)
         self._extract_inheritance(elements, language)
@@ -1072,21 +1204,63 @@ class SourceAnalyzer:
                                     break
                             break
 
-    def _extract_signatures(self, elements: list, language: str):
+    def _extract_signatures(
+        self,
+        elements: list,
+        language: str,
+        filepath: str | None = None,
+    ):
         """!
-        @brief Extract clean signatures from element extracts.
-        @details Implements the _extract_signatures function behavior with deterministic control flow.
+        @brief Extract clean single-line or normalized multiline signatures from element extracts.
+        @details Assembles multiline function/class headers up to the opening body delimiter (`:` or `{`) when source lines are available, preventing truncated signatures such as `def foo(`.
         @param elements Input parameter `elements`.
         @param language Input parameter `language`.
+        @param filepath Optional source file path used to reconstruct complete multiline signatures.
         @return {None} Function return value.
         """
+        source_lines: list[str] | None = None
+        if filepath and os.path.isfile(filepath):
+            try:
+                with open(filepath, "r", encoding="utf-8", errors="replace") as f:
+                    source_lines = [line.rstrip("\n\r") for line in f]
+            except OSError:
+                source_lines = None
+
         skip_types = (ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI,
                       ElementType.IMPORT, ElementType.DECORATOR)
+        multiline_sig_types = (ElementType.FUNCTION, ElementType.METHOD, ElementType.CLASS)
         for elem in elements:
             if elem.element_type in skip_types:
                 continue
             first_line = elem.extract.split("\n")[0].strip()
             sig = first_line
+            if (
+                elem.element_type in multiline_sig_types
+                and "(" in first_line
+                and first_line.count("(") > first_line.count(")")
+            ):
+                header_parts = [first_line]
+                paren_depth = first_line.count("(") - first_line.count(")")
+                if source_lines is not None:
+                    idx = elem.line_start  # 0-based next line
+                    limit = min(len(source_lines), elem.line_end, elem.line_start + 30)
+                    while idx < limit and paren_depth > 0:
+                        part = source_lines[idx].strip()
+                        if part and not part.startswith(("#", "//")):
+                            header_parts.append(part)
+                            paren_depth += part.count("(") - part.count(")")
+                        idx += 1
+                else:
+                    for extra in elem.extract.split("\n")[1:]:
+                        part = extra.strip()
+                        if part and part != "...":
+                            header_parts.append(part)
+                            paren_depth += part.count("(") - part.count(")")
+                            if paren_depth <= 0:
+                                break
+                sig = re.sub(r"\s+", " ", " ".join(header_parts)).strip()
+                sig = re.sub(r"\(\s+", "(", sig)
+                sig = re.sub(r"\s+\)", ")", sig)
             for suffix in (" {", "{", ":", ";"):
                 if sig.endswith(suffix) and not sig.endswith("::"):
                     sig = sig[:-len(suffix)].rstrip()
@@ -1811,15 +1985,20 @@ def _collect_element_doxygen_fields(elem) -> dict[str, list[str]]:
     if direct_fields:
         _merge_doxygen_fields(aggregate, direct_fields)
 
+    first_line = getattr(elem, "extract", "").split("\n")[0]
+    has_multiline_sig = "(" in first_line and first_line.count("(") > first_line.count(")")
+    max_offset = 30 if has_multiline_sig else 3
     for body_comment in getattr(elem, "body_comments", []):
         if not isinstance(body_comment, tuple) or len(body_comment) < 3:
             continue
         comment_line_start = body_comment[0]
-        if comment_line_start > elem.line_start + 3:
+        if comment_line_start > elem.line_start + max_offset:
             continue
         parsed = parse_doxygen_comment(body_comment[2])
         if parsed:
             _merge_doxygen_fields(aggregate, parsed)
+            if has_multiline_sig:
+                break
 
     return aggregate
 
@@ -2241,15 +2420,6 @@ def main():
 
     lang_key = args.language.lower().strip().lstrip(".")
     spec = analyzer.specs[lang_key]
-
-    if args.definitions_only:
-        elements = [e for e in elements
-                    if e.element_type not in (ElementType.COMMENT_SINGLE,
-                                              ElementType.COMMENT_MULTI)]
-    if args.comments_only:
-        elements = [e for e in elements
-                    if e.element_type in (ElementType.COMMENT_SINGLE,
-                                          ElementType.COMMENT_MULTI)]
 
     if args.markdown or not args.quiet:
         with open(args.file, "r", encoding="utf-8", errors="replace") as f:

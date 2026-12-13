@@ -361,8 +361,10 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertNotIn("%%SRC_PATHS%%", content)
         self.assertNotIn("%%TEST_PATH%%", content)
         self.assertIn("usereq/docs/REQUIREMENTS.md", content)
-        self.assertIn("`src/`", content)
-        self.assertIn("`tests/`", content)
+        self.assertIn("{{PRJ_BASE}}/src/", content)
+        self.assertIn("{{PRJ_BASE}}/tests/", content)
+        self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
+        self.assertNotIn("templates//", content)
 
 
 class TestProviderNameParsing(unittest.TestCase):
@@ -752,7 +754,8 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         self.assertNotIn("%%SRC_PATHS%%", content)
         self.assertNotIn("%%TEST_PATH%%", content)
         self.assertIn("usereq/docs/REQUIREMENTS.md", content)
-        self.assertIn("`src/`", content)
+        self.assertIn("{{PRJ_BASE}}/src/", content)
+        self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
 
     def test_directory_tokens_render_default_lexical_values(self) -> None:
         """SRS-500/SRS-506/SRS-507: schema default directory values render without resolution."""
@@ -2008,8 +2011,9 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertIn("usereq/docs/REQUIREMENTS.md", content)
-        self.assertIn("`src/`", content)
-        self.assertIn("`tests/`", content)
+        self.assertIn("{{PRJ_BASE}}/src/", content)
+        self.assertIn("{{PRJ_BASE}}/tests/", content)
+        self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
 
 
 class TestPrjBaseRequirements(HomeIsolatedTestCase):

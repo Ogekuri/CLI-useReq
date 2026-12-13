@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""!
+@file test_srs_tools_and_upgrades.py
+@brief Unit and integration tests for deterministic SRS tooling and Phase 1-3 CLI-useReq upgrades.
+@details Verifies `context`, `init`, `srs-lint`, `trace`, `srs-diff`, `impact`, `srs-renumber`,
+  skill frontmatter/pruning fixes, static-check shell-injection/cwd/incremental fixes,
+  git-worktree fixes, Doxygen boundary/delimiter fixes, AST-accurate Python analysis,
+  AST-valid Python compression, and compact/trace-indexed reference markdown.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import shlex
+import subprocess  # nosec B404
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from usereq import cli
+from usereq.compress import compress_source
+from usereq.doxygen_parser import parse_doxygen_comment
+from usereq.generate_markdown import generate_markdown
+from usereq.source_analyzer import ElementType, SourceAnalyzer
+from usereq.srs_tools import (
+    build_traceability_matrix,
+    compute_impact,
+    diff_srs_against_git,
+    init_project,
+    lint_srs_document,
+    renumber_srs,
+)
+from usereq.static_check import StaticCheckCommand
+
+
+def _init_git_repo(repo_dir: Path) -> None:
+    """! @brief Initialize a clean local git repository with an initial commit."""
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo_dir, check=True, capture_output=True)  # nosec B603 B607
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo_dir, check=True, capture_output=True)  # nosec B603 B607
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo_dir, check=True, capture_output=True)  # nosec B603 B607
+    subprocess.run(["git", "add", "-A"], cwd=repo_dir, check=True, capture_output=True)  # nosec B603 B607
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=repo_dir, check=True, capture_output=True)  # nosec B603 B607
+
+
+def _make_sample_srs_project(tmp_path: Path) -> Path:
+    """! @brief Create a synthetic git-backed Python project with SRS, source, and tests."""
+    proj = tmp_path / "sample-proj"
+    (proj / "custom-docs").mkdir(parents=True)
+    (proj / "app").mkdir(parents=True)
+    (proj / "spec").mkdir(parents=True)
+    (proj / ".usereq.conf").write_text(
+        json.dumps({"docs-dir": "custom-docs", "src-dir": ["app"], "tests-dir": "spec"}) + "\n",
+        encoding="utf-8",
+    )
+    (proj / "custom-docs" / "REQUIREMENTS.md").write_text(
+        "# Sample Requirements\n\n"
+        "## 1. Functions\n"
+        "- **REQ-010**: MUST compute a deterministic sum of two integers.\n"
+        "- **REQ-002**: MUST validate inputs before invoking REQ-010.\n"
+        "- **REQ-030**: [REMOVED] MUST treat legacy mode as unsupported.\n"
+        "- **REQ-040**: MUST return zero for empty input lists.\n",
+        encoding="utf-8",
+    )
+    (proj / "app" / "calc.py").write_text(
+        '"""!\n@file calc.py\n@brief Calculator helpers.\n"""\n\n'
+        "def add(\n"
+        "    a: int,\n"
+        "    b: int,\n"
+        ") -> int:\n"
+        '    """!\n'
+        "    @brief Add two integers.\n"
+        "    @satisfies REQ-010, REQ-002, REQ-999, REQ-030\n"
+        '    """\n'
+        "    return a + b\n",
+        encoding="utf-8",
+    )
+    (proj / "spec" / "test_calc.py").write_text(
+        '"""!\n@brief Calculator tests.\n@satisfies REQ-010\n"""\n\n'
+        "def test_add() -> None:\n"
+        '    """! @brief Test add. @satisfies REQ-002 """\n'
+        "    assert 1 + 1 == 2\n",
+        encoding="utf-8",
+    )
+    _init_git_repo(proj)
+    return proj
+
+
+class TestSrsDeterministicTools:
+    """! @brief Tests for `context`, `init`, `srs-lint`, `trace`, `srs-diff`, `impact`, `srs-renumber`."""
+
+    def test_context_cli_reads_custom_usereq_conf_without_mutating(self, tmp_path: Path, capsys) -> None:
+        proj = _make_sample_srs_project(tmp_path)
+        conf_before = (proj / ".usereq.conf").read_text(encoding="utf-8")
+        with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+            rc = cli.main(["context", "--prj-base", str(proj), "--json"])
+        assert rc == 0  # nosec B101
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["docs_dir"] == "custom-docs"  # nosec B101
+        assert payload["src_dirs"] == ["app"]  # nosec B101
+        assert payload["tests_dir"] == "spec"  # nosec B101
+        assert payload["languages"] == ["python"]  # nosec B101
+        assert any(p.endswith("Google_Python_Style_Guide.md") for p in payload["guidelines_files"])  # nosec B101
+        assert not any(p.endswith("Google_C++_Style_Guide.md") for p in payload["guidelines_files"])  # nosec B101
+        assert (proj / ".usereq.conf").read_text(encoding="utf-8") == conf_before  # nosec B101
+
+    def test_init_project_bootstraps_sparse_config_and_template(self, tmp_path: Path) -> None:
+        proj = tmp_path / "new-proj"
+        (proj / "lib").mkdir(parents=True)
+        (proj / "spec").mkdir(parents=True)
+        res = init_project(proj, cli.templates_dir())
+        assert res["src_dirs"] == ["lib"]  # nosec B101
+        assert res["tests_dir"] == "spec"  # nosec B101
+        conf_data = json.loads((proj / ".usereq.conf").read_text(encoding="utf-8"))
+        assert conf_data == {"docs-dir": "usereq/docs", "src-dir": ["lib"], "tests-dir": "spec"}  # nosec B101
+        srs_text = (proj / "usereq" / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
+        assert srs_text.startswith("# new-proj Requirements")  # nosec B101
+
+    def test_srs_lint_detects_errors_and_warnings(self, tmp_path: Path) -> None:
+        srs = tmp_path / "REQUIREMENTS.md"
+        srs.write_text(
+            "# Demo\n\n"
+            "## 1. Core\n"
+            "- **REQ-002**: MUST reference REQ-999 cleanly.\n"
+            "- **REQ-002**: shall fail banned keyword and duplicate.\n"
+            "- **REQ-001**: Missing keyword and <single-sentence placeholder>.\n\n"
+            "## 2. Empty Leaf\n",
+            encoding="utf-8",
+        )
+        report = lint_srs_document(srs)
+        assert report["ok"] is False  # nosec B101
+        err_codes = {e["code"] for e in report["errors"]}
+        warn_codes = {w["code"] for w in report["warnings"]}
+        assert {"SRS_DUPLICATE_ID", "SRS_BROKEN_XREF", "SRS_BANNED_SHALL", "SRS_MISSING_RFC2119", "SRS_UNFILLED_PLACEHOLDER"} <= err_codes  # nosec B101
+        assert {"SRS_NON_MONOTONIC_ORDER", "SRS_EMPTY_SECTION"} <= warn_codes  # nosec B101
+
+    def test_trace_and_impact_report_coverage_dangling_and_tombstoned(self, tmp_path: Path) -> None:
+        proj = _make_sample_srs_project(tmp_path)
+        trace = build_traceability_matrix(proj, "custom-docs", ["app"], "spec")
+        assert trace["stats"]["active_requirements"] == 3  # nosec B101
+        assert trace["stats"]["covered_in_src"] == 2  # nosec B101
+        assert trace["uncovered_in_src"] == ["REQ-040"]  # nosec B101
+        assert [d["id"] for d in trace["dangling_satisfies"]] == ["REQ-999"]  # nosec B101
+        assert [t["id"] for t in trace["tombstoned_in_code"]] == ["REQ-030"]  # nosec B101
+
+        impact = compute_impact(proj, "custom-docs", ["app"], "spec", ["REQ-010", "REQ-404"])
+        assert impact["unknown_ids"] == ["REQ-404"]  # nosec B101
+        assert impact["impacted_src_files"] == ["app/calc.py"]  # nosec B101
+        assert impact["impacted_test_files"] == ["spec/test_calc.py"]  # nosec B101
+
+    def test_srs_diff_detects_added_modified_removed(self, tmp_path: Path) -> None:
+        proj = _make_sample_srs_project(tmp_path)
+        (proj / "custom-docs" / "REQUIREMENTS.md").write_text(
+            "# Sample Requirements\n\n"
+            "## 1. Functions\n"
+            "- **REQ-010**: MUST compute a deterministic sum of two signed integers.\n"
+            "- **REQ-002**: MUST validate inputs before invoking REQ-010.\n"
+            "- **REQ-050**: MUST multiply two integers.\n",
+            encoding="utf-8",
+        )
+        diff = diff_srs_against_git(proj, "custom-docs", ["app"], "spec", base_ref="HEAD")
+        assert diff["added"] == ["REQ-050"]  # nosec B101
+        assert diff["modified"] == ["REQ-010"]  # nosec B101
+        assert sorted(diff["removed"]) == ["REQ-030", "REQ-040"]  # nosec B101
+        assert diff["impacted_src_files"] == ["app/calc.py"]  # nosec B101
+
+    def test_srs_renumber_swap_safe_and_updates_code_satisfies(self, tmp_path: Path) -> None:
+        proj = _make_sample_srs_project(tmp_path)
+        dry = renumber_srs(proj, "custom-docs", ["app"], "spec", apply=False)
+        assert dry["mapping"] == {  # nosec B101
+            "REQ-010": "REQ-001",
+            "REQ-002": "REQ-002",
+            "REQ-030": "REQ-003",
+            "REQ-040": "REQ-004",
+        }
+        assert dry["applied"] is False  # nosec B101
+
+        applied = renumber_srs(proj, "custom-docs", ["app"], "spec", apply=True, update_code=True)
+        assert applied["applied"] is True  # nosec B101
+        assert applied["code_updated"] is True  # nosec B101
+        new_srs = (proj / "custom-docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
+        assert "- **REQ-001**: MUST compute a deterministic sum of two integers." in new_srs  # nosec B101
+        assert "before invoking REQ-001." in new_srs  # nosec B101
+        new_code = (proj / "app" / "calc.py").read_text(encoding="utf-8")
+        assert "@satisfies REQ-001, REQ-002, REQ-999, REQ-003" in new_code  # nosec B101
+
+
+class TestPhase1SecurityAndInstallerUpgrades:
+    """! @brief Tests for installer frontmatter, flag-hijacking, worktrees, and static-check security."""
+
+    def test_extract_skill_description_prefers_description_with_guard(self) -> None:
+        fm = (
+            'description: "Main skill. Activate only when .usereq.conf exists."\n'
+            'usage: "Usage without guard."\n'
+        )
+        assert ".usereq.conf" in cli.extract_skill_description(fm)  # nosec B101
+        assert cli.extract_skill_description('usage: "Fallback usage."\n') == "Fallback usage."  # nosec B101
+
+    def test_read_skill_version_pair_supports_both_legacy_and_agent_skills_spec(self) -> None:
+        legacy = 'version: "0.39.1"\ncompatibility:\n  cli-usereq: "0.80.0"\n'
+        modern = 'compatibility: "cli-usereq 0.80.0"\nmetadata:\n  version: "0.40.0"\n'
+        assert cli.read_skill_version_pair(legacy) == ("0.39.1", "0.80.0")  # nosec B101
+        assert cli.read_skill_version_pair(modern) == ("0.40.0", "0.80.0")  # nosec B101
+
+    def test_top_level_flag_hijacking_prevented_after_subcommand(self) -> None:
+        assert "--version" not in cli._top_level_flags_before_subcommand(
+            ["test-static-check", "command", "echo", "--version"]
+        )  # nosec B101
+        assert "--upgrade" not in cli._top_level_flags_before_subcommand(
+            ["find", "--prj-base", ".", "FUNCTION", "--upgrade"]
+        )  # nosec B101
+        assert "--uninstall" not in cli._top_level_flags_before_subcommand(
+            ["--set", "Configuration:docs-dir", "--uninstall"]
+        )  # nosec B101
+        assert "--version" in cli._top_level_flags_before_subcommand(["--version"])  # nosec B101
+
+    def test_static_check_escapes_hostile_filenames_and_sets_cwd(self, tmp_path: Path) -> None:
+        evil_dir = tmp_path / "user's $HOME"
+        evil_dir.mkdir(parents=True)
+        evil_file = evil_dir / "a;touch_pwn.c"
+        evil_file.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+
+        fake_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with (
+            patch("shutil.which", return_value="/usr/bin/clang-tidy"),
+            patch("usereq.static_check.subprocess.run", return_value=fake_proc) as mock_run,
+        ):
+            checker = StaticCheckCommand(
+                cmd="clang-tidy",
+                inputs=[str(evil_file)],
+                extra_args=["--checks='-*,cert-*'"],
+                project_base=tmp_path,
+                report_commands=True,
+            )
+            rc = checker.run()
+        assert rc == 0  # nosec B101
+        assert mock_run.call_args.kwargs["cwd"] == str(tmp_path.resolve())  # nosec B101
+        shell_cmd = mock_run.call_args.args[0][2]
+        assert shlex.quote(str(evil_file.resolve())) in shell_cmd  # nosec B101
+
+    def test_git_wt_delete_works_from_inside_isolated_worktree(self, tmp_path: Path) -> None:
+        proj = _make_sample_srs_project(tmp_path)
+        wt_name = "useReq-sample-main-20261213000001"
+        with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+            rc_create = cli.main(["git-wt-create", wt_name, "--git-base", str(proj), "--prj-base", str(proj)])
+            assert rc_create == 0  # nosec B101
+            wt_dir = proj.parent / wt_name
+            assert wt_dir.is_dir()  # nosec B101
+            # Delete passing the worktree path itself as --git-base
+            rc_delete = cli.main(["git-wt-delete", wt_name, "--git-base", str(wt_dir)])
+            assert rc_delete == 0  # nosec B101
+            assert not wt_dir.exists()  # nosec B101
+
+
+class TestPhase3AnalyzerDoxygenCompressUpgrades:
+    """! @brief Tests for Doxygen parser boundaries, AST analysis, AST-safe compression, and compact markdown."""
+
+    def test_doxygen_word_boundaries_delimiters_and_unknown_tag_termination(self) -> None:
+        comment = (
+            '"""!\n'
+            "@brief Handles @returning values and user@see.com.\n"
+            "@details Core algorithm.\n"
+            "@author Someone\n"
+            "@version 1.0\n"
+            "@throws ValueError on bad input.\n"
+            "@complexity O(N)\n"
+            '"""'
+        )
+        parsed = parse_doxygen_comment(comment)
+        assert parsed["brief"] == ["Handles @returning values and user@see.com."]  # nosec B101
+        assert "return" not in parsed  # nosec B101
+        assert "see" not in parsed  # nosec B101
+        assert parsed["details"] == ["Core algorithm."]  # nosec B101
+        assert parsed["throws"] == ["ValueError on bad input."]  # nosec B101
+        assert '"""' not in str(parsed)  # nosec B101
+
+    def test_compress_python_preserves_ast_validity_and_multiline_strings(self) -> None:
+        src = (
+            'MSG = """\n'
+            "# not a comment\n"
+            'hello"""\n\n'
+            "def abstract_stub():\n"
+            '    """Only a docstring body."""\n\n'
+            "def real_fn(x):\n"
+            "    return x + 1\n"
+        )
+        compressed = compress_source(src, "python")
+        code_only = "\n".join(line.split(": ", 1)[1] for line in compressed.splitlines())
+        ast.parse(code_only)
+        assert "# not a comment" in code_only  # nosec B101
+        assert "..." in code_only  # nosec B101
+        assert "Only a docstring body." not in code_only  # nosec B101
+
+    def test_generate_markdown_compact_and_traceability_index(self, tmp_path: Path) -> None:
+        proj = _make_sample_srs_project(tmp_path)
+        full_md = generate_markdown([str(proj / "app" / "calc.py")], output_base=proj, detail="full")
+        compact_md = generate_markdown(
+            [str(proj / "app" / "calc.py")],
+            output_base=proj,
+            detail="compact",
+            include_traceability_index=True,
+        )
+        assert len(compact_md) < len(full_md) or "| Symbol | Kind | Lines | Brief | Satisfies |" in compact_md  # nosec B101
+        assert "## Traceability Index (SRS -> Symbols)" in compact_md  # nosec B101
+        assert "**REQ-010**" in compact_md  # nosec B101
+
+    def test_source_analyzer_shell_perl_go_ts_cpp_c_fixes(self, tmp_path: Path) -> None:
+        sa = SourceAnalyzer()
+        sh = tmp_path / "run.sh"
+        sh.write_text("deploy() {\n  echo hi\n}\n", encoding="utf-8")
+        sh_els = [e for e in sa.analyze(str(sh), "shell") if e.element_type == ElementType.FUNCTION]
+        assert len(sh_els) == 1 and sh_els[0].line_start == 1 and sh_els[0].line_end == 3  # nosec B101
+
+        c_file = tmp_path / "node.c"
+        c_file.write_text("struct Node *create_node(int v) {\n  return 0;\n}\n", encoding="utf-8")
+        c_els = sa.analyze(str(c_file), "c")
+        sa.enrich(c_els, "c", str(c_file))
+        assert any(e.element_type == ElementType.FUNCTION and e.name == "create_node" for e in c_els)  # nosec B101
+        assert not any(e.element_type == ElementType.STRUCT for e in c_els)  # nosec B101

@@ -701,3 +701,23 @@ No explicit performance optimizations identified.
 - **SRS-329**: MUST include unit tests in `tests/test_cli.py` verifying that git-integration commands execute git operations with `--git-base` as working directory.
 - **SRS-330**: MUST include unit tests in `tests/test_cli.py` verifying the `git-check`, `docs-check`, `git-wt-name`, `git-wt-create` (including mandatory `--prj-base` validation and `.venv`/`node_modules` copy behavior), and `git-wt-delete` commands behave per their respective requirements.
 - **SRS-665**: MUST include unit tests in `tests/test_cli.py` verifying that `git-wt-create` copies `--prj-base/node_modules` into the created worktree, skips the copy when the source is absent, and never uses `--git-base/node_modules` as source.
+
+## 7. Deterministic SRS Engineering Tools
+
+### 7.1 Dynamic Context & Project Bootstrap
+- **SRS-803**: MUST provide a `context --prj-base PRJ_BASE [--git-base GIT_BASE] [--json]` subcommand that resolves project directories, git root, detected languages, language-filtered guidelines, and docs presence without modifying `.usereq.conf`.
+- **SRS-804**: MUST provide an `init --prj-base PRJ_BASE [--docs-dir D] [--src-dir S...] [--tests-dir T] [--force] [--json]` subcommand that creates a minimal `.usereq.conf` and seeds `REQUIREMENTS.md` from `Requirements_Template.md`.
+
+### 7.2 SRS Linting, Traceability, Diff/Impact, and Renumbering
+- **SRS-805**: MUST provide an `srs-lint --prj-base PRJ_BASE [--max-words N] [--json]` subcommand that validates `REQUIREMENTS.md` for H1 title, unique IDs, RFC 2119 keywords, banned `shall`, unfilled placeholders, broken cross-references, word count, ID order, and empty sections.
+- **SRS-806**: MUST provide a `trace --prj-base PRJ_BASE [--summary] [--json]` subcommand that maps `REQUIREMENTS.md` IDs to `@satisfies` tags across `src-dir` and `tests-dir`, reporting uncovered IDs, dangling `@satisfies`, and tombstoned references.
+- **SRS-807**: MUST provide `srs-diff --prj-base PRJ_BASE [--base REF] [--json]` and `impact --prj-base PRJ_BASE REQ_ID... [--json]` subcommands that map added, modified, removed, or queried requirement IDs to impacted source and test symbols.
+- **SRS-808**: MUST provide an `srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--no-preserve-prefixes] [--json]` subcommand that performs deterministic swap-safe ID renumbering and optional `@satisfies` synchronization across source and test files.
+
+### 7.3 Installer, Static-Check, and Analysis Enhancements
+- **SRS-809**: MUST prefer frontmatter `description` over `usage` when generating `SKILL.md`, support both mapping and Agent Skills string `compatibility` formats, render clean directory/template tokens without nested backticks or double slashes, and prune obsolete `req-*` skills on `install`.
+- **SRS-810**: MUST support `uninstall --all` to remove `req-*` skill directories across all supported providers, including disabled ones.
+- **SRS-811**: MUST prevent top-level `--upgrade`, `--uninstall`, and `--ver`/`--version` flags from hijacking subcommand positional arguments, and MUST skip startup update checks when `USEREQ_NO_UPDATE_CHECK=1` is set.
+- **SRS-812**: MUST escape trailing filesystem target paths with `shlex.quote` whenever `static-check` executes shell-mode configured commands, anchor per-file checkers to `--prj-base`, normalize fixture-only crate failures to exit 0, and support `--changed`, `--since REF`, and `--lang LANG` filters.
+- **SRS-813**: MUST support `summarize` and `references` options `--detail full|compact` and `--trace-index` (reverse `SRS -> Symbols` table), AST-accurate Python spans and multiline signatures in `SourceAnalyzer`, AST-safe Python compression in `compress.py`, and word-boundary/delimiter-clean Doxygen extraction in `doxygen_parser.py`.
+- **SRS-814**: MUST resolve the main worktree root in `git-wt-delete`, preserve symlinks while ignoring dangling symlinks in `git-wt-create`, handle detached HEAD in `git-wt-name`, use direct `git` calls in `git-check`, and fall back to filesystem walking in `_collect_source_files` outside git repositories.

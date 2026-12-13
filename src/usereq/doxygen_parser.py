@@ -40,16 +40,19 @@ _NON_PARAM_TAG_ALTERNATION = "|".join(
 """! @brief Regex alternation for non-param tags ordered by descending length."""
 
 DOXYGEN_TAG_PATTERN = re.compile(
-    r'[@\\]'
-    rf'(?:(param)(\[[^\]]+\])?|({_NON_PARAM_TAG_ALTERNATION}))'
+    r'(?<![\w@\\])[@\\]'
+    rf'(?:(param)(\[[^\]]+\])?(?![\w-])|({_NON_PARAM_TAG_ALTERNATION})(?![\w-]))'
 )
-"""! @brief Compiled regex that matches supported @tag / \\tag tokens."""
+"""! @brief Compiled regex that matches supported @tag / \\tag tokens on word boundaries."""
+
+_ANY_LINE_TAG_PATTERN = re.compile(r'^[ \t]*[@\\]([A-Za-z_][\w-]*)(?:\[[^\]]+\])?(?=\s|$)', re.MULTILINE)
+"""! @brief Compiled regex matching any Doxygen-style tag at the start of a line to bound unrecognized metadata."""
 
 
 def parse_doxygen_comment(comment_text: str) -> dict[str, list[str]]:
     """!
     @brief Extract Doxygen fields from a documentation comment block.
-    @details Parses both @tag and \\tag syntax. Each tag's content extends until the next tag or end of comment. Multiple occurrences of the same tag accumulate in the returned list. Whitespace is normalized.
+    @details Parses both @tag and \\tag syntax on strict word boundaries. Each recognized tag's content extends until the next recognized tag, any line-leading unrecognized Doxygen tag (e.g. @author, @version, @file), or end of comment. Multiple occurrences of the same tag accumulate in the returned list. Whitespace is normalized.
     @param comment_text Raw comment string potentially containing Doxygen tags.
     @return Dictionary mapping normalized tag names to lists of extracted content strings.
     @note Returns empty dict if no Doxygen tags are found.
@@ -69,6 +72,8 @@ def parse_doxygen_comment(comment_text: str) -> dict[str, list[str]]:
     if not matches:
         return {}
 
+    line_tag_starts = [m.start() for m in _ANY_LINE_TAG_PATTERN.finditer(text)]
+
     for i, match in enumerate(matches):
         param_tag = match.group(1)
         direction = match.group(2) if match.group(2) else ''
@@ -80,9 +85,13 @@ def parse_doxygen_comment(comment_text: str) -> dict[str, list[str]]:
         else:
             normalized_tag = non_param_tag
 
-        # Extract content from end of tag to start of next tag (or end of text)
+        # Extract content from end of tag to next recognized tag, any line-leading tag, or end of text
         start_pos = match.end()
         end_pos = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        for boundary in line_tag_starts:
+            if start_pos <= boundary < end_pos:
+                end_pos = boundary
+                break
 
         content = text[start_pos:end_pos].strip()
         content = _normalize_whitespace(content)
@@ -98,25 +107,46 @@ def parse_doxygen_comment(comment_text: str) -> dict[str, list[str]]:
 def _strip_comment_delimiters(text: str) -> str:
     """!
     @brief Remove common comment delimiters from text block.
-    @details Strips leading/trailing /**, */, //, #, triple quotes, and intermediate * column markers. Preserves content while removing comment syntax artifacts.
+    @details Strips leading/trailing /**, */, //, #, triple quotes (including inline opening/closing delimiters), and intermediate * column markers. Preserves content while removing comment syntax artifacts.
     @param text Raw comment block possibly containing comment delimiters.
     @return Cleaned text with delimiters removed.
     """
+    raw_stripped = text.strip()
+    is_c_block = raw_stripped.startswith(('/*', '/**'))
+
+    # Strip outer triple-quote wrappers when the block is a Python docstring
+    for q in ('"""', "'''"):
+        if raw_stripped.startswith(q):
+            raw_stripped = raw_stripped[len(q):]
+            if raw_stripped.startswith('!'):
+                raw_stripped = raw_stripped[1:]
+            if raw_stripped.endswith(q):
+                raw_stripped = raw_stripped[:-len(q)]
+            text = raw_stripped
+            break
+
     lines = text.split('\n')
     cleaned_lines = []
 
     for line in lines:
         stripped = line.strip()
 
-        # Remove common comment starters/enders
-        if stripped in ('/**', '/*', '*/', '"""', "'''", '/*!', '///', '//!'):
+        # Remove standalone comment starters/enders
+        if stripped in ('/**', '/*', '*/', '"""', '"""!', "'''", "'''!", '/*!', '///', '//!'):
             continue
 
-        # Remove leading comment markers: //, #, *, etc.
-        stripped = re.sub(r'^[/*#]+\s*', '', stripped)
-        stripped = re.sub(r'^\*\s*', '', stripped)  # leading * from multi-line C-style
-        stripped = re.sub(r'^///?!?\s*', '', stripped)  # // or /// or //!
-        stripped = re.sub(r'^#+\s*', '', stripped)  # Python #
+        # Remove leading comment markers: /**, /*!, /*, //, ///, //!, #, and C-block *
+        stripped = re.sub(r'^/\*+!?\s*', '', stripped)
+        stripped = re.sub(r'^///?!?\s*', '', stripped)
+        stripped = re.sub(r'^#+\s*!?\s*', '', stripped)
+        if is_c_block:
+            stripped = re.sub(r'^\*\s*', '', stripped)
+        else:
+            stripped = re.sub(r'^[/*]+\s*', '', stripped)
+
+        # Remove trailing inline closing delimiters (*/, """, ''')
+        stripped = re.sub(r'\s*\*/\s*$', '', stripped)
+        stripped = re.sub(r'\s*(?:"""|\'\'\')\s*$', '', stripped)
 
         if stripped:
             cleaned_lines.append(stripped)

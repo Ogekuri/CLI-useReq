@@ -141,17 +141,22 @@ def _aggregate_reference_doxygen_fields(element) -> dict[str, list[str]]:
             aggregate[tag] = []
         aggregate[tag].extend(values)
 
+    first_line = getattr(element, "extract", "").split("\n")[0]
+    has_multiline_sig = "(" in first_line and first_line.count("(") > first_line.count(")")
+    max_offset = 30 if has_multiline_sig else 3
     for body_comment in getattr(element, "body_comments", []):
         if not isinstance(body_comment, tuple) or len(body_comment) < 3:
             continue
         comment_line_start = body_comment[0]
-        if comment_line_start > element.line_start + 3:
+        if comment_line_start > element.line_start + max_offset:
             continue
         parsed = parse_doxygen_comment(body_comment[2])
         for tag, values in parsed.items():
             if tag not in aggregate:
                 aggregate[tag] = []
             aggregate[tag].extend(values)
+        if parsed and has_multiline_sig:
+            break
 
     return aggregate
 
@@ -522,15 +527,20 @@ def _collect_expected_find_constructs(
         aggregate_fields: dict[str, list[str]] = {}
         if getattr(element, "doxygen_fields", None):
             _merge_doxygen_fields(aggregate_fields, element.doxygen_fields)
+        first_line = getattr(element, "extract", "").split("\n")[0]
+        has_multiline_sig = "(" in first_line and first_line.count("(") > first_line.count(")")
+        max_offset = 30 if has_multiline_sig else 3
         for body_comment in getattr(element, "body_comments", []):
             if not isinstance(body_comment, tuple) or len(body_comment) < 3:
                 continue
             comment_line_start = body_comment[0]
-            if comment_line_start > element.line_start + 3:
+            if comment_line_start > element.line_start + max_offset:
                 continue
             parsed = parse_doxygen_comment(body_comment[2])
             if parsed:
                 _merge_doxygen_fields(aggregate_fields, parsed)
+                if has_multiline_sig:
+                    break
 
         expected.append(
             {
@@ -2254,17 +2264,28 @@ class TestSupportedExtensions:
         """All supported source extensions must be in SUPPORTED_EXTENSIONS."""
         expected = {
             ".c",
+            ".cc",
+            ".cjs",
             ".cpp",
             ".cs",
+            ".cts",
+            ".cxx",
             ".ex",
+            ".exs",
             ".go",
+            ".h",
+            ".hh",
+            ".hpp",
             ".hs",
             ".java",
             ".js",
-            ".mjs",
+            ".jsx",
             ".kt",
             ".lua",
+            ".mjs",
+            ".mts",
             ".pl",
+            ".pm",
             ".php",
             ".py",
             ".rb",
@@ -2273,6 +2294,7 @@ class TestSupportedExtensions:
             ".sh",
             ".swift",
             ".ts",
+            ".tsx",
             ".zig",
         }
         assert expected == SUPPORTED_EXTENSIONS  # nosec B101

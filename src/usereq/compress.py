@@ -7,20 +7,25 @@
 @version 0.0.70
 """
 
+import ast
+import io
 import os
 import sys
+import tokenize
 
 from .source_analyzer import build_language_specs
 
 # Extension-to-language map (mirrors generate_markdown.py)
 EXT_LANG_MAP = {
-    ".py": "python", ".js": "javascript", ".mjs": "javascript", ".ts": "typescript",
-    ".rs": "rust", ".go": "go", ".c": "c", ".cpp": "cpp",
-    ".h": "c", ".hpp": "cpp", ".java": "java", ".rb": "ruby",
-    ".php": "php", ".swift": "swift", ".kt": "kotlin",
-    ".scala": "scala", ".lua": "lua", ".sh": "shell",
-    ".pl": "perl", ".hs": "haskell", ".zig": "zig",
-    ".ex": "elixir", ".cs": "csharp",
+    ".py": "python",
+    ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascript",
+    ".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "typescript",
+    ".rs": "rust", ".go": "go", ".c": "c", ".h": "c",
+    ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp",
+    ".java": "java", ".rb": "ruby", ".php": "php", ".swift": "swift",
+    ".kt": "kotlin", ".scala": "scala", ".lua": "lua", ".sh": "shell",
+    ".pl": "perl", ".pm": "perl", ".hs": "haskell", ".zig": "zig",
+    ".ex": "elixir", ".exs": "elixir", ".cs": "csharp",
 }
 """! @brief Extension-to-language normalization map for compression input."""
 
@@ -163,18 +168,104 @@ def _format_result(entries: list[tuple[int, str]]) -> str:
     return '\n'.join(f"{lineno}: {text}" for lineno, text in entries)
 
 
+def _compress_python_ast(source: str) -> str | None:
+    """!
+    @brief AST- and tokenize-safe Python compressor preserving syntactic validity.
+    @details Removes Python comments and standalone string-literal docstrings using `ast` and `tokenize` so assigned multiline strings containing `#` are never corrupted, and replaces docstring-only class/function bodies with `...` to prevent empty-body SyntaxErrors. Returns None when `source` cannot be parsed so callers fall back to the line-based compressor.
+    @param source {str} Raw Python source text.
+    @return {str | None} Compressed `<n>: <line>` text, or None on parse/tokenize errors.
+    """
+    try:
+        tree = ast.parse(source)
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (SyntaxError, tokenize.TokenError, IndentationError):
+        return None
+
+    # Collect standalone string expression ranges (docstrings and PEP 258 variable docstrings)
+    # and identify docstring-only suites that need an ellipsis `...` placeholder.
+    docstring_ranges: set[tuple[int, int]] = set()
+    ellipsis_replacements: dict[int, str] = {}
+    raw_lines = source.splitlines()
+
+    def _is_str_expr(stmt: ast.stmt) -> bool:
+        return (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Constant)
+            and isinstance(stmt.value.value, str)
+        )
+
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body:
+            for idx, stmt in enumerate(body):
+                if not _is_str_expr(stmt):
+                    continue
+                if stmt.end_lineno is None:
+                    continue
+                docstring_ranges.add((stmt.lineno, stmt.end_lineno))
+                if (
+                    idx == 0
+                    and len(body) == 1
+                    and isinstance(
+                        node,
+                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+                    )
+                ):
+                    orig = raw_lines[stmt.lineno - 1]
+                    indent = orig[: len(orig) - len(orig.lstrip())]
+                    ellipsis_replacements[stmt.lineno] = f"{indent}..."
+
+    # Build per-line character deletion masks for comments and standalone docstrings
+    skip_lines: set[int] = set()
+    for start_ln, end_ln in docstring_ranges:
+        for ln in range(start_ln, end_ln + 1):
+            skip_lines.add(ln)
+
+    comment_cut_col: dict[int, int] = {}
+    for tok in tokens:
+        if tok.type == tokenize.COMMENT:
+            ln, col = tok.start
+            if ln == 1 and col == 0 and tok.string.startswith("#!"):
+                continue
+            prev_col = comment_cut_col.get(ln)
+            if prev_col is None or col < prev_col:
+                comment_cut_col[ln] = col
+
+    entries: list[tuple[int, str]] = []
+    for lineno, raw_line in enumerate(raw_lines, start=1):
+        if lineno in ellipsis_replacements:
+            entries.append((lineno, ellipsis_replacements[lineno]))
+            continue
+        if lineno in skip_lines:
+            continue
+        line = raw_line
+        if lineno in comment_cut_col:
+            line = line[: comment_cut_col[lineno]]
+        line = line.rstrip()
+        if not line.strip():
+            continue
+        entries.append((lineno, line))
+
+    return _format_result(entries)
+
+
 def compress_source(source: str, language: str) -> str:
     """! @brief Compress source code by removing comments, blank lines, and extra whitespace.
     @param source The source code string.
     @param language {str} Language identifier (e.g. "python", "javascript").
     @return {str} Compressed payload with every line prefixed as `<n>:` carrying the original source line number (SRS-605, SRS-607).
     @throws ValueError If language is unsupported.
-    @details Preserves indentation for indent-significant languages (Python, Haskell, Elixir). Comment, docstring, blank-line, and whitespace removal are unconditional (SRS-608); line-number prefixes reference pre-compression source positions.
+    @details Preserves indentation for indent-significant languages (Python, Haskell, Elixir). Uses AST/tokenize-safe compression for valid Python files so multiline strings and docstring-only bodies remain valid Python. Comment, docstring, blank-line, and whitespace removal are unconditional (SRS-608); line-number prefixes reference pre-compression source positions.
     """
     specs = _get_specs()
     lang_key = language.lower().strip().lstrip(".")
     if lang_key not in specs:
         raise ValueError(f"Unsupported language: {language}")
+
+    if lang_key in ("python", "py"):
+        ast_compressed = _compress_python_ast(source)
+        if ast_compressed is not None:
+            return ast_compressed
 
     spec = specs[lang_key]
     preserve_indent = lang_key in INDENT_SIGNIFICANT
