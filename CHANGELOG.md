@@ -1,10 +1,13 @@
 # Changelog
 
-## [0.79.2](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.2) - 2026-12-13
+## [0.79.3](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.3) - 2026-12-13
 ### ⛰️  Features
-- Add .usereq.conf file.
+- Add .usereq.config file.
 
 ### 🐛  Bug Fixes
+- Fix .usereq.conf file.
+- Fix .gitignore file.
+- Fix .gitignore file.
 - refresh uv cached index data on --upgrade [useReq] *(upgrade)*
   run_upgrade: append --refresh to the PyPI upgrade command
   ('uv tool install cli-usereq --upgrade --refresh') so uv revalidates
@@ -18,6 +21,11 @@
   README upgrade wording aligned; WORKFLOW.md call-trace updated;
   REFERENCES.md regenerated
 
+### 🚜  Changes
+- rename project config file to .usereq.conf [useReq] *(config)*
+  Rename the project-local configuration file from <prj-base>/.usereq.config to <prj-base>/.usereq.conf (SRS-768 anchor).
+  REQUIREMENTS.md: update SRS-768 normative filename and all path references (42 occurrences); no new IDs, no semantic changes.; src: PROJECT_CONFIG_FILENAME constant in config_schema.py plus docstrings and CLI help strings in cli.py and config_cli.py.; tests: fixture path literals and docstrings updated in test_cli.py, test_config_cli.py, test_files_commands.py, test_static_check.py, test_static_check_activation.py (SRS-797/SRS-406/SRS-780 traceability).; docs: README.md, WORKFLOW.md updated; REFERENCES.md regenerated via req-references; CHANGELOG.md filename references updated per zero-residue constraint.; scripts/test-install.sh: comments only, no behavior change.
+
 ## [0.79.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0) - 2026-12-13
 ### 🚜  Changes
 - Update bundled prompts from v0.39.0 to v0.39.1 [useReq] *(prompts)*
@@ -29,25 +37,25 @@
   Verified no conflicting requirements: SRS-263 and section 3.12 script requirements remain consistent.
   Compliance verified via repository evidence; static checks OK; unit tests 4 passed (tests/test_prompts_update.py).
 - BREAKING CHANGE: persist missing config defaults and reset all static-checks [useReq] *(config)*
-  Update SRS (SRS-768, SRS-770, SRS-771, SRS-741..SRS-745, SRS-413, SRS-415, SRS-422, SRS-448, SRS-248, SRS-406, SRS-687, SRS-780, SRS-788, SRS-797) and add SRS-798/SRS-799.; Remove default-transparency pruning and file deletion from config_cli.py and cli.py; persist all canonical scope defaults on write and backfill missing defaults on read without altering pre-existing values.; Change --reset-static-check to a no-argument flag resetting all 20 canonical languages in <prj-base>/.usereq.conf to packaged SRS-424 defaults while preserving unrelated and unknown keys.; Update README.md, WORKFLOW.md, REFERENCES.md, and unit tests in test_config_cli.py, test_cli.py, and test_static_check.py.
+  Update SRS (SRS-768, SRS-770, SRS-771, SRS-741..SRS-745, SRS-413, SRS-415, SRS-422, SRS-448, SRS-248, SRS-406, SRS-687, SRS-780, SRS-788, SRS-797) and add SRS-798/SRS-799.; Remove default-transparency pruning and file deletion from config_cli.py and cli.py; persist all canonical scope defaults on write and backfill missing defaults on read without altering pre-existing values.; Change --reset-static-check to a no-argument flag resetting all 20 canonical languages in <prj-base>/.usereq.config to packaged SRS-424 defaults while preserving unrelated and unknown keys.; Update README.md, WORKFLOW.md, REFERENCES.md, and unit tests in test_config_cli.py, test_cli.py, and test_static_check.py.
 
 ## [0.78.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0) - 2026-12-12
 ### 🚜  Changes
 - BREAKING CHANGE: move skill installation to project dirs under mandatory --prj-base [useReq] *(skills)*
-  Relocate provider skills roots from HOME to project-level CLI dirs under --prj-base (.gemini/skills, .claude/skills, .codex/skills, .github/skills, .openclaw/skills, .opencode/skills, .pi/skills) with no legacy fallback.; Require --prj-base on install, implicit run(), uninstall, show, and check (exit 1 absent, exit 2 missing/non-directory); resolve %%DOC_PATH%%/%%SRC_PATHS%%/%%TEST_PATH%% from <prj-base>/.usereq.conf.; Remove auto-install (--enable-auto-install, --disable-auto-install, config schema key, post-upgrade auto-install hook) and keep providers as sole global key.; Validate stored global config before early return in --write-config.; Update SRS (REQUIREMENTS.md), WORKFLOW.md, REFERENCES.md, README.md, scripts/test-install.sh, and unit tests.
-- BREAKING CHANGE: Align .usereq.conf and static-check scan logics with PI-useReq [useReq] *(core)*
+  Relocate provider skills roots from HOME to project-level CLI dirs under --prj-base (.gemini/skills, .claude/skills, .codex/skills, .github/skills, .openclaw/skills, .opencode/skills, .pi/skills) with no legacy fallback.; Require --prj-base on install, implicit run(), uninstall, show, and check (exit 1 absent, exit 2 missing/non-directory); resolve %%DOC_PATH%%/%%SRC_PATHS%%/%%TEST_PATH%% from <prj-base>/.usereq.config.; Remove auto-install (--enable-auto-install, --disable-auto-install, config schema key, post-upgrade auto-install hook) and keep providers as sole global key.; Validate stored global config before early return in --write-config.; Update SRS (REQUIREMENTS.md), WORKFLOW.md, REFERENCES.md, README.md, scripts/test-install.sh, and unit tests.
+- BREAKING CHANGE: Align .usereq.config and static-check scan logics with PI-useReq [useReq] *(core)*
   Update SRS (SRS-248..SRS-797), source modules, tests, WORKFLOW.md, and REFERENCES.md.
-  Switch static-check persistence/loading to sparse per-language overlay with default pruning, empty checkers: [] support, directory normalization, unknown-key preservation, trailing newline, and empty .usereq.conf deletion.; Align scan-by-dir ({cppcheck, eslint, gosec, ruff}, multi-root from --prj-base, relative fixture exclusions), scan-by-crate (fixture evidence filtering), scan-by-config (tsc contract defaults, availability-gated warnings, --ignoreConfig stripping), unavailable-checker stderr warnings, canonical block order, and shell-mode quoting.
+  Switch static-check persistence/loading to sparse per-language overlay with default pruning, empty checkers: [] support, directory normalization, unknown-key preservation, trailing newline, and empty .usereq.config deletion.; Align scan-by-dir ({cppcheck, eslint, gosec, ruff}, multi-root from --prj-base, relative fixture exclusions), scan-by-crate (fixture evidence filtering), scan-by-config (tsc contract defaults, availability-gated warnings, --ignoreConfig stripping), unavailable-checker stderr warnings, canonical block order, and shell-mode quoting.
 - BREAKING CHANGE: Align static-check schema with PI-useReq canonical format [useReq] *(static-check)*
   static-check.<Language> is now a JSON object with required 'enabled' (enable/disable) and 'checkers' array; legacy array schema and config-file/config-args/file-args keys are rejected with an English schema error (SRS-781, SRS-782); disabled languages skip every checker silently (SRS-783); declarative scan-by-dir/scan-by-crate/scan-by-config flags default to false (SRS-784); scan-by-config dispatch sources config-scan-args, discovers the target file from the token after -p/--project, and falls back to one batched per-file invocation with config-fallback-args (SRS-649..SRS-654, SRS-786); scan-by-crate dispatches cargo/dotnet entries once per run from the project base with the scan-by-crate report token (SRS-632, SRS-785); packaged default configuration now matches the PI-useReq resource byte-for-byte, ordering clang-tidy before flawfinder for C/C++ (SRS-425, SRS-618, SRS-728..SRS-733, RF-05); requirements, workflow model, and references docs updated with the new SRS-781..SRS-786 requirements and unit tests realigned (SRS-656, SRS-676, SRS-696, SRS-731)
-- BREAKING CHANGE: move dir/static-check config to <prj-base>/.usereq.conf [useReq] *(config)*
+- BREAKING CHANGE: move dir/static-check config to <prj-base>/.usereq.config [useReq] *(config)*
   Requirements: add SRS-768..SRS-780 (project-local storage, default transparency,
   mandatory --prj-base, schema scope routing); retarget directory and static-check
-  requirements to <prj-base>/.usereq.conf; retire SRS-678..SRS-684 and SRS-686.
+  requirements to <prj-base>/.usereq.config; retire SRS-678..SRS-684 and SRS-686.
   Source: config_schema storage scopes; config_cli scope-aware loaders, transparent
   project writer, and --prj-base example suffixes; cli project config path, loaders,
   static-check commands, and optional --prj-base for show/audit/--print/--info/--get.
-  Tests: migrate directory and static-check fixtures to .usereq.conf; add SRS-780 tests.
+  Tests: migrate directory and static-check fixtures to .usereq.config; add SRS-780 tests.
   Docs: README, WORKFLOW.md, REFERENCES.md; scripts/test-install.sh passes --prj-base.
 
 ## [0.77.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0) - 2026-12-11
@@ -2070,7 +2078,7 @@
 - \[0.77.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.77.0
 - \[0.78.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.78.0
 - \[0.79.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.0
-- \[0.79.2\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.2
+- \[0.79.3\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.3
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2150,4 +2158,4 @@
 [0.77.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0
 [0.78.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0
 [0.79.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0
-[0.79.2]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.2
+[0.79.3]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.3
