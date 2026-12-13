@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.79.3](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.3) - 2026-12-13
+## [0.80.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.80.0) - 2026-12-13
 ### ⛰️  Features
 - Add .usereq.config file.
 
@@ -22,6 +22,9 @@
   REFERENCES.md regenerated
 
 ### 🚜  Changes
+- BREAKING CHANGE: restore user-level skill installation and post-upgrade auto-install [useReq] *(skills)*
+  Revert the project-level skill installation change from 400a2250 and restore user-level skill paths under HOME for all configured CLI providers together with the global auto-install setting and post-upgrade automatic skill synchronization.
+  Preserve all subsequent repository changes, including full default persistence with read-time backfill, no-argument --reset-static-check, .usereq.conf project config naming, --upgrade --refresh, and read-only bundled prompts.
 - rename project config file to .usereq.conf [useReq] *(config)*
   Rename the project-local configuration file from <prj-base>/.usereq.config to <prj-base>/.usereq.conf (SRS-768 anchor).
   REQUIREMENTS.md: update SRS-768 normative filename and all path references (42 occurrences); no new IDs, no semantic changes.; src: PROJECT_CONFIG_FILENAME constant in config_schema.py plus docstrings and CLI help strings in cli.py and config_cli.py.; tests: fixture path literals and docstrings updated in test_cli.py, test_config_cli.py, test_files_commands.py, test_static_check.py, test_static_check_activation.py (SRS-797/SRS-406/SRS-780 traceability).; docs: README.md, WORKFLOW.md updated; REFERENCES.md regenerated via req-references; CHANGELOG.md filename references updated per zero-residue constraint.; scripts/test-install.sh: comments only, no behavior change.
@@ -2078,7 +2081,7 @@
 - \[0.77.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.77.0
 - \[0.78.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.78.0
 - \[0.79.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.0
-- \[0.79.3\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.3
+- \[0.80.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.80.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2158,4 +2161,4 @@
 [0.77.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0
 [0.78.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0
 [0.79.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0
-[0.79.3]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.3
+[0.80.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.80.0
