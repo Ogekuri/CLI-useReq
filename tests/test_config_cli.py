@@ -10,6 +10,7 @@ user-global/project-local storage-scope routing of the configuration commands
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 import shutil
@@ -408,12 +409,21 @@ class TestConfigurationCommands(HomeTestCase):
         )
 
     def test_set_typed_values_persist(self) -> None:
+        """! @brief SRS-770/SRS-776/SRS-798: --set persists target value plus all scope defaults. """
         self.assertEqual(
             self.run_cli(self.prj_argv + ["--set", "Configuration:docs-dir", "documentation"])[0],
             0,
         )
         self.assertEqual(self.run_cli(["--set", "Configuration:providers:+", "pi"])[0], 0)
-        self.assertEqual(self.read_project_config(), {"docs-dir": "documentation"})
+        project_payload = self.read_project_config()
+        self.assertEqual(sorted(project_payload), sorted(PROJECT_CONFIG_KEYS))
+        self.assertEqual(project_payload["docs-dir"], "documentation")
+        self.assertEqual(project_payload["tests-dir"], "tests")
+        self.assertEqual(project_payload["src-dir"], ["src"])
+        self.assertEqual(
+            project_payload["static-check"],
+            config_cli.default_static_check_map(),
+        )
         payload = self.read_config()
         self.assertNotIn("docs-dir", payload)
         self.assertEqual(payload["providers"], ["pi"])
@@ -452,6 +462,7 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertIn("must be a JSON array", err)
 
     def test_unset_restores_default_and_removes_keys(self) -> None:
+        """! @brief SRS-536/SRS-768/SRS-770: --unset restores defaults and persists them without deleting .usereq.config. """
         self.write_project_payload({"docs-dir": "docs", "src-dir": ["lib"]})
         self.write_payload({"providers": ["pi"]})
         self.assertEqual(
@@ -460,7 +471,11 @@ class TestConfigurationCommands(HomeTestCase):
         self.assertEqual(
             self.run_cli(self.prj_argv + ["--unset", "Configuration:src-dir"])[0], 0
         )
-        self.assertEqual(self.read_project_config(), {})
+        self.assertTrue(self.project_config_path.is_file())
+        self.assertEqual(
+            self.read_project_config(),
+            config_cli.default_config(PROJECT_CONFIG_KEYS),
+        )
         self.assertEqual(self.run_cli(["--unset", "Configuration:providers:0"])[0], 0)
         payload = self.read_config()
         self.assertEqual(payload["providers"], [])
@@ -510,7 +525,7 @@ class TestConfigurationCommands(HomeTestCase):
         )
 
     def test_root_section_write_persists_only_addressed_scope(self) -> None:
-        """! @brief SRS-777: root-section writes persist only the keys of the addressed scope. """
+        """! @brief SRS-770/SRS-777: root-section writes persist all canonical keys of the addressed scope only. """
         self.write_payload({"docs-dir": "docs"})
         code, _, err = self.run_cli(
             ["--set", "Configuration", '{"docs-dir": "handbook", "providers": ["pi"]}']
@@ -524,7 +539,15 @@ class TestConfigurationCommands(HomeTestCase):
             + ["--set", "Configuration", '{"docs-dir": "handbook", "src-dir": ["src"]}']
         )
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.read_project_config(), {"docs-dir": "handbook"})
+        project_payload = self.read_project_config()
+        self.assertEqual(sorted(project_payload), sorted(PROJECT_CONFIG_KEYS))
+        self.assertEqual(project_payload["docs-dir"], "handbook")
+        self.assertEqual(project_payload["tests-dir"], "tests")
+        self.assertEqual(project_payload["src-dir"], ["src"])
+        self.assertEqual(
+            project_payload["static-check"],
+            config_cli.default_static_check_map(),
+        )
 
     def test_print_raw_preserves_bytes(self) -> None:
         raw = self.write_payload({"docs-dir": "docs", "src-dir": ["lib"]})
@@ -801,32 +824,48 @@ class TestConfigurationCommands(HomeTestCase):
             self.assertIn("--prj-base", err, argv)
         self.assertFalse(self.project_config_path.exists())
 
-    def test_project_scoped_set_drops_default_equal_value(self) -> None:
-        """! @brief SRS-770/SRS-780: default-equal project values are never persisted. """
+    def test_project_scoped_set_persists_default_equal_values(self) -> None:
+        """!
+        @brief SRS-768/SRS-770/SRS-780: default-equal project values are persisted and never deleted.
+        @details Arrange: custom docs-dir and src-dir in .usereq.config. Act: set src-dir and
+          docs-dir back to their schema defaults. Assert: expected_output is exit code 0,
+          .usereq.config remains present holding all 4 canonical project keys and all 20
+          canonical static-check languages.
+        """
         self.write_project_payload({"docs-dir": "handbook", "src-dir": ["lib"]})
         self.assertEqual(
             self.run_cli(self.prj_argv + ["--set", "Configuration:src-dir", '["src"]'])[0],
             0,
         )
-        self.assertEqual(self.read_project_config(), {"docs-dir": "handbook"})
+        stored_mid = self.read_project_config()
+        self.assertEqual(stored_mid["docs-dir"], "handbook")
+        self.assertEqual(stored_mid["src-dir"], ["src"])
+        self.assertEqual(stored_mid["tests-dir"], "tests")
+        self.assertEqual(
+            sorted(stored_mid["static-check"]),
+            sorted(config_cli.default_static_check_map()),
+        )
         self.assertEqual(
             self.run_cli(
                 self.prj_argv + ["--set", "Configuration:docs-dir", "usereq/docs"]
             )[0],
             0,
         )
-        self.assertEqual(self.read_project_config(), {})
-        self.assertFalse(self.project_config_path.exists())
+        self.assertTrue(self.project_config_path.is_file())
+        self.assertEqual(
+            self.read_project_config(),
+            config_cli.default_config(PROJECT_CONFIG_KEYS),
+        )
 
     def test_pi_usereq_interoperability_roundtrip(self) -> None:
         """!
-        @brief SRS-797: round-trip `.usereq.config` interoperability with PI-useReq.
-        @details Verifies sparse per-language overlay on read, per-language default pruning
-          on write, acceptance of empty `checkers: []` and partial language objects,
-          `gosec` with `scan-by-dir: true`, directory normalization before default
-          comparison, unknown-key preservation, trailing newline, and file removal when
-          pruning leaves an empty payload (SRS-424, SRS-584, SRS-768, SRS-770, SRS-781,
-          SRS-787, SRS-788, SRS-789, SRS-791).
+        @brief SRS-797: round-trip `.usereq.config` full default persistence and read backfill.
+        @details Verifies read-time missing-default backfill preserving pre-existing values and
+          unknown keys, full persistence of all 20 canonical static-check languages on write,
+          acceptance of empty `checkers: []` and partial language objects, `gosec` with
+          `scan-by-dir: true`, directory normalization on write, trailing newline, and
+          retention of `.usereq.config` when unsetting overrides (SRS-424, SRS-584, SRS-768,
+          SRS-770, SRS-771, SRS-781, SRS-787, SRS-788, SRS-789, SRS-791, SRS-798, SRS-799).
         """
         self.write_project_payload(
             {
@@ -848,12 +887,39 @@ class TestConfigurationCommands(HomeTestCase):
         )
         self.assertEqual(code_rust, 0, err_rust)
         self.assertEqual(json.loads(out_rust), "enable")
-
+        # Read backfill persisted missing defaults while preserving pre-existing values.
+        after_read = self.read_project_config()
+        self.assertEqual(after_read["docs-dir"], "./usereq/docs/")
+        self.assertEqual(after_read["tests-dir"], "tests")
+        self.assertEqual(after_read["src-dir"], ["src"])
+        self.assertEqual(after_read["custom-tool-key"], {"keep": True})
+        self.assertEqual(
+            sorted(after_read["static-check"]),
+            sorted(config_cli.default_static_check_map()),
+        )
+        self.assertEqual(
+            after_read["static-check"]["Python"],
+            {"enabled": "disable", "checkers": []},
+        )
+        self.assertEqual(
+            after_read["static-check"]["Go"],
+            {
+                "enabled": "enable",
+                "checkers": [
+                    {"module": "Command", "cmd": "gosec", "scan-by-dir": True}
+                ],
+            },
+        )
+        # Complete file is byte-stable on subsequent reads (SRS-799).
+        bytes_before_second_read = self.project_config_path.read_bytes()
         code_py, out_py, err_py = self.run_cli(
             self.prj_argv + ["--get", "Configuration:static-check:Python"]
         )
         self.assertEqual(code_py, 0, err_py)
         self.assertEqual(json.loads(out_py), {"enabled": "disable", "checkers": []})
+        self.assertEqual(
+            self.project_config_path.read_bytes(), bytes_before_second_read
+        )
 
         code_set, _, err_set = self.run_cli(
             self.prj_argv + ["--set", "Configuration:tests-dir", "./spec/"]
@@ -862,10 +928,18 @@ class TestConfigurationCommands(HomeTestCase):
         raw_text = self.project_config_path.read_text(encoding="utf-8")
         self.assertTrue(raw_text.endswith("\n"))
         stored = json.loads(raw_text)
-        self.assertNotIn("docs-dir", stored)
+        self.assertEqual(stored["docs-dir"], "usereq/docs")
         self.assertEqual(stored["tests-dir"], "spec")
+        self.assertEqual(stored["src-dir"], ["src"])
         self.assertEqual(stored["custom-tool-key"], {"keep": True})
-        self.assertEqual(sorted(stored["static-check"]), ["Go", "Python"])
+        self.assertEqual(
+            sorted(stored["static-check"]),
+            sorted(config_cli.default_static_check_map()),
+        )
+        self.assertEqual(
+            stored["static-check"]["Go"]["checkers"],
+            [{"module": "Command", "cmd": "gosec", "scan-by-dir": True}],
+        )
 
         self.write_project_payload({"static-check": {"Python": {"enabled": "disable"}}})
         code_partial, out_partial, err_partial = self.run_cli(
@@ -875,12 +949,113 @@ class TestConfigurationCommands(HomeTestCase):
         partial_val = json.loads(out_partial)
         self.assertEqual(partial_val["enabled"], "disable")
         self.assertEqual(len(partial_val["checkers"]), 3)
+        # Read backfill completed Python.checkers and all missing defaults on disk.
+        backfilled = self.read_project_config()
+        self.assertEqual(backfilled["static-check"]["Python"]["enabled"], "disable")
+        self.assertEqual(len(backfilled["static-check"]["Python"]["checkers"]), 3)
 
         code_unset, _, err_unset = self.run_cli(
             self.prj_argv + ["--unset", "Configuration:static-check:Python"]
         )
         self.assertEqual(code_unset, 0, err_unset)
+        self.assertTrue(self.project_config_path.is_file())
+        self.assertEqual(
+            self.read_project_config(),
+            config_cli.default_config(PROJECT_CONFIG_KEYS),
+        )
+
+    def test_read_backfills_missing_defaults_in_absent_and_partial_files(self) -> None:
+        """!
+        @brief SRS-771/SRS-780/SRS-798/SRS-799: reads persist missing defaults and stay byte-stable when complete.
+        @details Level 1 test: reading with --prj-base creates an absent .usereq.config with
+          all project defaults, reading a partial global config.json backfills providers: [],
+          invalid files are never mutated, and already-complete files are not rewritten.
+        """
+        # Absent project file is created on --get with --prj-base; global file untouched.
         self.assertFalse(self.project_config_path.exists())
+        code, out, err = self.run_cli(
+            self.prj_argv + ["--get", "Configuration:docs-dir"]
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), "usereq/docs")
+        self.assertTrue(self.project_config_path.is_file())
+        self.assertEqual(
+            self.read_project_config(),
+            config_cli.default_config(PROJECT_CONFIG_KEYS),
+        )
+        self.assertFalse(self.config_path.exists())
+
+        # Partial global config.json backfills missing providers on --get Configuration:providers.
+        self.write_payload({})
+        code, out, err = self.run_cli(["--get", "Configuration:providers"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), [])
+        self.assertEqual(self.read_config(), {"providers": []})
+
+        # Invalid project config fails without mutating file bytes (SRS-799).
+        bad_bytes = b'{"docs-dir": ""}\n'
+        self.project_config_path.write_bytes(bad_bytes)
+        code, out, err = self.run_cli(
+            self.prj_argv + ["--get", "Configuration:docs-dir"]
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertTrue(err.strip())
+        self.assertEqual(self.project_config_path.read_bytes(), bad_bytes)
+
+    def test_level0_has_missing_defaults_and_sync_missing_defaults(self) -> None:
+        """!
+        @brief Level 0 (SRS-770/SRS-771/SRS-798/SRS-799): atomic missing-default detection and sync.
+        @details Arrange: complete vs partial raw mappings and isolated file paths. Act: invoke
+          `_has_missing_defaults` and `sync_missing_defaults`. Assert: expected_output is True
+          for every missing key/language/field, False for complete payloads, atomic persistence
+          on backfill preserving existing values and unknown keys, and zero disk rewrite when
+          already complete.
+        """
+        full_project = config_cli.default_config(PROJECT_CONFIG_KEYS)
+        self.assertFalse(
+            config_cli._has_missing_defaults(full_project, PROJECT_CONFIG_KEYS)
+        )
+        self.assertTrue(
+            config_cli._has_missing_defaults({"docs-dir": "docs"}, PROJECT_CONFIG_KEYS)
+        )
+        partial_sc = copy.deepcopy(full_project)
+        del partial_sc["static-check"]["Zig"]
+        self.assertTrue(
+            config_cli._has_missing_defaults(partial_sc, PROJECT_CONFIG_KEYS)
+        )
+        partial_lang = copy.deepcopy(full_project)
+        del partial_lang["static-check"]["Python"]["checkers"]
+        self.assertTrue(
+            config_cli._has_missing_defaults(partial_lang, PROJECT_CONFIG_KEYS)
+        )
+        self.assertTrue(config_cli._has_missing_defaults({}, GLOBAL_CONFIG_KEYS))
+        self.assertFalse(
+            config_cli._has_missing_defaults({"providers": []}, GLOBAL_CONFIG_KEYS)
+        )
+
+        # Level 1 sync preserves existing values/unknown keys and stays byte-stable once complete.
+        self.write_project_payload({"docs-dir": "handbook", "custom": "keep"})
+        effective = config_cli.sync_missing_defaults(
+            self.project_config_path, PROJECT_CONFIG_KEYS, preserve_unknown=True
+        )
+        self.assertEqual(effective["docs-dir"], "handbook")
+        stored = self.read_project_config()
+        self.assertEqual(stored["docs-dir"], "handbook")
+        self.assertEqual(stored["tests-dir"], "tests")
+        self.assertEqual(stored["src-dir"], ["src"])
+        self.assertEqual(stored["custom"], "keep")
+        self.assertEqual(
+            stored["static-check"], config_cli.default_static_check_map()
+        )
+        before_bytes = self.project_config_path.read_bytes()
+        with patch.object(
+            config_cli, "write_config", side_effect=AssertionError("unexpected rewrite")
+        ):
+            config_cli.sync_missing_defaults(
+                self.project_config_path, PROJECT_CONFIG_KEYS, preserve_unknown=True
+            )
+        self.assertEqual(self.project_config_path.read_bytes(), before_bytes)
 
     def test_project_scoped_read_resolves_prj_base_or_defaults(self) -> None:
         """! @brief SRS-775/SRS-780: project-scoped reads use --prj-base or schema defaults. """

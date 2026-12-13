@@ -161,7 +161,7 @@ Configuration is split by storage scope between two files:
 
 Canonical keys: `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`.
 
-Project-local storage is default-transparent: a `docs-dir`, `tests-dir`, `src-dir`, or `static-check` value is written only when it differs from its default, and every write to `<prj-base>/.usereq.config` removes stored values that equal their default. A project using only default values therefore has no `.usereq.config` file, and an absent file or key resolves to the default (`usereq/docs`, `tests`, `["src"]`, and the packaged static-check configuration). `--prj-base` and `--git-base` are never persisted in either file, and no legacy per-project configuration file is read or migrated.
+Both configuration files persist all canonical parameters of their scope: whenever the program reads or writes `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.config` and detects missing canonical parameters that have hardcoded/packaged defaults (`providers` in the user-global file; `docs-dir`, `tests-dir`, `src-dir`, and all 20 canonical `static-check` languages in the project-local file), it persists those default values automatically while preserving all pre-existing stored values and any unknown top-level keys. Default-equal values are always persisted and `<prj-base>/.usereq.config` is never deleted when values equal defaults. `--prj-base` and `--git-base` are never persisted in either file, and no legacy per-project configuration file is read or migrated.
 
 ### Configuration commands
 
@@ -183,15 +183,15 @@ req --unset PATH             # restore the schema default or remove the addresse
 - `--write-config` persists the schema default of every global-scoped canonical top-level parameter (`providers`) missing from `~/.config/cli-usereq/config.json` without altering any stored value; it emits no stdout and exits with code 0 on success and 1 with an English stderr diagnostic on failure.
 - Storage routing of `--set` and `--unset`: global-scoped paths (`Configuration:providers`) are written to `~/.config/cli-usereq/config.json`; project-scoped paths (`Configuration:docs-dir`, `Configuration:tests-dir`, `Configuration:src-dir`, `Configuration:static-check`) are written to `<prj-base>/.usereq.config` and require `--prj-base` (exit code 1 without it). A root-section `--set Configuration ...` or `--unset Configuration` addresses the project-local file when `--prj-base` is supplied and the user-global file otherwise, persisting only the keys of that scope.
 - `--print`, `--info`, and `--get` accept optional `--prj-base`: project-scoped parameters resolve from `<prj-base>/.usereq.config` when it is supplied and from the schema defaults otherwise. `--print-raw` and `--write-config` address only the user-global file.
-- A missing user-global file is created from the global-scoped schema defaults before a non-project-scoped command runs; the project-local file is never created for default values. Each write is validated as a whole and persisted atomically, so a rejected operation leaves stored values unchanged.
+- A missing configuration file or missing canonical parameters with hardcoded defaults are automatically persisted on read and write while preserving pre-existing values; complete files are not rewritten on read. Each write is validated as a whole and persisted atomically, so a rejected operation leaves stored values unchanged.
 - Valid payloads go to stdout, every diagnostic goes to stderr, and the exit code is 0 on success and 1 on failure.
 
 ### Project directories
 
-- The `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, and `set-tests-dir TESTS_DIR` subcommands persist project-relative directory values in `<prj-base>/.usereq.config` (each requires `--prj-base`; values must resolve under it; default-equal values are removed). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from `<prj-base>/.usereq.config`, falling back to the schema defaults `usereq/docs`, `src`, and `tests` when absent.
+- The `set-docs-dir DOCS_DIR`, `set-src-dir SRC_DIR [SRC_DIR...]`, and `set-tests-dir TESTS_DIR` subcommands persist project-relative directory values and any missing project defaults in `<prj-base>/.usereq.config` (each requires `--prj-base`; values must resolve under it; default-equal values are persisted and unrelated keys are preserved). Install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from `<prj-base>/.usereq.config`, filling and persisting the schema defaults `usereq/docs`, `src`, and `tests` when absent.
 - The same values are readable and writable through `Configuration:docs-dir`, `Configuration:src-dir`, and `Configuration:tests-dir` with `--prj-base` (`set-docs-dir` and `--set Configuration:docs-dir` are equivalent storage operations on `<prj-base>/.usereq.config`).
 - Defaults when the project-local file stores no value: `usereq/docs` (documentation), `src` (sources), `tests` (tests).
-- `install` creates only the enabled providers' project-level skills directories under `<prj-base>` and never creates `docs-dir`, `src-dir`, or `tests-dir` directories or modifies `.usereq.config`.
+- `install` creates only the enabled providers' project-level skills directories under `<prj-base>` and never creates `docs-dir`, `src-dir`, or `tests-dir` directories on disk.
 
 Typical project layout:
 
@@ -237,7 +237,7 @@ Provider skills paths (relative to `--prj-base`):
 ```bash
 req --prj-base <P> --enable-static-check SPEC    # repeatable, config-only, requires --prj-base
 req --prj-base <P> --disable-static-check SPEC   # reciprocal removal, requires --prj-base
-req --prj-base <P> --reset-static-check LANG [LANG ...] # restore packaged defaults, requires --prj-base
+req --prj-base <P> --reset-static-check          # reset all static-check languages to packaged defaults, requires --prj-base
 ```
 
 - Static-check configuration is project-scoped: it is stored under the `"static-check"` key of `<prj-base>/.usereq.config`. Without `--prj-base` these commands print an English error and exit with code 1.
@@ -245,11 +245,11 @@ req --prj-base <P> --reset-static-check LANG [LANG ...] # restore packaged defau
 - `SPEC` format: `LANG=MODULE[,CMD[,PARAM...]]`.
 - `MODULE`: `Command` (the only module; case-insensitive); `CMD` is the mandatory binary resolved on `PATH` and the remaining tokens are `params`. Tokens containing commas must be wrapped in single or double quotes.
 - `LANG`: the 20 canonical language names, case-insensitive (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir); aliases like `cpp`, `csharp`, `js`, `ts`, `sh` are accepted.
-- Enabling merges into the configuration without replacing existing entries: pre-existing entries are preserved, identity-duplicates (same language, module, cmd, params) are ignored.
-- Disabling: `LANG=MODULE[,CMD[,PARAM...]]` removes the exact matching entry; bare `LANG` removes the whole language key. Explicitly disabling everything persists an empty `"static-check"` object, which keeps the defaults switched off.
-- `--reset-static-check LANG [LANG ...]` requires at least one canonical language token, resolved case-insensitively through the same alias map, and validates every token before persisting any change: each named language gets its packaged default entries back, languages not named are preserved, and the `"static-check"` key is removed whenever the post-reset configuration holds only default-identical entries so the packaged defaults apply. Unknown tokens print an English error and exit with code 1.
+- Enabling merges into the configuration without replacing existing entries: pre-existing entries are preserved, identity-duplicates (same language, module, cmd, params) are ignored, and all canonical project defaults are persisted.
+- Disabling: `LANG=MODULE[,CMD[,PARAM...]]` removes the exact matching entry (disabling the language when its checkers list becomes empty); bare `LANG` persists `{"enabled": "disable", "checkers": []}` while preserving all other languages and project keys.
+- `--reset-static-check` takes no language arguments, requires `--prj-base`, replaces the entire `"static-check"` section in `<prj-base>/.usereq.config` with the packaged defaults for all 20 canonical languages, preserves pre-existing non-`static-check` keys (`docs-dir`, `tests-dir`, `src-dir`, and unknown keys), and persists any missing canonical project defaults.
 
-Default static-check configuration (applied when `<prj-base>/.usereq.config` stores no `"static-check"` entry; any present entry — including an empty object — suppresses the defaults):
+Default static-check configuration (persisted for all 20 canonical languages whenever missing in `<prj-base>/.usereq.config` or reset via `--reset-static-check`):
 
 | Language | Default checkers |
 | --- | --- |
@@ -473,7 +473,7 @@ This section describes the Git behavior when executing the commands provided by 
   - Execute commands from a working branch (not in detached HEAD).
   - Preferably, the working tree should be clean: avoid unintended changes in the repository before starting the scripts.
   - Save all files and verify that you are in the correct project directory.
-  - **IMPORTANT:** `useReq/req` stores provider configuration in the user-global file `~/.config/cli-usereq/config.json` and project directory/static-check configuration in the project-local file `<prj-base>/.usereq.config` (present only when non-default values are configured).
+  - **IMPORTANT:** `useReq/req` stores provider configuration in the user-global file `~/.config/cli-usereq/config.json` and project directory/static-check configuration in the project-local file `<prj-base>/.usereq.config` (all canonical defaults are persisted when missing while preserving pre-existing values).
 
 - What the scripts do to the repository:
   - The scripts may modify, create, or remove files in the working tree (files on disk).

@@ -7,7 +7,8 @@ path resolver, typed value parser, tree renderer, and help generator of `usereq.
 consume this schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain
 duplicated parameter lists (SRS-521, SRS-542, SRS-774). Storage scopes: `providers` is global-scoped and persists in `~/.config/cli-usereq/config.json`;
 `docs-dir`, `tests-dir`, `src-dir`, and `static-check` are project-scoped and persist in
-`<prj-base>/.usereq.config` holding non-default values only (SRS-288, SRS-769, SRS-770).
+`<prj-base>/.usereq.config` with all canonical defaults saved when missing while preserving
+pre-existing values (SRS-288, SRS-769, SRS-770, SRS-798).
 The default `static-check` map is not declared in code:
 it is loaded once at application bootstrap from the packaged resource
 `static-check-default-config.json` beside this module (SRS-728, SRS-729).

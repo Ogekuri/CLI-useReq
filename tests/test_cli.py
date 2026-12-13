@@ -288,7 +288,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertIn("Installation completed successfully in", self.install_output)
 
     def test_configuration_split_by_storage_scope(self) -> None:
-        """SRS-288/SRS-769: global keys stay user-global; directory keys stay project-local."""
+        """SRS-288/SRS-769/SRS-770: global keys stay user-global; project keys persist all defaults project-local."""
         config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
         self.assertTrue(config_path.is_file())
         data = json.loads(config_path.read_text(encoding="utf-8"))
@@ -297,9 +297,13 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         project_data = json.loads(
             (self.TEST_DIR / ".usereq.config").read_text(encoding="utf-8")
         )
+        self.assertEqual(
+            sorted(project_data.keys()),
+            ["docs-dir", "src-dir", "static-check", "tests-dir"],
+        )
         self.assertEqual(project_data["docs-dir"], "docs")
-        self.assertNotIn("tests-dir", project_data)
-        self.assertNotIn("src-dir", project_data)
+        self.assertEqual(project_data["tests-dir"], "tests")
+        self.assertEqual(project_data["src-dir"], ["src"])
         self.assertNotIn("providers", project_data)
 
     def test_prj_base_and_git_base_not_persisted(self) -> None:
@@ -549,8 +553,8 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.TEST_DIR = Path(tempfile.mkdtemp(prefix="usereq-defaults-"))
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
 
-    def test_install_does_not_persist_default_directories(self) -> None:
-        """SRS-448/SRS-769: install persists no docs-dir/tests-dir/src-dir key in any file."""
+    def test_install_backfills_project_defaults_and_keeps_global_clean(self) -> None:
+        """SRS-448/SRS-769/SRS-798: install keeps project keys out of config.json and backfills missing project defaults."""
         rc = self.run_cli(["--prj-base", str(self.TEST_DIR), "--enable", "codex", "install"])
         self.assertEqual(rc, 0)
         config_path = self.HOME / ".config" / "cli-usereq" / "config.json"
@@ -558,7 +562,16 @@ class TestInstallDefaultDirectories(HomeIsolatedTestCase):
         self.assertNotIn("docs-dir", data)
         self.assertNotIn("tests-dir", data)
         self.assertNotIn("src-dir", data)
-        self.assertFalse((self.TEST_DIR / ".usereq.config").exists())
+        project_cfg = self.TEST_DIR / ".usereq.config"
+        self.assertTrue(project_cfg.is_file())
+        project_data = json.loads(project_cfg.read_text(encoding="utf-8"))
+        self.assertEqual(project_data["docs-dir"], "usereq/docs")
+        self.assertEqual(project_data["tests-dir"], "tests")
+        self.assertEqual(project_data["src-dir"], ["src"])
+        self.assertEqual(
+            sorted(project_data["static-check"]),
+            sorted(cli.DEFAULT_STATIC_CHECK),
+        )
 
     def test_install_does_not_create_missing_directories(self) -> None:
         """SRS-448: installation creates only provider skills dirs, not docs/tests/src."""
@@ -1690,7 +1703,7 @@ class TestStaticCheckConfig(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         config_path = self.TEST_DIR / ".usereq.config"
         data = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertEqual(list(data["static-check"]), ["Python"])
+        self.assertEqual(sorted(data["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(data["static-check"]["Python"]["enabled"], "enable")
         self.assertEqual(
             data["static-check"]["Python"]["checkers"][-1],
@@ -1785,17 +1798,21 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(self.read_config()["src-dir"], ["src", "app"])
 
-    def test_set_tests_dir_default_value_is_not_persisted(self) -> None:
-        """SRS-770/SRS-771: a default-equal tests-dir value is removed, not persisted."""
+    def test_set_tests_dir_default_value_is_persisted(self) -> None:
+        """SRS-406/SRS-770/SRS-798: default-equal tests-dir and missing defaults are persisted."""
         rc = self.run_cli(
             ["--prj-base", str(self.TEST_DIR), "set-tests-dir", "tests"]
         )
         self.assertEqual(rc, 0)
-        self.assertNotIn("tests-dir", self.read_config())
+        stored = self.read_config()
+        self.assertEqual(stored["tests-dir"], "tests")
+        self.assertEqual(stored["docs-dir"], "usereq/docs")
+        self.assertEqual(stored["src-dir"], ["src"])
+        self.assertEqual(sorted(stored["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(cli.load_config(self.TEST_DIR)["tests-dir"], "tests")
 
     def test_set_directory_preserves_unrelated_keys(self) -> None:
-        """SRS-401/SRS-789: unrelated and unknown keys survive a directory update."""
+        """SRS-401/SRS-406/SRS-789: unrelated and unknown keys survive a directory update."""
         with patch("shutil.which", side_effect=_which_resolves("mypy")):
             self.run_cli(
                 [
@@ -1815,9 +1832,11 @@ class TestSetDirectoryCommands(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         data = self.read_config()
         self.assertEqual(data["docs-dir"], "docs")
+        self.assertEqual(data["tests-dir"], "tests")
+        self.assertEqual(data["src-dir"], ["src"])
         self.assertEqual(data["custom-meta"], {"owner": "team"})
         self.assertNotIn("providers", data)
-        self.assertEqual(list(data["static-check"]), ["Python"])
+        self.assertEqual(sorted(data["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(
             data["static-check"]["Python"]["checkers"][-1],
             {"module": "Command", "cmd": "mypy", "params": ["--strict"]},
@@ -1864,11 +1883,12 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         """SRS-768: the project-local configuration file resolves as `<prj-base>/.usereq.config`."""
         self.assertEqual(cli.get_project_config_path(self.TEST_DIR), self.project_config)
 
-    def test_default_values_are_not_persisted(self) -> None:
-        """SRS-768/SRS-770: default-equal directory values create no file and store no key.
+    def test_default_values_are_persisted(self) -> None:
+        """SRS-768/SRS-770/SRS-780: default-equal directory values create .usereq.config with all defaults.
 
-        expected_output: exit code 0 for each default-valued set-*-dir command, no
-        `<prj-base>/.usereq.config` file, and SRS-771 default resolution on read.
+        expected_output: exit code 0 for each default-valued set-*-dir command,
+        `<prj-base>/.usereq.config` created holding all canonical project keys and all 20
+        canonical static-check languages.
         """
         for argv in (
             ["set-docs-dir", "usereq/docs"],
@@ -1877,22 +1897,31 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         ):
             with self.subTest(argv=argv):
                 self.assertEqual(self.run_cli(self.base_argv + argv), 0)
-        self.assertFalse(self.project_config.exists())
+        self.assertTrue(self.project_config.is_file())
+        stored = self.read_project_config()
+        self.assertEqual(stored["docs-dir"], "usereq/docs")
+        self.assertEqual(stored["tests-dir"], "tests")
+        self.assertEqual(stored["src-dir"], ["src"])
+        self.assertEqual(sorted(stored["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(
             cli.load_config(self.TEST_DIR),
             {"docs-dir": "usereq/docs", "tests-dir": "tests", "src-dir": ["src"]},
         )
 
-    def test_stored_default_equal_value_is_removed_on_write(self) -> None:
-        """SRS-768/SRS-770: resetting the last override deletes `<prj-base>/.usereq.config`."""
+    def test_stored_default_equal_value_is_retained_on_write(self) -> None:
+        """SRS-768/SRS-770/SRS-780: setting back to defaults preserves .usereq.config with all defaults."""
         self.write_project_config({"docs-dir": "usereq/docs", "tests-dir": "unit-tests"})
         rc = self.run_cli(self.base_argv + ["set-tests-dir", "tests"])
         self.assertEqual(rc, 0)
-        self.assertFalse(self.project_config.exists())
-        self.assertEqual(self.read_project_config(), {})
+        self.assertTrue(self.project_config.is_file())
+        stored = self.read_project_config()
+        self.assertEqual(stored["docs-dir"], "usereq/docs")
+        self.assertEqual(stored["tests-dir"], "tests")
+        self.assertEqual(stored["src-dir"], ["src"])
+        self.assertEqual(sorted(stored["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
 
     def test_directory_and_static_check_keys_never_persist_globally(self) -> None:
-        """SRS-769: directory and static-check keys persist only in `<prj-base>/.usereq.config`."""
+        """SRS-769/SRS-770: directory and static-check keys persist only in `<prj-base>/.usereq.config`."""
         with patch("shutil.which", side_effect=_which_resolves("pylint")):
             rc = self.run_cli(
                 self.base_argv
@@ -1902,13 +1931,14 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         rc = self.run_cli(self.base_argv + ["set-docs-dir", "docs"])
         self.assertEqual(rc, 0)
         self.assertEqual(
-            sorted(self.read_project_config()), ["docs-dir", "static-check"]
+            sorted(self.read_project_config()),
+            ["docs-dir", "src-dir", "static-check", "tests-dir"],
         )
         global_data = json.loads(self.global_config.read_text(encoding="utf-8"))
         self.assertEqual(sorted(global_data), ["providers"])
 
     def test_static_check_flags_require_prj_base(self) -> None:
-        """SRS-415/SRS-772: static-check configuration commands exit with code 1 without --prj-base.
+        """SRS-415/SRS-741/SRS-772: static-check configuration commands exit with code 1 without --prj-base.
 
         expected_output: exit code 1 with an English --prj-base diagnostic on stderr for
         each static-check configuration flag, and no configuration file written.
@@ -1917,7 +1947,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             for argv in (
                 ["--enable-static-check", "Python=Command,pylint"],
                 ["--disable-static-check", "Python"],
-                ["--reset-static-check", "Python"],
+                ["--reset-static-check"],
             ):
                 with self.subTest(argv=argv):
                     with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
@@ -1928,18 +1958,24 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         self.assertFalse(self.project_config.exists())
 
     def test_config_schema_commands_route_by_scope(self) -> None:
-        """SRS-775..SRS-777: configuration schema commands route reads and writes by scope."""
+        """SRS-770/SRS-775..SRS-777: configuration schema commands route reads and writes by scope."""
         # Project-scoped write requires --prj-base (SRS-772).
         with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
             rc = self.run_cli(["--set", "Configuration:docs-dir", "handbook"])
         self.assertEqual(rc, 1)
         self.assertIn("--prj-base", mock_stderr.getvalue())
-        # Project-scoped write lands in <prj-base>/.usereq.config (SRS-776).
+        # Project-scoped write lands in <prj-base>/.usereq.config with all project defaults (SRS-770, SRS-776).
         self.assertEqual(
             self.run_cli(self.base_argv + ["--set", "Configuration:docs-dir", "handbook"]),
             0,
         )
-        self.assertEqual(self.read_project_config(), {"docs-dir": "handbook"})
+        stored_project = self.read_project_config()
+        self.assertEqual(stored_project["docs-dir"], "handbook")
+        self.assertEqual(stored_project["tests-dir"], "tests")
+        self.assertEqual(stored_project["src-dir"], ["src"])
+        self.assertEqual(
+            sorted(stored_project["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK)
+        )
         # Global-scoped write lands in ~/.config/cli-usereq/config.json (SRS-776).
         self.assertEqual(
             self.run_cli(self.base_argv + ["--set", "Configuration:providers:+", "pi"]),
@@ -1964,12 +2000,17 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
                 self.assertEqual(json.loads(mock_stdout.getvalue()), expected)
 
     def test_root_section_write_addresses_scope_by_prj_base_presence(self) -> None:
-        """SRS-777: root-section --set persists only the keys of the addressed scope."""
+        """SRS-770/SRS-777: root-section --set persists all keys of the addressed scope only."""
         self.assertEqual(
             self.run_cli(self.base_argv + ["--set", "Configuration", '{"docs-dir": "spec", "providers": ["pi"]}']),
             0,
         )
-        self.assertEqual(self.read_project_config(), {"docs-dir": "spec"})
+        stored_project = self.read_project_config()
+        self.assertEqual(
+            sorted(stored_project),
+            ["docs-dir", "src-dir", "static-check", "tests-dir"],
+        )
+        self.assertEqual(stored_project["docs-dir"], "spec")
         self.assertFalse(self.global_config.exists())
         self.assertEqual(
             self.run_cli(["--set", "Configuration", '{"docs-dir": "spec", "providers": ["pi"]}']),
@@ -1978,6 +2019,37 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         global_data = json.loads(self.global_config.read_text(encoding="utf-8"))
         self.assertEqual(global_data["providers"], ["pi"])
         self.assertNotIn("docs-dir", global_data)
+
+    def test_read_backfills_missing_project_and_global_defaults(self) -> None:
+        """SRS-771/SRS-780/SRS-798/SRS-799: reading backfills missing defaults preserving existing values."""
+        # Arrange: partial project config with custom docs-dir and unknown key.
+        self.write_project_config({"docs-dir": "custom-docs", "extra": 42})
+        # Act: read via load_config.
+        loaded = cli.load_config(self.TEST_DIR)
+        # Assert: returned values reflect custom + defaults, and missing defaults were saved.
+        self.assertEqual(
+            loaded,
+            {"docs-dir": "custom-docs", "tests-dir": "tests", "src-dir": ["src"]},
+        )
+        stored = self.read_project_config()
+        self.assertEqual(stored["docs-dir"], "custom-docs")
+        self.assertEqual(stored["tests-dir"], "tests")
+        self.assertEqual(stored["src-dir"], ["src"])
+        self.assertEqual(stored["extra"], 42)
+        self.assertEqual(sorted(stored["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
+        # Complete file is not rewritten on subsequent read (SRS-799).
+        before_bytes = self.project_config.read_bytes()
+        cli.load_config(self.TEST_DIR)
+        cli.load_static_check_from_config(self.TEST_DIR)
+        self.assertEqual(self.project_config.read_bytes(), before_bytes)
+        # Absent global config is backfilled with providers: [] on load_persisted_providers.
+        self.assertFalse(self.global_config.exists())
+        self.assertEqual(cli.load_persisted_providers(), [])
+        self.assertTrue(self.global_config.is_file())
+        self.assertEqual(
+            json.loads(self.global_config.read_text(encoding="utf-8")),
+            {"providers": []},
+        )
 
     def test_install_renders_project_directory_tokens(self) -> None:
         """SRS-500..SRS-502: install reads <prj-base>/.usereq.config and renders configured tokens."""
@@ -2223,11 +2295,14 @@ class TestProviderLifecycleCommands(HomeIsolatedTestCase):
         )
 
     def test_disable_provider_removes_entries(self) -> None:
-        """SRS-413: --disable removes the provider from the persisted array."""
+        """SRS-413/SRS-798: --disable removes the provider and persists [] when emptied."""
         self.run_cli(["--enable", "codex", "--enable", "pi"])
         rc = self.run_cli(["--disable", "pi"])
         self.assertEqual(rc, 0)
         self.assertEqual(self._read_config()["providers"], ["codex"])
+        rc = self.run_cli(["--disable", "codex"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(self._read_config(), {"providers": []})
 
     def test_disable_provider_absent_entries_keeps_config(self) -> None:
         """SRS-413: disabling a provider without entries leaves the config unchanged."""
@@ -2294,7 +2369,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.config_path.write_text(json.dumps(payload), encoding="utf-8")
 
     def test_enable_static_check_config_only(self) -> None:
-        """SRS-248/SRS-415: enable merges onto defaults, prunes untouched languages, and installs nothing."""
+        """SRS-248/SRS-415/SRS-770: enable merges onto defaults, persists all 20 languages and project defaults, and installs nothing."""
         with patch("shutil.which", side_effect=_which_resolves("mypy")):
             rc = self.run_cli(
                 self.base_argv + ["--enable-static-check", "Python=Command,mypy,--strict"]
@@ -2302,8 +2377,12 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         self.assertFalse(self.global_config.exists())
         self.assertFalse((self.HOME / ".pi" / "agent" / "skills").exists())
-        stored_sc = self._read_config()["static-check"]
-        self.assertEqual(list(stored_sc), ["Python"])
+        stored = self._read_config()
+        self.assertEqual(stored["docs-dir"], "usereq/docs")
+        self.assertEqual(stored["tests-dir"], "tests")
+        self.assertEqual(stored["src-dir"], ["src"])
+        stored_sc = stored["static-check"]
+        self.assertEqual(sorted(stored_sc), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(stored_sc["Python"]["enabled"], "enable")
         self.assertEqual(
             stored_sc["Python"]["checkers"],
@@ -2337,14 +2416,14 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertFalse(self.global_config.exists())
 
     def test_disable_static_check_exact_entry(self) -> None:
-        """SRS-414: SPEC form removes only the identity-matching entry from effective config."""
+        """SRS-414/SRS-770: SPEC form removes only the identity-matching entry and persists all 20 languages."""
         rc = self.run_cli(
             self.base_argv
             + ["--disable-static-check", "Python=Command,pyright,--outputjson"]
         )
         self.assertEqual(rc, 0)
         stored_sc = self._read_config()["static-check"]
-        self.assertEqual(list(stored_sc), ["Python"])
+        self.assertEqual(sorted(stored_sc), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(stored_sc["Python"]["enabled"], "enable")
         self.assertEqual(
             [e["cmd"] for e in stored_sc["Python"]["checkers"]],
@@ -2374,56 +2453,52 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertEqual(rc, 1)
         self.assertIn("unknown static-check language", mock_stderr.getvalue())
 
-    def test_reset_static_check_restores_packaged_default_entries(self) -> None:
-        """SRS-742/SRS-743: reset restores defaults (pruning reset lang) and keeps non-listed overrides."""
+    def test_reset_static_check_resets_all_languages_and_preserves_other_keys(self) -> None:
+        """SRS-741..SRS-745: --reset-static-check resets all 20 languages to defaults and preserves unrelated/unknown keys."""
         custom_python = [{"module": "Command", "cmd": "custom-lint"}]
         custom_java = [{"module": "Command", "cmd": "custom-java-lint"}]
         self._seed_static_check(
             {
                 "Python": {"enabled": "enable", "checkers": custom_python},
-                "Java": {"enabled": "enable", "checkers": custom_java},
-            }
-        )
-        rc = self.run_cli(self.base_argv + ["--reset-static-check", "python"])
-        self.assertEqual(rc, 0)
-        stored_sc = self._read_config()["static-check"]
-        self.assertNotIn("Python", stored_sc)
-        self.assertEqual(stored_sc["Java"]["checkers"], custom_java)
-        effective_sc = cli.load_static_check_from_config(self.TEST_DIR)
-        self.assertEqual(
-            effective_sc["Python"],
-            {
-                "enabled": "enable",
-                "checkers": cli.DEFAULT_STATIC_CHECK["Python"],
+                "Java": {"enabled": "disable", "checkers": custom_java},
             },
+            extra={"docs-dir": "docs", "custom-meta": {"owner": "team"}},
         )
-
-    def test_reset_static_check_removes_key_when_only_defaults_remain(self) -> None:
-        """SRS-744: reset removes the static-check key when only default entries remain."""
-        self._seed_static_check(
-            {
-                "Python": {
-                    "enabled": "enable",
-                    "checkers": [{"module": "Command", "cmd": "custom-lint"}],
-                }
-            },
-            extra={"docs-dir": "docs"},
-        )
-        rc = self.run_cli(self.base_argv + ["--reset-static-check", "Python"])
+        rc = self.run_cli(self.base_argv + ["--reset-static-check"])
         self.assertEqual(rc, 0)
-        config = self._read_config()
-        self.assertNotIn("static-check", config)
+        raw_text = self.config_path.read_text(encoding="utf-8")
+        self.assertTrue(raw_text.endswith("\n"))
+        config = json.loads(raw_text)
         self.assertEqual(config["docs-dir"], "docs")
+        self.assertEqual(config["tests-dir"], "tests")
+        self.assertEqual(config["src-dir"], ["src"])
+        self.assertEqual(config["custom-meta"], {"owner": "team"})
+        self.assertEqual(config["static-check"], cli.default_static_check_map())
 
-    def test_reset_static_check_removes_key_for_empty_object(self) -> None:
-        """SRS-744/SRS-768: resetting an empty static-check file deletes `.usereq.config`."""
-        self._seed_static_check({})
-        rc = self.run_cli(self.base_argv + ["--reset-static-check", "C"])
-        self.assertEqual(rc, 0)
+    def test_reset_static_check_creates_config_when_absent(self) -> None:
+        """SRS-742/SRS-744/SRS-745/SRS-768: --reset-static-check creates .usereq.config with all defaults when absent."""
         self.assertFalse(self.config_path.exists())
+        rc = self.run_cli(self.base_argv + ["--reset-static-check"])
+        self.assertEqual(rc, 0)
+        self.assertTrue(self.config_path.is_file())
+        config = self._read_config()
+        self.assertEqual(config["docs-dir"], "usereq/docs")
+        self.assertEqual(config["tests-dir"], "tests")
+        self.assertEqual(config["src-dir"], ["src"])
+        self.assertEqual(config["static-check"], cli.default_static_check_map())
 
-    def test_reset_static_check_unknown_language_fails(self) -> None:
-        """SRS-422: unknown language token exits with code 1 without persisting changes."""
+    def test_reset_static_check_replaces_empty_object_with_defaults(self) -> None:
+        """SRS-742/SRS-744/SRS-745: resetting an empty static-check object persists all 20 default languages."""
+        self._seed_static_check({})
+        rc = self.run_cli(self.base_argv + ["--reset-static-check"])
+        self.assertEqual(rc, 0)
+        self.assertTrue(self.config_path.is_file())
+        self.assertEqual(
+            self._read_config()["static-check"], cli.default_static_check_map()
+        )
+
+    def test_reset_static_check_rejects_positional_language_argument(self) -> None:
+        """SRS-741/SRS-745: --reset-static-check accepts no language arguments and leaves stored config unchanged."""
         self._seed_static_check(
             {
                 "Python": {
@@ -2433,10 +2508,12 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
             }
         )
         before = self.config_path.read_text(encoding="utf-8")
-        with patch("sys.stderr", new_callable=io.StringIO) as mock_stderr:
-            rc = self.run_cli(self.base_argv + ["--reset-static-check", "Klingon"])
-        self.assertEqual(rc, 1)
-        self.assertIn("unknown static-check language", mock_stderr.getvalue())
+        with (
+            patch("sys.stderr", new_callable=io.StringIO),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            self.run_cli(self.base_argv + ["--reset-static-check", "Python"])
+        self.assertNotEqual(ctx.exception.code, 0)
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), before)
 
 

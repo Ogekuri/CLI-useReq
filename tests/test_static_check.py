@@ -3802,15 +3802,18 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             parse_enable_static_check("CobolLanguage=Command,tool")
         self.assertEqual(ctx.exception.code, 1)
 
-    def test_no_static_check_config_omitted_from_json(self) -> None:
-        """save_config without static_check_config omits 'static-check' key from JSON."""
+    def test_save_config_persists_default_static_check_when_omitted(self) -> None:
+        """SRS-770/SRS-798: save_config without static_check_config persists packaged defaults."""
         import json
 
-        from usereq.cli import save_config
+        from usereq.cli import default_static_check_map, save_config
 
         save_config(self.tmp, "docs", "tests", ["src"])
         payload = json.loads(self.config_path.read_text())
-        self.assertNotIn("static-check", payload)
+        self.assertEqual(payload["docs-dir"], "docs")
+        self.assertEqual(payload["tests-dir"], "tests")
+        self.assertEqual(payload["src-dir"], ["src"])
+        self.assertEqual(payload["static-check"], default_static_check_map())
 
     def test_load_static_check_returns_defaults_when_key_absent(self) -> None:
         """SRS-424: absent 'static-check' key resolves to the default configuration."""
@@ -3829,16 +3832,22 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         self.assertEqual(result, expected)
 
     def test_load_static_check_returns_defaults_when_no_config_file(self) -> None:
-        """SRS-424: missing config.json resolves to the default configuration."""
+        """SRS-424/SRS-771/SRS-798: missing .usereq.config resolves and persists defaults."""
         from usereq.cli import DEFAULT_STATIC_CHECK, load_static_check_from_config
 
         expected = {
             lang: {"enabled": "enable", "checkers": entries}
             for lang, entries in DEFAULT_STATIC_CHECK.items()
         }
-        # No config.json written in setUp for this test
+        # No .usereq.config written in setUp for this test
         result = load_static_check_from_config(self.tmp)
         self.assertEqual(result, expected)
+        self.assertTrue(self.config_path.is_file())
+        stored = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(stored["docs-dir"], "usereq/docs")
+        self.assertEqual(stored["tests-dir"], "tests")
+        self.assertEqual(stored["src-dir"], ["src"])
+        self.assertEqual(stored["static-check"], expected)
 
     def test_enable_static_check_deduplicates_identical_entries_same_invocation(
         self,
@@ -4457,7 +4466,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         self.assertEqual(ctx.exception.code, 11)
 
     def test_disable_language_persists_disabled_empty_object(self) -> None:
-        """SRS-414/SRS-424/SRS-781: bare LANG disable persists `{enabled: disable, checkers: []}`."""
+        """SRS-414/SRS-424/SRS-770/SRS-781: bare LANG disable persists disabled Python alongside all 20 languages."""
         from usereq import cli
 
         self.write_project_config(
@@ -4475,9 +4484,19 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         )
         self.assertEqual(rc, 0)
         payload = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(payload["docs-dir"], "usereq/docs")
+        self.assertEqual(payload["tests-dir"], "tests")
+        self.assertEqual(payload["src-dir"], ["src"])
         self.assertEqual(
-            payload["static-check"],
-            {"Python": {"enabled": "disable", "checkers": []}},
+            sorted(payload["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK)
+        )
+        self.assertEqual(
+            payload["static-check"]["Python"],
+            {"enabled": "disable", "checkers": []},
+        )
+        self.assertEqual(
+            payload["static-check"]["Rust"],
+            {"enabled": "enable", "checkers": cli.DEFAULT_STATIC_CHECK["Rust"]},
         )
 
 

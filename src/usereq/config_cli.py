@@ -7,8 +7,9 @@ single recursive tree renderer shared by `--print` and `--info` (SRS-519..SRS-54
 The module never imports `usereq.cli`; callers pass the resolved configuration file path
 of the addressed storage scope and translate `ConfigError` into the CLI error channel.
 Storage scopes (SRS-774): global-scoped keys persist in `~/.config/cli-usereq/config.json`;
-project-scoped keys persist in `<prj-base>/.usereq.config` holding non-default values only
-(SRS-769, SRS-770).
+project-scoped keys persist in `<prj-base>/.usereq.config`. Both files persist all canonical
+defaults of their storage scope whenever missing on read or write while preserving
+pre-existing values (SRS-768, SRS-769, SRS-770, SRS-771, SRS-798, SRS-799).
 @author useReq
 @version 0.75.3
 """
@@ -40,6 +41,7 @@ from .config_schema import (
     PROJECT_CONFIG_KEYS,
     ROOT_LABEL,
     SCOPE_PROJECT,
+    STATIC_CHECK_LANGUAGES,
     SchemaNode,
     default_static_check_map,
     find_field,
@@ -392,44 +394,202 @@ def normalize_config(
     return _normalize_effective_values(config)
 
 
+def _has_missing_defaults(raw: Mapping[str, Any], keys: Sequence[str]) -> bool:
+    """!
+    @brief Detect whether a raw stored configuration payload omits any hardcoded default.
+    @details Checks top-level canonical keys in `keys` and, when `"static-check"` belongs to
+      `keys`, verifies that every canonical language in `STATIC_CHECK_LANGUAGES` is present
+      as a mapping declaring both `"enabled"` and `"checkers"` (SRS-771, SRS-791, SRS-798,
+      SRS-799). Complexity: O(K + L) over K keys and L canonical languages. Side effects:
+      none.
+    @param raw {Mapping[str, Any]} Raw stored JSON object loaded from disk (empty when absent).
+    @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
+    @return {bool} True when at least one canonical key or `static-check` language/field is
+      absent; False when every parameter is already persisted.
+    @satisfies SRS-771, SRS-791, SRS-798, SRS-799
+    """
+    for key in keys:
+        if key not in raw:
+            return True
+    if "static-check" in keys:
+        sc_raw = raw.get("static-check")
+        if not isinstance(sc_raw, Mapping):
+            return True
+        for lang in STATIC_CHECK_LANGUAGES:
+            if lang not in sc_raw:
+                return True
+            lang_obj = sc_raw[lang]
+            if (
+                not isinstance(lang_obj, Mapping)
+                or "enabled" not in lang_obj
+                or "checkers" not in lang_obj
+            ):
+                return True
+    return False
+
+
+def _build_complete_payload(
+    raw: Mapping[str, Any],
+    keys: Sequence[str],
+    *,
+    normalize_dirs: bool = False,
+    preserve_unknown: bool = False,
+) -> dict[str, Any]:
+    """!
+    @brief Materialize a complete scope payload filling only absent canonical defaults.
+    @details Preserves every pre-existing canonical value in `raw`, fills missing top-level
+      keys from schema defaults, and merges `"static-check"` over `default_static_check_map()`
+      so all 20 canonical languages declare `"enabled"` and `"checkers"` (SRS-424, SRS-770,
+      SRS-771, SRS-791, SRS-798). When `normalize_dirs` is True, normalizes `docs-dir`,
+      `tests-dir`, and `src-dir` through `normalize_relative_dir` (SRS-788). When
+      `preserve_unknown` is True, retains keys outside `CONFIG_KEYS` (SRS-789). Complexity:
+      O(K + L + E). Side effects: none.
+    @param raw {Mapping[str, Any]} Stored or merged input mapping.
+    @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
+    @param normalize_dirs {bool} True on explicit writes to normalize directory strings.
+    @param preserve_unknown {bool} True to keep non-canonical keys outside `CONFIG_KEYS`.
+    @return {dict[str, Any]} Complete payload ready for atomic persistence.
+    @satisfies SRS-424, SRS-770, SRS-771, SRS-788, SRS-789, SRS-791, SRS-798
+    """
+    defaults = default_config(keys)
+    completed: dict[str, Any] = {}
+    for key in keys:
+        if key in raw:
+            value = raw[key]
+            if key == "static-check" and isinstance(value, Mapping):
+                completed[key] = _normalize_static_check_map(value)
+            elif normalize_dirs and key in ("docs-dir", "tests-dir") and isinstance(value, str):
+                completed[key] = normalize_relative_dir(value)
+            elif normalize_dirs and key == "src-dir" and isinstance(value, list):
+                completed[key] = [
+                    normalize_relative_dir(item) if isinstance(item, str) else item
+                    for item in value
+                ]
+            else:
+                completed[key] = copy.deepcopy(value)
+        else:
+            completed[key] = defaults[key]
+    if preserve_unknown:
+        for key, value in raw.items():
+            if key not in CONFIG_KEYS:
+                completed[key] = copy.deepcopy(value)
+    return completed
+
+
+def sync_missing_defaults(
+    config_path: Path,
+    keys: Sequence[str] = CONFIG_KEYS,
+    *,
+    preserve_unknown: bool = False,
+) -> dict[str, Any]:
+    """!
+    @brief Read, validate, and backfill missing hardcoded defaults into one configuration file.
+    @details Reads raw JSON from `config_path` (empty dict when absent), validates every
+      stored canonical parameter of `keys` via `normalize_config` before any write so
+      malformed or schema-invalid files are never mutated (SRS-530, SRS-799), skips disk
+      writes when the file exists and every canonical key and `static-check` language field
+      is already present (SRS-799), and otherwise atomically persists missing defaults while
+      preserving pre-existing stored values and optional unknown keys (SRS-387, SRS-531,
+      SRS-771, SRS-787, SRS-789, SRS-798). Complexity: O(K + L + E) plus optional file write.
+      Side effects: at most one atomic configuration file write when defaults are missing.
+    @param config_path {Path} Absolute configuration file path of the addressed storage scope.
+    @param keys {Sequence[str]} Canonical keys owned by that storage scope.
+    @param preserve_unknown {bool} When True, retain keys outside `CONFIG_KEYS` (SRS-789).
+    @return {dict[str, Any]} Validated effective configuration holding every key in `keys`.
+    @throws {ConfigError} Raised when the file is unreadable, invalid JSON, schema-invalid,
+      or cannot be written; no mutation occurs on validation failure.
+    @satisfies SRS-387, SRS-530, SRS-531, SRS-771, SRS-787, SRS-789, SRS-798, SRS-799
+    """
+    exists = config_path.is_file()
+    raw = read_raw_payload(config_path)
+    effective = normalize_config(raw, keys)
+    if exists and not _has_missing_defaults(raw, keys):
+        return effective
+    persisted = _build_complete_payload(
+        raw, keys, normalize_dirs=False, preserve_unknown=preserve_unknown
+    )
+    write_config(config_path, persisted, keys, preserve_unknown=preserve_unknown)
+    return effective
+
+
 def load_effective_config(
-    config_path: Path, keys: Sequence[str] = CONFIG_KEYS
+    config_path: Path,
+    keys: Sequence[str] = CONFIG_KEYS,
+    *,
+    persist_missing: bool = True,
+    preserve_unknown: bool | None = None,
 ) -> dict[str, Any]:
     """!
     @brief Load and validate the effective configuration for one configuration command.
+    @details When `persist_missing` is True, delegates to `sync_missing_defaults` so missing
+      hardcoded defaults (including an absent file) are persisted without altering pre-existing
+      values or rewriting complete files (SRS-771, SRS-798, SRS-799). Write commands pass
+      `persist_missing=False` prior to validating a requested mutation so rejected writes
+      leave the file untouched (SRS-530). Complexity: O(K + L + E). Side effects: at most
+      one atomic write when `persist_missing` is True and defaults are missing.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param keys {Sequence[str]} Canonical keys owned by that storage scope.
+    @param persist_missing {bool} When True, persist missing defaults back to `config_path`.
+    @param preserve_unknown {Optional[bool]} Whether to keep non-canonical keys; defaults to
+      True for `PROJECT_CONFIG_KEYS` and False otherwise.
     @return {dict[str, Any]} Effective configuration with defaults applied.
-    @throws {ConfigError} Raised when the file is unreadable or schema-invalid.
-    @details An absent file resolves to the schema defaults of `keys`; an absent
-    project-local file therefore yields the SRS-359, SRS-361, SRS-362, and SRS-424 defaults
-    (SRS-771).
+    @throws {ConfigError} Raised when the file is unreadable, schema-invalid, or unwritable.
+    @satisfies SRS-530, SRS-771, SRS-798, SRS-799
     """
+    keep_unknown = (
+        tuple(keys) == PROJECT_CONFIG_KEYS
+        if preserve_unknown is None
+        else preserve_unknown
+    )
+    if persist_missing:
+        return sync_missing_defaults(config_path, keys, preserve_unknown=keep_unknown)
     return normalize_config(read_raw_payload(config_path), keys)
 
 
 def load_merged_effective_config(
-    global_path: Path, project_path: Path | None = None
+    global_path: Path,
+    project_path: Path | None = None,
+    *,
+    sync_global: bool = True,
+    sync_project: bool = True,
 ) -> dict[str, Any]:
     """!
     @brief Load the effective configuration merged over both storage scopes.
+    @details Resolution order: schema defaults of every canonical key, then global-scoped
+      keys of `global_path`, then project-scoped keys of `project_path` when supplied;
+      project-scoped keys keep in-memory defaults when `project_path` is None (SRS-773,
+      SRS-775, SRS-771). Global-scoped keys are never read from `project_path` and
+      project-scoped keys are never read from `global_path` (SRS-388, SRS-776). Missing
+      hardcoded defaults are persisted to each synchronized scope file without altering
+      pre-existing values (SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: at
+      most one atomic write per synchronized scope file when defaults are missing.
     @param global_path {Path} Absolute user-global configuration file path.
     @param project_path {Optional[Path]} Absolute `<prj-base>/.usereq.config` path, or None
       when no `--prj-base` was supplied.
+    @param sync_global {bool} When True, persist missing global defaults into `global_path`.
+    @param sync_project {bool} When True and `project_path` is not None, persist missing
+      project defaults into `project_path`.
     @return {dict[str, Any]} Effective configuration holding every canonical key.
-    @throws {ConfigError} Raised when either file is unreadable or schema-invalid.
-    @details Resolution order: schema defaults of every canonical key, then global-scoped
-    keys of `global_path`, then project-scoped keys of `project_path` when supplied;
-    project-scoped keys keep their defaults when `project_path` is None (SRS-773, SRS-775,
-    SRS-771). Global-scoped keys are never read from `project_path` and project-scoped keys
-    are never read from `global_path` (SRS-388, SRS-776). Complexity: O(K + E) over K keys and
-    E stored entries. No side effects.
+    @throws {ConfigError} Raised when either file is unreadable, schema-invalid, or unwritable.
+    @satisfies SRS-388, SRS-771, SRS-773, SRS-775, SRS-776, SRS-798, SRS-799
     """
     config = default_config()
-    config.update(normalize_config(read_raw_payload(global_path), GLOBAL_CONFIG_KEYS))
+    config.update(
+        load_effective_config(
+            global_path,
+            GLOBAL_CONFIG_KEYS,
+            persist_missing=sync_global,
+            preserve_unknown=False,
+        )
+    )
     if project_path is not None:
         config.update(
-            normalize_config(read_raw_payload(project_path), PROJECT_CONFIG_KEYS)
+            load_effective_config(
+                project_path,
+                PROJECT_CONFIG_KEYS,
+                persist_missing=sync_project,
+                preserve_unknown=True,
+            )
         )
     return config
 
@@ -504,14 +664,15 @@ def ensure_config_file(
 ) -> None:
     """!
     @brief Bootstrap an absent configuration file from the schema defaults of `keys`.
+    @details Missing parent directories are created and the file is initialized from the
+      canonical schema defaults of `keys`; an existing file is never overwritten (SRS-529).
+      Complexity: O(K + L + E) on creation, O(1) when already present. Side effects: creates
+      file and parent directories when absent.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param keys {Sequence[str]} Canonical keys materialized by the bootstrap write.
     @return {None} Function return value.
     @throws {ConfigError} Raised when the path is a directory or the bootstrap write fails.
-    @details Missing parent directories are created and the file is initialized from the
-    canonical schema defaults of `keys`; an existing file is never overwritten (SRS-529).
-    The project-local file is never bootstrapped because an absent `<prj-base>/.usereq.config`
-    already expresses the default configuration (SRS-768, SRS-771).
+    @satisfies SRS-387, SRS-529, SRS-531, SRS-787
     """
     if config_path.is_dir():
         raise ConfigError(
@@ -522,104 +683,37 @@ def ensure_config_file(
     write_config(config_path, default_config(keys), keys)
 
 
-def is_default_value(token: str, value: Any) -> bool:
-    """!
-    @brief Test whether one canonical key value deep-equals its schema default.
-    @param token {str} Exact canonical top-level parameter token.
-    @param value {Any} Stored or computed value of that parameter.
-    @return {bool} True when the parameter declares a default and `value` equals it.
-    @details Equality is Python deep equality between JSON-compatible values; a parameter
-      without a declared default is never default-equal (SRS-770). Complexity: O(V) over the
-      value size. No side effects.
-    """
-    node = schema_parameter(token)
-    return node is not None and node.has_default and value == node.default
-
-
-def strip_default_values(
-    payload: Mapping[str, Any], keys: Sequence[str] = PROJECT_CONFIG_KEYS
-) -> dict[str, Any]:
-    """!
-    @brief Drop every canonical key of `keys` whose normalized value equals its schema default.
-    @details Normalizes `docs-dir`, `tests-dir`, and `src-dir` via `normalize_relative_dir`
-      before comparison (SRS-788) and prunes `static-check` per individual language,
-      omitting each language whose `{enabled, checkers}` equals its packaged default and
-      omitting `"static-check"` entirely when no non-default language remains (SRS-770).
-      Keys outside `keys` are excluded from the returned canonical subset (SRS-288).
-      Complexity: O(K * V + L * E). Side effects: none.
-    @param payload {Mapping[str, Any]} Configuration payload holding canonical keys.
-    @param keys {Sequence[str]} Canonical keys subject to default transparency.
-    @return {dict[str, Any]} Payload restricted to `keys` without default-equal values, in
-      `keys` order.
-    @satisfies SRS-288, SRS-770, SRS-788
-    """
-    default_sc = default_static_check_map()
-    result: dict[str, Any] = {}
-    for key in keys:
-        if key not in payload:
-            continue
-        value = payload[key]
-        if key in ("docs-dir", "tests-dir") and isinstance(value, str):
-            normalized = normalize_relative_dir(value)
-            if not is_default_value(key, normalized):
-                result[key] = normalized
-        elif key == "src-dir" and isinstance(value, list):
-            normalized_list = [
-                normalize_relative_dir(item) if isinstance(item, str) else item
-                for item in value
-            ]
-            if not is_default_value(key, normalized_list):
-                result[key] = normalized_list
-        elif key == "static-check" and isinstance(value, Mapping):
-            pruned_sc: dict[str, Any] = {}
-            for lang, lang_obj in value.items():
-                if lang in default_sc and lang_obj == default_sc[lang]:
-                    continue
-                pruned_sc[lang] = lang_obj
-            if pruned_sc:
-                result[key] = pruned_sc
-        elif not is_default_value(key, value):
-            result[key] = value
-    return result
-
-
 def write_project_config(config_path: Path, payload: Mapping[str, Any]) -> bool:
     """!
-    @brief Persist the project-local configuration payload with per-language default pruning.
-    @details Filters canonical keys to `PROJECT_CONFIG_KEYS`, normalizes relative directory
-      strings (SRS-788), drops default-equal keys and default-equal per-language
-      `static-check` entries (SRS-770), and preserves unknown non-canonical keys outside
-      `CONFIG_KEYS` (SRS-288, SRS-789). When the resulting payload is empty, removes an
-      existing `<prj-base>/.usereq.config` or skips creation if absent (SRS-768, SRS-771).
-      Skips unchanged writes; persists non-empty updates atomically with trailing `\n`
-      (SRS-531, SRS-787). `--prj-base` and `--git-base` are never persisted (SRS-394).
-      Complexity: O(K * V + L * E). Side effects: at most one file write or deletion.
+    @brief Persist the complete project-local configuration payload with all canonical defaults.
+    @details Merges `payload` over any existing stored keys in `config_path`, normalizes
+      project-relative directory values (`docs-dir`, `tests-dir`, `src-dir`) via
+      `normalize_relative_dir` (SRS-788), materializes every missing canonical key in
+      `PROJECT_CONFIG_KEYS` and every missing canonical language in `static-check` from
+      packaged defaults (SRS-768, SRS-770, SRS-798), preserves pre-existing values and
+      unknown non-canonical keys outside `CONFIG_KEYS` (SRS-288, SRS-789), and never omits
+      default-equal values or deletes the file. Skips redundant disk rewrites when the
+      existing file already holds the identical complete payload; otherwise persists
+      atomically with trailing `\n` (SRS-531, SRS-787). `--prj-base` and `--git-base` are
+      never persisted (SRS-394). Complexity: O(K + L + E). Side effects: at most one atomic
+      file write.
     @param config_path {Path} Absolute `<prj-base>/.usereq.config` path.
     @param payload {Mapping[str, Any]} Resulting project-scoped payload.
-    @return {bool} True when the file was written or removed; False when unchanged/absent.
-    @throws {ConfigError} Raised when the existing file is unreadable or the write/unlink
+    @return {bool} True when the file was written; False when already identical on disk.
+    @throws {ConfigError} Raised when the existing file is unreadable or the atomic write
       fails; the original file is preserved on write failure.
-    @satisfies SRS-288, SRS-394, SRS-531, SRS-768, SRS-770, SRS-771, SRS-787, SRS-788, SRS-789
+    @satisfies SRS-288, SRS-387, SRS-394, SRS-531, SRS-768, SRS-769, SRS-770, SRS-787, SRS-788, SRS-789, SRS-798
     """
     existing_raw = read_raw_payload(config_path) if config_path.is_file() else {}
-    filtered = strip_default_values(payload, PROJECT_CONFIG_KEYS)
-    unknown: dict[str, Any] = {
-        key: val for key, val in existing_raw.items() if key not in CONFIG_KEYS
-    }
+    merged_input: dict[str, Any] = dict(existing_raw)
     for key, val in payload.items():
-        if key not in CONFIG_KEYS:
-            unknown[key] = val
-    final_payload: dict[str, Any] = {**filtered, **unknown}
-    if not final_payload:
-        if config_path.is_file():
-            try:
-                config_path.unlink()
-            except OSError as exc:
-                raise ConfigError(
-                    f"Error: cannot remove empty configuration file '{config_path}': {exc}"
-                ) from exc
-            return True
-        return False
+        merged_input[key] = val
+    final_payload = _build_complete_payload(
+        merged_input,
+        PROJECT_CONFIG_KEYS,
+        normalize_dirs=True,
+        preserve_unknown=True,
+    )
     if config_path.is_file() and existing_raw == final_payload:
         return False
     write_config(
@@ -1588,21 +1682,22 @@ def persist_config(
     config_path: Path,
     config: dict[str, Any],
     keys: Sequence[str],
-    transparent_defaults: bool,
 ) -> None:
     """!
     @brief Persist one mutated effective configuration into its storage scope.
+    @details Global scope writes the scope-filtered payload with materialized defaults
+      (SRS-529, SRS-531); project scope writes through `write_project_config` persisting all
+      canonical project keys and all 20 static-check languages plus preserved unknown keys
+      (SRS-768, SRS-770, SRS-789, SRS-798). Complexity: O(K + L + E). Side effects: one
+      atomic configuration file write.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param config {dict[str, Any]} Validated configuration produced by `apply_set` or `apply_unset`.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param transparent_defaults {bool} True for the project-local file: default-equal values
-      are dropped and unchanged content is not rewritten (SRS-770).
     @return {None} Function return value.
     @throws {ConfigError} Raised when the atomic write fails; the original file is preserved.
-    @details Global scope writes the scope-filtered payload with materialized defaults (SRS-529,
-    SRS-531); project scope writes through `write_project_config` (SRS-768, SRS-770).
+    @satisfies SRS-529, SRS-531, SRS-768, SRS-770, SRS-789, SRS-798
     """
-    if transparent_defaults:
+    if tuple(keys) == PROJECT_CONFIG_KEYS:
         write_project_config(config_path, config)
     else:
         write_config(config_path, config, keys)
@@ -1614,24 +1709,28 @@ def handle_get(
     *,
     config: dict[str, Any] | None = None,
     keys: Sequence[str] = CONFIG_KEYS,
-    bootstrap: bool = True,
+    persist_missing: bool = True,
 ) -> str:
     """!
     @brief Execute one `--get` read and return JSON text.
+    @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads
+      `config_path` through `load_effective_config` and persists missing defaults when
+      `persist_missing` is True (SRS-527, SRS-775, SRS-798). Complexity: O(K + L + E).
+      Side effects: optional atomic default backfill when `config` is None.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param path {str} Canonical configuration path.
     @param config {Optional[dict[str, Any]]} Preloaded effective configuration, e.g. the
       SRS-775 merge of both scopes; None loads `config_path`.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param bootstrap {bool} True to create an absent file from the defaults of `keys` first
-      (SRS-529); False for project-scoped reads.
+    @param persist_missing {bool} True to persist missing defaults on read when `config` is None.
     @return {str} JSON-encoded value text.
     @throws {ConfigError} Raised for invalid paths or schema-invalid stored values.
+    @satisfies SRS-527, SRS-775, SRS-798
     """
     if config is None:
-        if bootstrap:
-            ensure_config_file(config_path, keys)
-        config = load_effective_config(config_path, keys)
+        config = load_effective_config(
+            config_path, keys, persist_missing=persist_missing
+        )
     return _json_value(get_value(config, path))
 
 
@@ -1641,26 +1740,25 @@ def handle_set(
     text: str,
     *,
     keys: Sequence[str] = CONFIG_KEYS,
-    bootstrap: bool = True,
-    transparent_defaults: bool = False,
 ) -> None:
     """!
-    @brief Execute one `--set` write.
+    @brief Execute one `--set` write with validate-before-write atomicity.
+    @details Loads the current effective configuration without disk mutation (`persist_missing=False`),
+      validates the full resulting configuration via `apply_set` so rejected writes never
+      mutate the stored file (SRS-530), and atomically persists the complete scope payload
+      including all missing canonical defaults through `persist_config` (SRS-531, SRS-768,
+      SRS-770, SRS-798). Complexity: O(K + L + E). Side effects: one atomic write on success.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param path {str} Canonical configuration path.
     @param text {str} Raw CLI value text.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param bootstrap {bool} True to create an absent file from the defaults of `keys` first
-      (SRS-529); False for the project-local file.
-    @param transparent_defaults {bool} True to drop default-equal values and skip unchanged
-      writes (SRS-770).
     @return {None} Function return value.
     @throws {ConfigError} Raised before mutation when the operation is invalid.
+    @satisfies SRS-530, SRS-531, SRS-768, SRS-770, SRS-776, SRS-798
     """
-    if bootstrap:
-        ensure_config_file(config_path, keys)
-    updated = apply_set(load_effective_config(config_path, keys), path, text)
-    persist_config(config_path, updated, keys, transparent_defaults)
+    current = load_effective_config(config_path, keys, persist_missing=False)
+    updated = apply_set(current, path, text)
+    persist_config(config_path, updated, keys)
 
 
 def handle_unset(
@@ -1668,52 +1766,46 @@ def handle_unset(
     path: str,
     *,
     keys: Sequence[str] = CONFIG_KEYS,
-    bootstrap: bool = True,
-    transparent_defaults: bool = False,
 ) -> None:
     """!
-    @brief Execute one `--unset` write.
+    @brief Execute one `--unset` write with validate-before-write atomicity.
+    @details Loads the current effective configuration without disk mutation (`persist_missing=False`),
+      validates the reset/removal via `apply_unset` so rejected operations never mutate the
+      stored file (SRS-530, SRS-536), and atomically persists the complete scope payload
+      including restored schema defaults through `persist_config` (SRS-531, SRS-768, SRS-770,
+      SRS-798). Complexity: O(K + L + E). Side effects: one atomic write on success.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param path {str} Canonical configuration path.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param bootstrap {bool} True to create an absent file from the defaults of `keys` first
-      (SRS-529); False for the project-local file.
-    @param transparent_defaults {bool} True to drop default-equal values and skip unchanged
-      writes (SRS-770).
     @return {None} Function return value.
     @throws {ConfigError} Raised before mutation when the operation is invalid.
+    @satisfies SRS-530, SRS-531, SRS-536, SRS-768, SRS-770, SRS-776, SRS-798
     """
-    if bootstrap:
-        ensure_config_file(config_path, keys)
-    updated = apply_unset(load_effective_config(config_path, keys), path)
-    persist_config(config_path, updated, keys, transparent_defaults)
+    current = load_effective_config(config_path, keys, persist_missing=False)
+    updated = apply_unset(current, path)
+    persist_config(config_path, updated, keys)
 
 
 def handle_write_config(config_path: Path) -> None:
     """!
     @brief Persist schema defaults for global-scoped parameters missing from the stored payload.
-    @details Bootstraps an absent user-global configuration file from global-scoped schema
-    defaults (SRS-529), validates the complete resulting global-scoped configuration before
-    any write (SRS-530), writes the merged payload through the SRS-531 atomic writer only
-    when at least one global-scoped canonical top-level parameter is missing from the stored
-    payload, and never alters the stored value of any parameter already present (SRS-593,
-    SRS-594, SRS-595, SRS-596, SRS-597). Addresses only `~/.config/cli-usereq/config.json`
-    and ignores `--prj-base`; project-scoped keys are never written (SRS-778).
-    Complexity: O(K) over K global-scoped top-level keys. Side effects: at most one atomic
-    configuration write; no write occurs when every global-scoped key is already present.
+    @details Delegates to `sync_missing_defaults(config_path, GLOBAL_CONFIG_KEYS)` which
+      bootstraps an absent user-global configuration file from global-scoped schema defaults
+      (SRS-529), validates the complete resulting global-scoped configuration before any
+      write (SRS-530), writes the merged payload through the SRS-531 atomic writer only when
+      at least one global-scoped canonical top-level parameter is missing from the stored
+      payload, and never alters the stored value of any parameter already present (SRS-593,
+      SRS-594, SRS-595, SRS-596, SRS-597). Addresses only `~/.config/cli-usereq/config.json`
+      and ignores `--prj-base`; project-scoped keys are never written (SRS-778).
+      Complexity: O(K) over K global-scoped top-level keys. Side effects: at most one atomic
+      configuration write; no write occurs when every global-scoped key is already present.
     @param config_path {Path} Absolute user-global configuration file path.
     @return {None} Function return value.
     @throws {ConfigError} Raised when the file is unreadable, a stored canonical value
-    violates the schema, or the atomic write fails; the stored file is preserved.
+      violates the schema, or the atomic write fails; the stored file is preserved.
     @satisfies SRS-529, SRS-530, SRS-531, SRS-593, SRS-594, SRS-595, SRS-596, SRS-597, SRS-778
     """
-    ensure_config_file(config_path, GLOBAL_CONFIG_KEYS)
-    raw = read_raw_payload(config_path)
-    normalized = normalize_config(raw, GLOBAL_CONFIG_KEYS)
-    missing = [key for key in GLOBAL_CONFIG_KEYS if key not in raw]
-    if not missing:
-        return
-    write_config(config_path, normalized, GLOBAL_CONFIG_KEYS)
+    sync_missing_defaults(config_path, GLOBAL_CONFIG_KEYS, preserve_unknown=False)
 
 
 def handle_print_raw(config_path: Path) -> bytes:
@@ -1723,7 +1815,7 @@ def handle_print_raw(config_path: Path) -> bytes:
     @return {bytes} Raw file bytes exactly as stored.
     @throws {ConfigError} Raised when the bootstrapped file cannot be read.
     @details Never reformats, prepends a heading, or appends explanatory text (SRS-528);
-    addresses only `~/.config/cli-usereq/config.json` and ignores `--prj-base` (SRS-778).
+      addresses only `~/.config/cli-usereq/config.json` and ignores `--prj-base` (SRS-778).
     """
     ensure_config_file(config_path, GLOBAL_CONFIG_KEYS)
     try:
@@ -1741,25 +1833,29 @@ def handle_display(
     *,
     config: dict[str, Any] | None = None,
     keys: Sequence[str] = CONFIG_KEYS,
-    bootstrap: bool = True,
+    persist_missing: bool = True,
 ) -> str:
     """!
     @brief Execute one `--print` or `--info` display request.
+    @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads
+      `config_path` through `load_effective_config` and persists missing defaults when
+      `persist_missing` is True (SRS-526, SRS-775, SRS-798). Complexity: O(K + L + E).
+      Side effects: optional atomic default backfill when `config` is None.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param path {Optional[str]} Requested canonical path; None renders the full tree.
     @param info {bool} True for `--info`; False for `--print`.
     @param config {Optional[dict[str, Any]]} Preloaded effective configuration, e.g. the
       SRS-775 merge of both scopes; None loads `config_path`.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param bootstrap {bool} True to create an absent file from the defaults of `keys` first
-      (SRS-529); False for project-scoped reads.
+    @param persist_missing {bool} True to persist missing defaults on read when `config` is None.
     @return {str} Rendered tree text without a trailing newline.
     @throws {ConfigError} Raised for invalid paths or schema-invalid stored values.
+    @satisfies SRS-526, SRS-775, SRS-798
     """
     if config is None:
-        if bootstrap:
-            ensure_config_file(config_path, keys)
-        config = load_effective_config(config_path, keys)
+        config = load_effective_config(
+            config_path, keys, persist_missing=persist_missing
+        )
     if path is None:
         return render_text(build_full_tree(config, info))
     return render_text(build_subtree(config, path, info))
