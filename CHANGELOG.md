@@ -1,6 +1,9 @@
 # Changelog
 
-## [0.79.1](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.1) - 2026-12-13
+## [0.79.2](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.2) - 2026-12-13
+### ⛰️  Features
+- Add .usereq.config file.
+
 ### 🐛  Bug Fixes
 - refresh uv cached index data on --upgrade [useReq] *(upgrade)*
   run_upgrade: append --refresh to the PyPI upgrade command
@@ -2067,7 +2070,7 @@
 - \[0.77.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.77.0
 - \[0.78.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.78.0
 - \[0.79.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.0
-- \[0.79.1\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.1
+- \[0.79.2\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.2
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2147,4 +2150,4 @@
 [0.77.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0
 [0.78.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0
 [0.79.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0
-[0.79.1]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.1
+[0.79.2]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.2
