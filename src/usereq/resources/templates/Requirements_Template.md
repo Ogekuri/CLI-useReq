@@ -8,32 +8,34 @@
 ### 1.1 Document Rules
 This document MUST follow these authoring rules (LLM-first, normative SRS):
 - This document MUST be written and maintained in English.
-- Use RFC 2119 keywords exclusively (MUST, MUST NOT, SHOULD, SHOULD NOT, MAY). Do not use "shall".
-- In requirements sections, every bullet MUST be a requirement and MUST start with a unique, stable Requirement ID (e.g., **REQ-001**).
-- Requirement IDs MUST be stable: never renumber, reuse, or repurpose an ID. Only the dedicated reorganization workflow may renumber and it MUST emit an old→new ID mapping.
-- Requirement ID prefixes MUST be consistent; if additional prefixes are needed beyond PRJ/CTN/DES/REQ/TST, they MUST be defined once in this section before first use.
-- Each requirement MUST be atomic, single-sentence, and testable; target <= 35 words per requirement; split any compound behavior into separate IDs.
-- Write for other LLM Agents and automated parsers (high semantic density; no filler).
+- Use RFC 2119 keywords exclusively (`MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT`, `MAY`). Do not use `"shall"`.
+- In requirements sections, every requirement bullet MUST start with a unique, stable Requirement ID (e.g., `**REQ-001**`).
+- Requirement IDs MUST be stable: never manually renumber, reuse, or repurpose an ID. `req-recreate` reorganizes structure while preserving existing IDs; `req-renumber` (via `cli-usereq srs-renumber --apply --update-code`) performs deterministic renumbering, emits an `old -> new` mapping, and migrates `@satisfies` annotations in source and test files.
+- Requirement ID prefixes MUST be consistent; if additional prefixes are needed beyond `PRJ`/`CTN`/`DES`/`REQ`/`NFR`/`TST`, they MUST be defined once in this section before first use.
+- Each requirement MUST be atomic, single-sentence, and testable; target `<= 35` words per requirement; split compound behaviors into separate IDs.
+- Structured specification tables (exit codes, CLI flag matrices, data schemas, state transitions) MAY be attached directly under a single parent requirement ID rather than exploding into dozens of micro-requirements.
+- Lifecycle tags: mark deprecated behaviors `[DEPRECATED]`, tombstoned/retired IDs `[REMOVED]` (never reuse the ID), and source-unverified legacy requirements `[UNIMPLEMENTED]` (or place them under `## Removed / Legacy`).
+- Write for LLM Agents and automated parsers (high semantic density; zero conversational filler).
 - On every change to this document:
   - Keep the first line as a level-1 title beginning with `# `.
-  - Do NOT add YAML front matter or in-document revision history; use git history / CHANGELOG.md for change tracking.
+  - Do NOT add YAML front matter or in-document revision history; use git history / `CHANGELOG.md` for change tracking.
 
 ### 1.2 Project Scope
-<!-- The project (name/version), primary purpose, key capabilities, and boundaries. Keep brief and focus on the "what" and "why", not the "how". Avoid detailed requirements here. -->
+<!-- The project (name/version), primary purpose, key capabilities, and boundaries. Keep brief and focus on "what" and "why", not "how". Avoid detailed requirements here. -->
 
 ## 2. Project Requirements
 <!-- Background and context that shape the project's requirements. Avoid detailed requirements here. -->
 
 ### 2.1 Project Functions
 <!-- Major functional areas or features of the project -->
-- **PRJ-001**: MUST <single-sentence project function (<= 35 words)>.
-- **PRJ-002**: Requirement description of project function 2
+- **PRJ-001**: MUST <provide single-sentence core project capability (<= 35 words)>.
+- **PRJ-002**: MUST <support secondary project function with observable boundary (<= 35 words)>.
 <!-- add here other project function requirements -->
 
 ### 2.2 Project Constraints
 <!-- Design and implementation constraints that affect the solution of the project -->
-- **CTN-001**: MUST <single-sentence constraint (<= 35 words)>.
-- **CTN-002**: Requirement description of project constraint 2
+- **CTN-001**: MUST <enforce single-sentence runtime, platform, or operational constraint (<= 35 words)>.
+- **CTN-002**: MUST NOT <violate declared compatibility, licensing, or environment boundary (<= 35 words)>.
 <!-- add here other project constraint requirements -->
 
 ## 3. Requirements
@@ -41,18 +43,26 @@ This document MUST follow these authoring rules (LLM-first, normative SRS):
 
 ### 3.1 Design and Implementation
 <!-- Constraints and mandates on design, deployment, and maintenance -->
-- **DES-001**: Requirement description of design constraint 1
-- **DES-002**: MUST <single-sentence design constraint (<= 35 words)>.
+- **DES-001**: MUST <enforce modular architecture, interface, or persistence design constraint (<= 35 words)>.
+- **DES-002**: SHOULD <adhere to deterministic configuration or deployment convention (<= 35 words)>.
 <!-- add here other design constraint requirements -->
+
 ### 3.2 Functions
 <!-- Externally observable behaviors organized by feature or use case -->
-- **REQ-001**: MUST <single observable behavior with explicit trigger and expected outcome>.
-- **REQ-002**: Requirement description of function 2
-<!-- add here other function requirements -->
+- **REQ-001**: MUST <perform single observable behavior given explicit trigger and produce expected outcome>.
+- **REQ-002**: MUST <handle invalid input or error condition with explicit observable exit/error contract>.
+<!-- add here other function requirements; structured tables (flags, exit codes, schemas) MAY appear directly beneath their owning REQ ID -->
 
-## 4. Test Requirements
-<!-- Define the test requirements linked to functional/non-functional requirements (or to a verification context) and specify a clear, reproducible test procedure with explicit pass/fail criteria.  -->
+### 3.3 Non-Functional Requirements
+<!-- Quality attributes grouped by Security, Performance/SLOs, Reliability/Compatibility, and Observability -->
+- **NFR-001**: MUST <enforce security boundary, input validation, or least-privilege rule>.
+- **NFR-002**: SHOULD <meet measurable performance, latency, memory, or scalability SLO>.
+- **NFR-003**: MUST <preserve reliability, atomic failure handling, or declared backward-compatibility contract>.
+- **NFR-004**: SHOULD <emit structured diagnostics, logs, or status telemetry for observability>.
 
-- **TST-001**: MUST verify <requirement-id> using <reproducible procedure> with explicit pass/fail criteria.
+## 4. Verification and Traceability
+<!-- Automated traceability is enforced via `cli-usereq trace`, which maps every SRS requirement ID to `@satisfies` tags in source and test files. Avoid duplicating every REQ-XXX as a boilerplate TST-XXX meta-requirement; add `TST-` entries only for explicit non-trivial verification protocols, fixtures, or acceptance criteria. -->
+
+- **TST-001**: MUST verify `REQ-001` using <reproducible test procedure> with explicit pass/fail criteria.
 
 <!-- Do not add a revision history section here; use git history / CHANGELOG.md instead. -->

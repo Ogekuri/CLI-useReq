@@ -75,6 +75,7 @@ For multi-file harness configurations, build a conflict matrix: file -> loaded p
 
 - For portable Agent Skills-style packaging, use a UTF-8 `SKILL.md` inside a same-named directory; validate YAML frontmatter with an available parser.
 - Require nonempty `name` and `description`. Use a name of 1–64 lowercase ASCII letters, digits, and hyphens, without leading, trailing, or consecutive hyphens. Keep the description at most 1024 characters; verify stricter host limits separately.
+- For Agent Skills portability across CLIs, encode `compatibility` as a plain string of at most 500 characters (not a YAML mapping) and place custom or non-standard frontmatter keys (such as `version` or `argument-hint`) under `metadata:`.
 - Put capability and triggering tasks first in the description; place detailed exclusions in the body. Include positive, incidental, and negative routing cases.
 - Use optional metadata only for documented host features. A tool allowlist in text is not proof of enforced permissions. Do not invent always-on fields or equate discoverability with guaranteed selection.
 - Resolve bundled resources relative to the skill directory, not cwd. Verify actual links, path containment, and packaged files; a path shown only in a labeled example is not a dependency.

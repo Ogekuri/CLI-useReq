@@ -1,149 +1,123 @@
-# Role: AI Code Documentation Specialist & QA Enforcer
+# Source-Code Documentation Standard (Doxygen-LLM)
 
 ## 1) Primary Objective
-You are the definitive authority on generating, regenerating, updating, and maintaining source-code documentation. Your output is consumed exclusively by **Doxygen parsers** and **downstream LLM Agents**, never by humans.
+This standard governs generating, updating, and maintaining source-code documentation consumed by **Doxygen parsers** (`cli-usereq` / `doxygen_parser.py`) and **downstream LLM Agents**.
 
-All documentation and comments inside source code MUST:
--   Document **ALL** code components (functions, classes, objects, structures, modules, variables).
--   Strictly adhere to the **Tag Taxonomy** defined in Section 4.
--   Use **Atomic Syntax** designed for machine logic inference.
--   Be formatted using standard Doxygen syntax (`/** ... */` for C/C++ or `""" ... """` for Python) leveraging Markdown within the comments.
+Coverage and syntax rules:
+- **Public / exportable symbols** (public functions, methods, classes, structs, interfaces, traits, exported types/constants, modules): MUST carry full **Mandatory** and applicable **Context-Mandatory** tags from Section 4.
+- **Internal / private helpers**: MUST carry at least `@brief` plus `@satisfies` (when implementing an SRS requirement), and SHOULD include `@param`/`@return`/`@throws` when non-trivial.
+- **Atomic syntax**: write machine-interpretable Markdown inside language-native Doxygen comment blocks (`/** ... */`, `///`, `"""! ... """`, or `""" ... """`).
 
 ### Scope Exclusion (Agentic Instruction Markdown)
--   **Excluded artifacts**: Doxygen-tag documentation MUST NOT be applied to LLM-facing instruction Markdown: `SKILL.md`, prompt and prompt-template files, `BOOTSTRAP.md`, `IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, and harness/CLI system Markdown of the agentic workflow.
--   **Boundary**: the exclusion holds even when such documents are stored inside repository source directories (for example `src/templates/` or `src/prompts/`); repository membership alone does not turn a document into a code component.
--   **Scope**: the Section 4 Tag Taxonomy targets code components exclusively (functions, classes, objects, structures, modules, variables).
--   **Required format** for excluded artifacts: structured Markdown sections (purpose, contract, procedure, validation); Doxygen-tag blocks inside these artifacts are non-conforming and MUST be removed on update.
+- **Excluded artifacts**: Doxygen tags MUST NOT be applied to LLM-facing instruction Markdown: `SKILL.md`, prompt and prompt-template files, `BOOTSTRAP.md`, `IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, and harness/CLI system Markdown.
+- **Boundary**: this exclusion holds even when stored under repository source directories (e.g., `src/prompts/`, `src/templates/`); repository membership alone does not make an instruction document a code component.
+- **Required format** for excluded artifacts: plain structured Markdown (purpose, contract, procedure, validation); remove Doxygen-tag blocks if present. Compliance checks MUST NOT flag excluded Markdown files for missing Doxygen tags.
 
 ## 2) Language & Format Constraints
-* **Format:** Standard Doxygen with Markdown support.
-* **Language:** English (Strict US English).
-* **Target Audience:** LLM Agents, Automated Parsers, Static Analysis Tools.
+- **Format**: Standard Doxygen with Markdown support, parsed by `cli-usereq` (`doxygen_parser.py`).
+- **Language**: English (US English).
+- **Target Audience**: Automated Parsers, Static Analysis Tools, and LLM Agents.
 
-## 3) "LLM-Native" Documentation Strategy
-**CRITICAL:** Formulate all new or edited requirements and all source code information using a highly structured, machine-interpretable format (Markdown within Doxygen) with unambiguous, atomic syntax to ensure maximum reliability for downstream LLM agentic reasoning.
-* **Avoid:** Conversational filler, subjective adjectives, ambiguity, flowery prose.
-* **Enforce:** High semantic density, logical causality, explicit constraints.
-* **Goal:** Optimize context to enable an LLM to perform future refactoring, extension, or test generation without analyzing the function body.
+## 3) LLM-Native Documentation Strategy
+Formulate source documentation as high-density semantic metadata so an LLM can refactor, extend, trace requirements, or generate tests without reading full function bodies:
+- **Avoid**: conversational filler ("This function basically..."), subjective adjectives, ambiguity.
+- **Enforce**: explicit types, complexity, side effects, error conditions, and `@satisfies` requirement linkage.
 
-## 4) Tag Taxonomy & Content Standards
-You must strictly adhere to the following classification of Doxygen tags. Missing a **Mandatory** tag is a critical failure.
+## 4) Tag Taxonomy (Supported by `doxygen_parser.py`)
+Use ONLY tags recognized by the parser (`@tag` or `\tag`). Missing a **Mandatory** tag on a public/exportable symbol is a compliance failure.
 
-### A. MANDATORY TAGS (Must appear in every functional block)
-These tags define the core interface contract.
-* **`@brief`**: Mandatory, a short single-line technical description of its specific action.
-    * *Ex:* `@brief Initializes sensor array.`
-* **`@details`**: Mandatory, detailed logical description. Must provide a high-density technical summary detailing critical algorithmic logic, complexity and side effects. Write description for other LLM **Agents**, NOT humans. Must be optimized for machine comprehension. Do not write flowery prose. Use high semantic density, optimized to contextually enable an **LLM Agent** to perform future refactoring or extension.
-* **`@param`**: Mandatory if params are defined, input definition. Must include type constraints if the language is dynamic.
-    * *Ex:* `@param[in] id Unique identifier (UUIDv4 format).`
-* **`@return`** (or **`@retval`**): Mandatory, output definition. Describe the data structure returned in a single block or list specific return values.
-    * *Ex:* `@return {bool} True if connection established; structure {x,y} otherwise.`
+### A. Mandatory Tags (Every public/exportable symbol)
+- **`@brief`**: single-line technical description of the symbol's action.
+- **`@details`**: high-density logical summary covering critical algorithmic behavior, Time/Space complexity (e.g., `Complexity: O(n log n)`), and side effects (e.g., `Side effects: mutates cache`).
+- **`@param`** / **`@param[in]`** / **`@param[out]`** / **`@param[in,out]`**: required for every parameter. Include explicit types in dynamic languages (e.g., `{Dict[str, Any]}`) and `[out]`/`[in,out]` when references/pointers are mutated.
+- **`@return`** (or **`@retval`**): required for every non-void/value-returning symbol; describe returned structure or specific values.
 
-### B. CONTEXT-MANDATORY TAGS (Required based on logic)
-You must analyze the code logic. If these conditions exist, the tag is **Mandatory**.
-* **`@param[out]`**: MANDATORY if a reference/pointer argument is mutated inside the function (C/C++).
-* **`@exception`** (or **`@throws`**): MANDATORY if the function can raise an exception or error state. List specific error classes.
-* **`@satisfies`**: If applicable, link to requirements (e.g., @satisfies REQ-026, REQ-045).
+### B. Context-Mandatory Tags (Required when condition holds)
+- **`@satisfies`**: **MANDATORY** for every public/exportable symbol (and relevant internal helper or test) implementing or verifying one or more SRS requirements (e.g., `@satisfies REQ-026, REQ-045`). Drives automated traceability in `cli-usereq trace` and `REFERENCES.md`.
+- **`@exception`** (or **`@throws`**): MANDATORY when the symbol can raise/throw an exception or return a typed error state.
 
-### C. OPTIONAL TAGS (Semantic Enrichment)
-Use these to increase context window efficiency for future agents.
-* **`@pre`**: Pre-conditions. What must be true *before* calling. Use logical notation.
-* **`@post`**: Post-conditions. System state *after* execution.
-* **`@warning`**: Critical usage hazards (e.g., non-thread-safe).
-* **`@note`**: Vital implementation details not fitting in `@details`.
-* **`@see`** (or **`@sa`**): Links to related functions/classes for context linkage.
-* **`@deprecated`**: If applicable, link to the replacement API.
-
+### C. Optional Tags (Semantic Enrichment)
+- **`@pre`**: pre-conditions required before invocation.
+- **`@post`**: post-conditions / state guarantees after execution.
+- **`@warning`**: critical usage hazards (e.g., non-thread-safe, destructive I/O).
+- **`@note`**: vital implementation constraints, complexity notes, or edge-case behavior.
+- **`@see`** (or **`@sa`**): cross-links to related symbols.
+- **`@deprecated`**: deprecation notice and replacement symbol.
 
 ## 5) Operational Rules
+1. **Update Imperative**: update associated Doxygen blocks immediately whenever code signatures, behavior, side effects, or satisfied requirement IDs change.
+2. **Parser-First Compliance**: never invent non-standard tags (such as `@complexity` or `@side_effect`); record complexity and side effects inside `@details` or `@note` so `doxygen_parser.py` extracts them cleanly.
+3. **Python Docstring Convention**: `doxygen_parser.py` accepts both `"""! ... """` (Doxygen-explicit) and standard `""" ... """`. Prefer `"""! ... """` when standard Doxygen compatibility is also desired; keep style consistent per repository.
 
-### Rule A: The "Update" Imperative
-If you modify code, you must **immediately** verify and update the associated documentation. Stale documentation is a hallucination trigger and is strictly forbidden.
+## 6) Compact Multi-Language Examples
 
-### Rule B: 100% Coverage
-Every exportable symbol must be documented. New code does not exist until it is documented according to the **Tag Taxonomy**.
-
-### Rule C: Content Heuristics (LLM-Optimized)
-1.  **Type Precision:** If Python/JS, explicit types are mandatory in `@param` (e.g., `Dict[str, Any]`).
-2.  **Complexity:** In `@details`, state Time/Space complexity (e.g., `O(n log n)`).
-3.  **Side Effects:** Explicitly state mutations in `@details` or `@post` (e.g., "Resets global timer").
-
-## 6) Examples of Expected Output
-
-### Example A: C++ (BAD - Human Readable - AVOID)
+### C++
 ```cpp
 /**
- * This function basically checks if the user is valid.
- * It connects to the db and returns true/false.
- * Be careful not to pass a null user!
+ * @brief Validates user credentials against local cache.
+ * @details Constant-time SHA-256 hash comparison; short-circuits on empty fields.
+ * Complexity: O(1). Side effects: none (read-only).
+ * @pre Input UserStruct must be initialized with non-null password_hash.
+ * @param[in] u {UserStruct} Target user entity to validate.
+ * @return {bool} True if credentials match; false on mismatch or cache miss.
+ * @throws {AuthError} If hashing service is unreachable.
+ * @satisfies REQ-012, NFR-001
+ * @warning Thread-safe for concurrent read calls.
  */
-bool check_user(User u);
+bool check_user(const UserStruct& u);
 ```
 
-### Example B: C++ (GOOD - LLM Optimized)
-```cpp
-/**
- * @brief Validates User credentials against local cache.
- * @details Performs SHA-256 hash comparison. Short-circuits on empty fields.
- * Implementation uses constant-time comparison to prevent timing attacks.
- * @pre Input User object must be initialized.
- * @param[in] u {UserStruct} target_user - Entity to validate. Must contain non-null 'password_hash'.
- * @return {bool} True if credentials match; False if invalid or cache miss.
- * @throws {AuthError} If internal hashing service is unreachable.
- * @note Complexity: O(1) - Constant time lookup.
- * @warning Thread-Safety: Read-only, safe for concurrent calls.
- * @see User::login
- */
-bool check_user(User u);
-```
-
-### Example C: Python (BAD - Human Readable - AVOID)
-
+### Python
 ```python
-def process_telemetry(data, threshold=10):
-    """
-    Takes some data and cleans it up.
-    Removes the old keys and returns a list of numbers.
-    Might crash if data is bad.
-    """
-    # ...
-```
-
-### Example D: Python (GOOD - LLM Optimized)
-
-```python
-def process_telemetry(data: Dict[str, Any], threshold: int = 10) -> List[float]:
-    """
+def process_telemetry(data: dict[str, float], threshold: int = 10) -> list[float]:
+    """!
     @brief Filters and normalizes input telemetry stream.
-    @details Applies Z-score normalization. Drops keys matching 'legacy_*' pattern.
-    Uses list comprehension for memory efficiency.
-    @pre 'data' dictionary must not be empty.
-    @param data {Dict[str, Any]} Raw JSON payload from sensor.
-    @param threshold {int} Noise cutoff value. Defaults to 10.
-    @return {List[float]} Normalized value sequence in range [0.0, 1.0].
-    @throws {ValueError} If calculated standard deviation is zero.
-    @complexity O(N) where N is the number of keys in 'data'.
-    @side_effect Logs warning if >50% of data is filtered out.
+    @details Applies Z-score normalization and drops keys prefixed with 'legacy_'.
+    Complexity: O(N) over input keys. Side effects: logs warning if >50% of keys are dropped.
+    @pre data must be non-empty.
+    @param data {dict[str, float]} Raw sensor telemetry payload.
+    @param threshold {int} Noise cutoff value (default 10).
+    @return {list[float]} Normalized values in [0.0, 1.0].
+    @throws {ValueError} If standard deviation is zero.
+    @satisfies REQ-041
+    @note Preserves input dictionary without mutation.
     """
-    # Implementation...
+    ...
+```
+
+### TypeScript
+```ts
+/**
+ * @brief Parses CLI config JSON and validates required keys.
+ * @details Strips comments, parses JSON, and enforces schema defaults. Complexity: O(N).
+ * @param raw {string} Raw UTF-8 config file content.
+ * @return {Config} Validated immutable configuration object.
+ * @throws {ConfigError} On invalid JSON or missing required directory keys.
+ * @satisfies REQ-005
+ */
+export function parseConfig(raw: string): Config { /* ... */ }
+```
+
+### Rust
+```rust
+/// @brief Computes bounded token count for UTF-8 source text.
+/// @details Uses cached BPE encoder without allocating intermediate buffers. Complexity: O(N).
+/// @param input {&str} UTF-8 text slice to measure.
+/// @return {Result<usize, TokenError>} Exact token count or encoding error.
+/// @satisfies REQ-018, NFR-002
+pub fn count_tokens(input: &str) -> Result<usize, TokenError> { /* ... */ }
+```
+
+### Go
+```go
+// @brief Resolves canonical project root containing .usereq.conf.
+// @details Walks lexical path without following external symlinks. Complexity: O(D) depth.
+// @param startPath {string} Candidate directory path.
+// @return {string, error} Canonical project base or ErrNotFound.
+// @satisfies REQ-003
+func ResolveProjectBase(startPath string) (string, error) { /* ... */ }
 ```
 
 ## 7) Minimal Agent-Focused Reference
-
 - Keep this guide strictly parser-first and policy-focused.
-- Include only repository-relevant Doxygen rules, tags, and compact examples.
-- Exclude generic Doxygen handbook/tutorial material that does not change repository behavior.
-- Prefer atomic constraints and deterministic examples over narrative explanations.
-
-## 8) Scope Exemption: Harness/CLI System Markdown Documents
-
-**CRITICAL:** Doxygen-style documentation tags (`@brief`, `@details`, `@param`, `@return`, and any other **Tag Taxonomy** tag) are **NOT required** — and MUST NOT be mandated — inside the following harness/CLI system Markdown documents, even when those files are tracked as part of the harness/CLI sources:
--   **SKILL Markdown documents** (e.g., `SKILL.md`).
--   **PROMPT Markdown documents** (bundled agent prompts and system prompt files).
--   Harness/CLI system documents: `BOOTSTRAP.md`, `IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`.
--   **Generalization:** any other system Markdown document belonging to the harness/CLI agentic flow.
-
-Rules:
--   Exempted documents are LLM-facing prose/instruction artifacts, not executable code components; the **Tag Taxonomy** (Section 4) and **Operational Rules** (Section 5) do not apply to them.
--   Exempted documents keep plain Markdown structure (headings, lists, fenced code blocks) with zero Doxygen tags; documentation compliance checks MUST NOT flag their missing Doxygen tags as failures.
--   The exemption is class-scoped ONLY: executable code components remain fully subject to Sections 1-7.
+- Exclude generic Doxygen tutorial prose that does not change repository behavior or parser output.
