@@ -1,7 +1,7 @@
 ---
-description: "Executive skill delegated only by orchestrate.md: Reorganize and complete the source-derived SRS while preserving existing requirement IDs and intent."
+description: "Executive skill delegated only by orchestrate.md: Reorganize and complete the source-derived SRS while preserving existing requirement IDs and intent. Activate only when the target project contains the `cli-usereq` configuration file `.usereq.conf`."
 argument-hint: "No arguments utilized by the prompt logic (English only)"
-version: "0.39.0"
+version: "0.39.1"
 compatibility:
   cli-usereq: "%%CLIUSEREQVERSION%%"
 usage: >
@@ -13,7 +13,7 @@ usage: >
 ## Pre-Flight: Context Keyword Resolution
 - **CRITICAL**: Complete this read-only gate before any path-dependent action or numbered Step. Immediate-start directives apply only after success; autonomous disambiguation MUST NOT guess `{{PRJ_BASE}}` or `{{GIT_BASE}}`.
 - Runtime keywords: resolve exactly two LLM-resolved path keywords in fixed order: `{{PRJ_BASE}}` first, `{{GIT_BASE}}` second. Installation has already supplied the documentation, source, and test paths; use them as fixed relative suffixes, not values to discover or replace.
-- Project base: `{{PRJ_BASE}}` is the absolute base directory of the unique target project containing its installation-supplied directories at `{{PRJ_BASE}}/%%DOC_PATH%%`, `{{PRJ_BASE}}/%%SRC_PATHS%%`, and `{{PRJ_BASE}}/%%TEST_PATH%%`.
+- Project base: `{{PRJ_BASE}}` is the absolute path of the directory containing the `cli-usereq` configuration file `.usereq.conf`; that directory is the unique target project base holding its installation-supplied directories at `{{PRJ_BASE}}/%%DOC_PATH%%`, `{{PRJ_BASE}}/%%SRC_PATHS%%`, and `{{PRJ_BASE}}/%%TEST_PATH%%`, and resolution MUST detect `.usereq.conf` inside it.
 - Git base: `{{GIT_BASE}}` is the absolute base directory of the git repository containing `{{PRJ_BASE}}`. One git repository can contain multiple projects; repository identity alone never identifies the project.
 - Resolution order: identify `{{PRJ_BASE}}` first and uniquely from current invocation routing and explicit task scope; use uniquely corroborated project path metadata only for missing evidence. The current directory is a candidate, not a default. Conflicting bindings, multiple plausible projects, or stale cross-project values fail resolution. Source-free workflows inspect path metadata only. After `{{PRJ_BASE}}` is bound, derive `{{GIT_BASE}}` as the git repository root containing the bound project base.
 - Binding: retain `{{PRJ_BASE}}`, `{{GIT_BASE}}`, active worktree root, project identity, evidence, directory existence states, and document provenance throughout this invocation. Start fresh for each invocation; replace the bindings only after a validated context transition.
