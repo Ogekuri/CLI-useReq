@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -*- coding: utf-8 -*-
-# VERSION: 0.79.0
+# VERSION: 0.79.1
 # AUTHORS: Ogekuri
 ##
 # @file scripts/build.sh

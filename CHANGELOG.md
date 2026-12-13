@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.79.1](https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.1) - 2026-12-13
+### 🐛  Bug Fixes
+- refresh uv cached index data on --upgrade [useReq] *(upgrade)*
+  run_upgrade: append --refresh to the PyPI upgrade command
+  ('uv tool install cli-usereq --upgrade --refresh') so uv revalidates
+  cached simple-index data and a single invocation installs the latest
+  published release (regression of the v0.75.1 fix: the first --upgrade
+  reinstalled the stale resolved version, e.g. 0.78.0 while the PyPI
+  latest was 0.79.0, and only a second invocation upgraded)
+  forced, develop git-source, and develop-to-PyPI switch commands keep
+  their semantics; the switch path now carries --upgrade --refresh --force
+  tests: add cached-index reproducer and align exact-command assertions;
+  README upgrade wording aligned; WORKFLOW.md call-trace updated;
+  REFERENCES.md regenerated
+
 ## [0.79.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0) - 2026-12-13
 ### 🚜  Changes
 - Update bundled prompts from v0.39.0 to v0.39.1 [useReq] *(prompts)*
@@ -2052,6 +2067,7 @@
 - \[0.77.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.77.0
 - \[0.78.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.78.0
 - \[0.79.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.0
+- \[0.79.1\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.1
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2131,3 +2147,4 @@
 [0.77.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0
 [0.78.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0
 [0.79.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0
+[0.79.1]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.79.1
