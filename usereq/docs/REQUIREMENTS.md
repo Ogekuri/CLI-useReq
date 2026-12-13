@@ -392,6 +392,9 @@ No explicit performance optimizations identified.
 - **SRS-213**: MUST implement the following behavior: The parser MUST recognize these Doxygen tags: @brief, @details, @param, @param[in], @param[out], @param[in,out], @return, @retval, @exception, @throws, @warning, @deprecated, @note, @see, @sa, @satisfies, @pre, @post.
 
 ### 3.12 Bundled Prompts Update Script
+- **SRS-800**: MUST treat every file under `src/usereq/resources/prompts` and `src/usereq/resources/templates` as externally maintained READ-ONLY inputs owned by the upstream GitHub repository `https://github.com/Ogekuri/CLI-Prompts`.
+- **SRS-801**: MUST NOT create, modify, overwrite, rename, or delete any file under `src/usereq/resources/prompts` or `src/usereq/resources/templates` except through manual execution of `scripts/prompts-update.sh`.
+- **SRS-802**: MUST execute `scripts/prompts-update.sh` only manually and MUST NOT invoke it from any build, CI/CD, release, test, or agentic workflow stage.
 - **SRS-375**: `scripts/prompts-update.sh` MUST fully synchronize the upstream `src/prompts` directory of `https://github.com/Ogekuri/CLI-Prompts` into `src/usereq/resources/prompts`, overwriting existing files and removing files absent upstream.
 - **SRS-376**: `scripts/prompts-update.sh` MUST resolve the newest upstream release through the GitHub Releases API, falling back to the newest version-sorted tag reachable from `develop`, then the `develop` head.
 - **SRS-377**: `scripts/prompts-update.sh` MUST print the resolved release version and the stored version before modifications and MUST proceed automatically without any interactive confirmation input.
