@@ -43,7 +43,7 @@
 !images/**/*
 !dist/
 !dist/**/*
-!.pi-usereq.json
+!.usereq.json
 !usereq/
 !usereq/docs/
 !usereq/docs/**/*.md
