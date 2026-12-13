@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.79.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0) - 2026-12-13
+### 🚜  Changes
+- Update bundled prompts from v0.39.0 to v0.39.1 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.39.0 to v0.39.1.
+- mandate read-only external prompts/templates [useReq] *(requirements)*
+  Add SRS-800: files under src/usereq/resources/prompts and src/usereq/resources/templates are externally maintained READ-ONLY inputs owned by upstream GitHub CLI-Prompts.
+  Add SRS-801: no creation/modification of files in those directories except via manual execution of scripts/prompts-update.sh.
+  Add SRS-802: prompts-update.sh is manual-only and MUST NOT be invoked from any build, CI/CD, release, test, or agentic workflow stage.
+  Verified no conflicting requirements: SRS-263 and section 3.12 script requirements remain consistent.
+  Compliance verified via repository evidence; static checks OK; unit tests 4 passed (tests/test_prompts_update.py).
+- BREAKING CHANGE: persist missing config defaults and reset all static-checks [useReq] *(config)*
+  Update SRS (SRS-768, SRS-770, SRS-771, SRS-741..SRS-745, SRS-413, SRS-415, SRS-422, SRS-448, SRS-248, SRS-406, SRS-687, SRS-780, SRS-788, SRS-797) and add SRS-798/SRS-799.; Remove default-transparency pruning and file deletion from config_cli.py and cli.py; persist all canonical scope defaults on write and backfill missing defaults on read without altering pre-existing values.; Change --reset-static-check to a no-argument flag resetting all 20 canonical languages in <prj-base>/.usereq.config to packaged SRS-424 defaults while preserving unrelated and unknown keys.; Update README.md, WORKFLOW.md, REFERENCES.md, and unit tests in test_config_cli.py, test_cli.py, and test_static_check.py.
+
 ## [0.78.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0) - 2026-12-12
 ### 🚜  Changes
 - BREAKING CHANGE: move skill installation to project dirs under mandatory --prj-base [useReq] *(skills)*
@@ -2038,6 +2051,7 @@
 - \[0.76.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.76.0
 - \[0.77.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.77.0
 - \[0.78.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.78.0
+- \[0.79.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2116,3 +2130,4 @@
 [0.76.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.75.0..v0.76.0
 [0.77.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.76.0..v0.77.0
 [0.78.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.77.0..v0.78.0
+[0.79.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0
