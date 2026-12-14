@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.82.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.81.0..v0.82.0) - 2026-12-14
+### 🐛  Bug Fixes
+- fix multi-segment SRS IDs, srs-lint shall check, and static-check --changed [useReq] *(srs-tools)*
+  Support multi-segment requirement IDs (e.g. ANZ-CTX-001) across srs_tools.py and generate_markdown.py, ignore backticked/quoted literal 'shall' mentions in srs-lint, emit EMPTY_STATIC_CHECK_DIRECTIVE on zero-source repos before --changed filtering and forward fixture exclusions to crate-level checks in files-static-check, add the 7 deterministic SRS subcommands to CLI usage/metavar, clean up dangling/tombstoned @satisfies tags and add SRS-803..SRS-814 traceability, update WORKFLOW.md/REFERENCES.md, and add regression tests.
+
+### 🚜  Changes
+- Update bundled prompts from v0.41.0 to v0.41.1 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.41.0 to v0.41.1.
+
 ## [0.81.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.80.0..v0.81.0) - 2026-12-13
 ### 🐛  Bug Fixes
 - Resolve ruff lint violations blocking pre-release-check [useReq] *(static-check)*
@@ -2095,6 +2104,7 @@
 - \[0.79.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.79.0
 - \[0.80.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.80.0
 - \[0.81.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.81.0
+- \[0.82.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.82.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2176,3 +2186,4 @@
 [0.79.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.78.0..v0.79.0
 [0.80.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.80.0
 [0.81.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.80.0..v0.81.0
+[0.82.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.81.0..v0.82.0
