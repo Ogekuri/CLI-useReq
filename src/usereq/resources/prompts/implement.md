@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Build and verify an end-to-end implementation from an authoritative REQUIREMENTS.md without modifying the SRS, author covering tests, generate WORKFLOW.md and REFERENCES.md, and commit cleanly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Optional user request or context for SRS-scoped implementation"
 ---
 
@@ -21,7 +21,7 @@ metadata:
    - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (error -> `ERROR: Git status unclear!`).
    - Confirm `REQUIREMENTS.md` exists and run `cli-usereq --prj-base={{ORIG_PRJ_BASE}} srs-lint --json`.
 2. **Isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip if `host_lifecycle.worktree_owned_by_host`)
-   - Create `{{WORKTREE_NAME}}` via `git-wt-name` + `git-wt-create --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}` / `{{WT_TEST_PATH}}`; never use cross-call `cd`.
+   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}` / `{{WT_TEST_PATH}}`; never use cross-call `cd`.
    - Load full `{{WT_DOC_PATH}}/REQUIREMENTS.md` (required for end-to-end build).
 3. **Plan & build full implementation + unit tests**
    - Map every requirement ID in `REQUIREMENTS.md` to modules/symbols (flag any requirement blocked by unavailable external dependencies).
@@ -34,10 +34,10 @@ metadata:
    - Failure gates (delete worktree via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`): `ERROR: Implement request failed due to inability to complete static analysis!`, `ERROR: Implement request failed due to persistent unit-test failures!`, or `ERROR: Implement request failed due to requirements incompatible with static-analysis constraints!`.
 5. **Generate `WORKFLOW.md` & `REFERENCES.md`**
    - Trace all execution units (`PROC:main`, `PROC:<name>`, `THR:<proc_id>#<name>`), complete internal call-trace trees under `{{WT_SRC_PATHS}}`, and communication edges; write `{{WT_DOC_PATH}}/WORKFLOW.md` strictly per `Execution_Protocol_Common.md` §5 (`## Execution Units Index`, `## Execution Units`, `## Communication Edges`; declaration file paths only).
-   - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} references` to generate `{{WT_DOC_PATH}}/REFERENCES.md`.
+   - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` to generate `{{WT_DOC_PATH}}/REFERENCES.md`.
 6. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
    - Stage via `git -C {{WT_GIT_BASE}} add`: all created/modified source files, tests, `{{WT_DOC_PATH}}/WORKFLOW.md`, and `{{WT_DOC_PATH}}/REFERENCES.md`. Never stage `REQUIREMENTS.md`.
-   - Verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `git-wt-delete --git-base={{ORIG_GIT_BASE}}`).
+   - Verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
    - Commit `implement(<COMPONENT>)<BREAKING>: <DESCRIPTION> [useReq]`; check worktree with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: Implement request completed with unclean git repository!` + `STATUS_ERROR`).
    - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: Implement request completed with merge conflicting!` + `STATUS_ERROR`.
 7. **Present report**

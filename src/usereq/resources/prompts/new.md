@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Append strictly additive requirements to REQUIREMENTS.md, then implement, test, verify, and commit the new feature. Requires a completed read-only req-analyze receipt. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Description of the new additive requirement or feature to implement"
 ---
 
@@ -21,7 +21,7 @@ metadata:
 1. **Prechecks & lightweight baseline** (skip prechecks if `host_lifecycle.prechecks_done`)
    - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (on error emit `ERROR: Git status unclear!`) and `cli-usereq --prj-base={{ORIG_PRJ_BASE}} docs-check` (on error emit `ERROR: Required docs check failed!`).
    - Run `cli-usereq --prj-base={{ORIG_PRJ_BASE}} trace --summary --json` and `cli-usereq --prj-base={{ORIG_PRJ_BASE}} srs-lint --json`.
-2. **Create stateless worktree** (§4; skip if `host_lifecycle.worktree_owned_by_host`): run `git-wt-name` + `git-wt-create --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}}` (error -> `ERROR: Worktree generation failed!`), bind `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` without cross-call `cd`.
+2. **Create stateless worktree** (§4; skip if `host_lifecycle.worktree_owned_by_host`): run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`), bind `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` without cross-call `cd`.
 3. **Append additive `Requirement Delta` to `{{WT_DOC_PATH}}/REQUIREMENTS.md`**
    - Read relevant SRS sections, `{{TEMPLATE_PATH}}/Requirements_Template.md`, and `RFC2119.md`. Append NEW non-colliding IDs (`- **<ID>**: <RFC2119> <single sentence <= 35 words>.` or structured table under parent ID; no comment-formatting requirements; no code edits yet).
    - Apply only to `REQUIREMENTS.md` and validate via `cli-usereq --prj-base={{WT_PRJ_BASE}} srs-lint --json`.
@@ -36,10 +36,10 @@ metadata:
    - On unrecoverable failure, delete worktree via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}` and emit exact string: `ERROR: New implementation failed due to inability to complete static analysis!`, `ERROR: New implementation failed due to persistent unit-test failures!`, or `ERROR: New implementation failed due to requirements incompatible with static-analysis constraints!`.
 6. **Update `WORKFLOW.md` & `REFERENCES.md`**
    - Apply targeted edits to `{{WT_DOC_PATH}}/WORKFLOW.md` from `git -C {{WT_GIT_BASE}} diff --name-only` (§5 schema, declaration paths only).
-   - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} references` to update `{{WT_DOC_PATH}}/REFERENCES.md`.
+   - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` to update `{{WT_DOC_PATH}}/REFERENCES.md`.
 7. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
    - Explicitly `git -C {{WT_GIT_BASE}} add` modified/created source files, new tests, `{{WT_DOC_PATH}}/REQUIREMENTS.md`, `{{WT_DOC_PATH}}/WORKFLOW.md` (if changed), and `{{WT_DOC_PATH}}/REFERENCES.md` (if created/modified).
-   - Check staged files linearly via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (if empty: `No changes to commit.` + `git-wt-delete --git-base={{ORIG_GIT_BASE}}`).
+   - Check staged files linearly via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (if empty: `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
    - Commit with `new(<COMPONENT>)<BREAKING>: <DESCRIPTION> [useReq]`; verify clean with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (on error: `WARNING: New implementation completed with unclean git repository!` + `STATUS_ERROR`).
    - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: on success run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; on conflict run `git -C {{ORIG_GIT_BASE}} merge --abort`, keep branch, and report `WARNING: New implementation completed with merge conflicting!` + `STATUS_ERROR`.
 8. **Present report**: emit §6 English headings (`## **Summary**`, `## **Outcome**`, Deltas, `## **Next Workflow**` + `~~~NEXT_WORKFLOW`, final `STATUS_OK`/`STATUS_ERROR`) with prose in `[User's Request]` language.

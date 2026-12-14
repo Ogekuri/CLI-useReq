@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Produce a read-only, evidence-backed investigation grounded in SRS, runtime model, symbols, and source code, and route actionable follow-ups. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Description of the analysis or investigation to perform"
 ---
 
@@ -19,7 +19,7 @@ metadata:
    - Run `cli-usereq --prj-base={{ORIG_PRJ_BASE}} docs-check` (on error/`ERROR` emit `ERROR: Required docs check failed!` and stop).
    - Run `cli-usereq --prj-base={{ORIG_PRJ_BASE}} trace --summary --json` and `cli-usereq --prj-base={{ORIG_PRJ_BASE}} srs-lint --json`.
 2. **Investigate `[User's Request]` progressively**
-   - Read ONLY relevant sections/IDs in `REQUIREMENTS.md` (via `rg --`, `cli-usereq --prj-base={{ORIG_PRJ_BASE}} impact <REQ-ID...> --json`, or `srs-diff --json`), `WORKFLOW.md` (`## Execution Units Index` + impacted units), and impacted symbols in `REFERENCES.md` or `cli-usereq find`.
+   - Read ONLY relevant sections/IDs in `REQUIREMENTS.md` (via `rg --`, `cli-usereq --prj-base={{ORIG_PRJ_BASE}} impact <REQ-ID...> --json`, or `cli-usereq --prj-base={{ORIG_PRJ_BASE}} srs-diff --json`), `WORKFLOW.md` (`## Execution Units Index` + impacted units), and impacted symbols in `REFERENCES.md` or `cli-usereq find`.
    - Inspect involved source files under `{{SRC_PATHS}}` (and tests strictly read-only when relevant). Record concrete evidence (`file`, `symbol`, `line range`); label uncertain links as candidates.
 3. **Route mandatory follow-ups**
    - Emit entries under `~~~NEXT_WORKFLOW` ONLY when actionable mandatory work remains (otherwise emit an empty block with no-work evidence). For prerequisite analysis, explicitly reconcile the suspended parent task ID.

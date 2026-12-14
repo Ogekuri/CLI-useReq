@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Implement focused coverage gaps for uncovered existing SRS requirements without modifying REQUIREMENTS.md, add covering tests, verify, and commit cleanly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Optional context to focus coverage work (can be empty)"
 ---
 
@@ -22,7 +22,7 @@ metadata:
    - Run `cli-usereq --prj-base={{ORIG_PRJ_BASE}} trace --json` and `cli-usereq --prj-base={{ORIG_PRJ_BASE}} srs-lint --json`. Confirm uncovered IDs against source via `cli-usereq --prj-base={{ORIG_PRJ_BASE}} find`.
    - If ALL targeted/existing requirements are already covered (`OK`), output `All requirements are already covered. No changes needed.` and terminate without creating a worktree.
 2. **Isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip if `host_lifecycle.worktree_owned_by_host`)
-   - Create `{{WORKTREE_NAME}}` via `git-wt-name` + `git-wt-create --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}` / `{{WT_TEST_PATH}}`; never use cross-call `cd`.
+   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}` / `{{WT_TEST_PATH}}`; never use cross-call `cd`.
 3. **Plan & implement uncovered IDs + covering tests**
    - Load only uncovered SRS IDs, `WORKFLOW.md` `## Execution Units Index` + impacted units, and `REFERENCES.md` / `cli-usereq find` symbols.
    - Implement minimal source changes under `{{WT_SRC_PATHS}}` (with Doxygen `@satisfies`) and add covering unit tests under `{{WT_TEST_PATH}}` with `@satisfies`.
@@ -33,10 +33,10 @@ metadata:
    - Fix-loop (max 2 retries) fixing code or newly added test bugs only; run full `cli-usereq --prj-base={{WT_PRJ_BASE}} static-check` once cleanly before Step 5.
    - Failure gates (delete worktree via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`): `ERROR: Requirements coverage failed due to inability to complete static analysis!`, `ERROR: Requirements coverage failed due to persistent unit-test failures!`, or `ERROR: Requirements coverage failed due to requirements incompatible with static-analysis constraints!`.
 5. **Update `WORKFLOW.md` & `REFERENCES.md`**
-   - Update impacted `{{WT_DOC_PATH}}/WORKFLOW.md` sections from `git -C {{WT_GIT_BASE}} diff --name-only` (§5 schema, declaration paths only) and run `cli-usereq --prj-base={{WT_PRJ_BASE}} references`.
+   - Update impacted `{{WT_DOC_PATH}}/WORKFLOW.md` sections from `git -C {{WT_GIT_BASE}} diff --name-only` (§5 schema, declaration paths only) and run `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index`.
 6. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
    - Stage via `git -C {{WT_GIT_BASE}} add`: modified/created source files, new tests, `{{WT_DOC_PATH}}/WORKFLOW.md` (if changed), and `{{WT_DOC_PATH}}/REFERENCES.md` (if created/modified). Never stage `REQUIREMENTS.md`.
-   - Verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `git-wt-delete --git-base={{ORIG_GIT_BASE}}`).
+   - Verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
    - Commit `cover(<COMPONENT>)<BREAKING>: <DESCRIPTION> [useReq]`; check worktree with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: Requirements coverage completed with unclean git repository!` + `STATUS_ERROR`).
    - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: Requirements coverage completed with merge conflicting!` + `STATUS_ERROR`.
 7. **Present report**

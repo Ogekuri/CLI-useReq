@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Audit every SRS requirement against source code, traceability, and static-analysis evidence without modifying files. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Optional context to focus the compliance audit (can be empty)"
 ---
 

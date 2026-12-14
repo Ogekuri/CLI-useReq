@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Generate and commit only FLOWCHART.md as a source-derived, domain-neutral Mermaid primary-runtime flowchart. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Optional focus scope for primary-flow Mermaid diagram generation (can be empty)"
 ---
 
@@ -22,12 +22,12 @@ metadata:
 ## Steps
 1. **Prechecks & isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
    - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (error -> `ERROR: Git status unclear!`) and `cli-usereq --prj-base={{ORIG_PRJ_BASE}} docs-check` (error -> `ERROR: Required docs check failed!`).
-   - Create `{{WORKTREE_NAME}}` via `git-wt-name` + `git-wt-create --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}`; never use cross-call `cd`.
+   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}`; never use cross-call `cd`.
 2. **Trace primary flow & generate audited `{{WT_DOC_PATH}}/FLOWCHART.md`**
    - Read `WORKFLOW.md` (`## Execution Units Index` + primary call-trace), then inspect involved decision points and wrappers under `{{WT_SRC_PATHS}}` via `cli-usereq --prj-base={{WT_PRJ_BASE}} find`.
    - Draft the Mermaid `graph TD` diagram following the Domain-Neutral Mermaid Output Contract; audit syntax, quoted labels, balanced sibling granularity, explicit conditional/pass-through bypasses, and zero outer prose, then write `{{WT_DOC_PATH}}/FLOWCHART.md`.
 3. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Stage ONLY `{{WT_DOC_PATH}}/FLOWCHART.md` via `git -C {{WT_GIT_BASE}} add`; verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `git-wt-delete --git-base={{ORIG_GIT_BASE}}`).
+   - Stage ONLY `{{WT_DOC_PATH}}/FLOWCHART.md` via `git -C {{WT_GIT_BASE}} add`; verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
    - Commit `docs(flowchart): update primary runtime Mermaid flowchart [useReq]`; verify clean with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: Flowchart request completed with unclean git repository!` + `STATUS_ERROR`).
    - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: Flowchart request completed with merge conflicting!` + `STATUS_ERROR`.
 4. **Present report**

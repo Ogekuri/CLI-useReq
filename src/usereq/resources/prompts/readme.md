@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Maintain only root README.md for human readers from user-visible implementation evidence or explicit editorial requests, and commit cleanly in a worktree. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Description of additional editorial or documentation updates to apply to README.md"
 ---
 
@@ -16,12 +16,12 @@ metadata:
 ## Steps
 1. **Precheck & isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
    - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (error -> `ERROR: Git status unclear!`).
-   - Create `{{WORKTREE_NAME}}` via `git-wt-name` + `git-wt-create --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}`; never use cross-call `cd`.
+   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}`; never use cross-call `cd`.
 2. **Detect user-visible surface & update `{{WT_PRJ_BASE}}/README.md`**
    - Inspect `WORKFLOW.md` (`## Execution Units Index` + entrypoints), public symbols in `REFERENCES.md` / `cli-usereq find`, and user-facing entry modules under `{{WT_SRC_PATHS}}` to build an evidence-backed coverage list (CLI flags/defaults, GUI/TUI flows, public APIs, config schema).
    - Read current `{{WT_PRJ_BASE}}/README.md` (if present) and update ONLY missing, outdated, or explicitly requested sections in concise human-facing English Markdown while preserving existing formatting patterns.
 3. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Stage ONLY `{{WT_PRJ_BASE}}/README.md` via `git -C {{WT_GIT_BASE}} add`; verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `git-wt-delete --git-base={{ORIG_GIT_BASE}}`).
+   - Stage ONLY `{{WT_PRJ_BASE}}/README.md` via `git -C {{WT_GIT_BASE}} add`; verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
    - Commit `docs(readme): <DESCRIPTION> [useReq]`; verify clean with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: README request completed with unclean git repository!` + `STATUS_ERROR`).
    - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: README request completed with merge conflicting!` + `STATUS_ERROR`.
 4. **Present report**

@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Draft or update only REQUIREMENTS.md from user-request text without inspecting source code, validate with srs-lint, and commit cleanly so downstream implementation can chain seamlessly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.0"
+  version: "0.41.1"
   argument-hint: "Description of the application or requirements to draft (English SRS output)"
 ---
 
@@ -17,7 +17,7 @@ metadata:
 ## Steps
 1. **Precheck & isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
    - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (error -> `ERROR: Git status unclear!`).
-   - Create `{{WORKTREE_NAME}}` via `git-wt-name` + `git-wt-create --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}`; never use cross-call `cd`.
+   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}`; never use cross-call `cd`.
 2. **Author `{{WT_DOC_PATH}}/REQUIREMENTS.md` from `[User's Request]`**
    - Read `Requirements_Template.md`, `RFC2119.md`, and any existing `{{WT_DOC_PATH}}/REQUIREMENTS.md` (zero source-file reads).
    - Extract UI/CLI/API interfaces, configurability, component structure, requested libraries, NFRs, requested tests, and proposed directory tree (max depth 3, or 4 for source dirs; exclude generated dirs).
@@ -25,7 +25,7 @@ metadata:
 3. **Validate via `srs-lint`**
    - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} srs-lint --json` and fix any structural or RFC 2119 findings until exit `0`.
 4. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Stage ONLY `{{WT_DOC_PATH}}/REQUIREMENTS.md` via `git -C {{WT_GIT_BASE}} add`; check staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `git-wt-delete --git-base={{ORIG_GIT_BASE}}`).
+   - Stage ONLY `{{WT_DOC_PATH}}/REQUIREMENTS.md` via `git -C {{WT_GIT_BASE}} add`; check staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
    - Commit `docs(srs): <DESCRIPTION> [useReq]`; verify clean with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: Write request completed with unclean git repository!` + `STATUS_ERROR`).
    - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: Write request completed with merge conflicting!` + `STATUS_ERROR`.
 5. **Present report**
