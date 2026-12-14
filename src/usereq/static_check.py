@@ -963,7 +963,7 @@ def dispatch_static_check_for_directory(
       crate-level target-less entries are anchored by the caller at the first qualifying
       root so the whole run executes exactly one invocation (SRS-633).
     @see dispatch_static_check_for_file, entry_scan_by_dir, dispatch_static_check_for_directories, entry_single_dispatch
-    @satisfies SRS-588, SRS-589, SRS-590, SRS-633, SRS-645, SRS-673
+    @satisfies SRS-588, SRS-589, SRS-590, SRS-645, SRS-673
     """
     params: list[str] = lang_config.get("params", [])
     checker = _build_command_checker(
@@ -1597,7 +1597,7 @@ class StaticCheckBase(abc.ABC):
         @param target_count {int} Number of trailing filesystem target tokens in `cmd` to keep
           strictly data-escaped (never shell-interpreted).
         @return {int} Checker exit code; 1 when the checker executable is missing or times out.
-        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701, SRS-713, SRS-739, SRS-748, SRS-749, SRS-792
+        @satisfies SRS-244, SRS-673, SRS-688, SRS-689, SRS-699, SRS-700, SRS-701, SRS-713, SRS-739, SRS-748, SRS-749, SRS-792, SRS-812
         """
         evidence: str
         split_at = len(cmd) - target_count if target_count > 0 else len(cmd)

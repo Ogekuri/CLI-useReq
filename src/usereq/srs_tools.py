@@ -29,12 +29,13 @@ from .source_analyzer import (
 )
 
 _REQ_BULLET_RE = re.compile(
-    r"^\s*[-*]\s+\*\*([A-Z]{2,10})-(\d{1,6})\*\*\s*:\s*(.*)$"
+    r"^\s*[-*]\s+\*\*([A-Z]{2,10}(?:-[A-Z]{2,10})*)-(\d{1,6})\*\*\s*:\s*(.*)$"
 )
-_REQ_ID_TOKEN_RE = re.compile(r"\b([A-Z]{2,10})-(\d{1,6})\b")
+_REQ_ID_TOKEN_RE = re.compile(r"(?<![A-Z0-9-])([A-Z]{2,10}(?:-[A-Z]{2,10})*)-(\d{1,6})\b")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _RFC2119_RE = re.compile(r"\b(MUST NOT|SHOULD NOT|MUST|SHOULD|MAY)\b")
 _SHALL_RE = re.compile(r"\bshall\b", re.IGNORECASE)
+_QUOTED_SHALL_RE = re.compile(r"""(['"])\s*shall\s*\1""", re.IGNORECASE)
 _INLINE_CODE_RE = re.compile(r"`[^`]*`")
 _PLACEHOLDER_RE = re.compile(
     r"<(?:single-sentence[^>]*|requirement-id|reproducible procedure|todo[^>]*|tbd|fill[^>]*)>"
@@ -286,6 +287,7 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
     @param srs_path Path to REQUIREMENTS.md.
     @param max_words Maximum recommended word count per active requirement bullet.
     @return Structured lint report dict with `ok`, `errors`, `warnings`, and `stats`.
+    @satisfies SRS-805
     """
     doc = parse_srs_document(srs_path)
     errors: list[dict[str, Any]] = []
@@ -339,7 +341,8 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
                         "message": f"Requirement {req.req_id} lacks an RFC 2119 keyword (MUST, MUST NOT, SHOULD, SHOULD NOT, MAY).",
                     }
                 )
-            if _SHALL_RE.search(req.text):
+            text_no_code = _INLINE_CODE_RE.sub("", req.text)
+            if _SHALL_RE.search(_QUOTED_SHALL_RE.sub("", text_no_code)):
                 errors.append(
                     {
                         "code": "SRS_BANNED_SHALL",
@@ -348,7 +351,7 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
                         "message": f"Requirement {req.req_id} uses banned keyword 'shall'; use RFC 2119 'MUST'.",
                     }
                 )
-            if _PLACEHOLDER_RE.search(_INLINE_CODE_RE.sub("", req.text)):
+            if _PLACEHOLDER_RE.search(text_no_code):
                 errors.append(
                     {
                         "code": "SRS_UNFILLED_PLACEHOLDER",
@@ -385,7 +388,7 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
     # Check broken internal cross-references for prefixes actually used in this SRS
     seen_broken: set[tuple[int, str]] = set()
     for lineno, token in doc.all_body_xrefs:
-        prefix = token.split("-", 1)[0]
+        prefix = token.rsplit("-", 1)[0]
         if prefix not in defined_prefixes:
             continue
         if token not in defined_ids and (lineno, token) not in seen_broken:
@@ -529,7 +532,7 @@ def _extract_satisfies_from_files(
     mapping: dict[str, list[str]] = {}
 
     def _record(req_id: str, pointer: str) -> None:
-        prefix = req_id.split("-", 1)[0]
+        prefix = req_id.rsplit("-", 1)[0]
         if allowed_prefixes and prefix not in allowed_prefixes:
             return
         bucket = mapping.setdefault(req_id, [])
@@ -606,6 +609,7 @@ def build_traceability_matrix(
     @param src_dirs Project-relative source directories.
     @param tests_dir Optional project-relative tests directory.
     @return Structured traceability report dictionary.
+    @satisfies SRS-806
     """
     srs_path = (project_base / docs_dir / "REQUIREMENTS.md").resolve()
     doc = parse_srs_document(srs_path)
@@ -716,6 +720,7 @@ def compute_impact(
     @param tests_dir Optional project-relative tests directory.
     @param req_ids Requirement IDs to inspect (case-normalized to uppercase).
     @return Impact analysis dictionary.
+    @satisfies SRS-807
     """
     srs_path = (project_base / docs_dir / "REQUIREMENTS.md").resolve()
     doc = parse_srs_document(srs_path)
@@ -779,6 +784,7 @@ def diff_srs_against_git(
     @param tests_dir Optional project-relative tests directory.
     @param base_ref Git ref to compare against (default `HEAD`).
     @return Diff and impact report dictionary.
+    @satisfies SRS-807
     """
     srs_path = (project_base / docs_dir / "REQUIREMENTS.md").resolve()
     current_doc = parse_srs_document(srs_path)
@@ -879,6 +885,7 @@ def renumber_srs(
     @param preserve_prefixes When True, renumbers each prefix sequence independently; when False, normalizes to the dominant prefix.
     @return Renumbering report dictionary with `mapping`, `changed_count`, `applied`, and `updated_files`.
     @throws ValueError When duplicate IDs or broken internal cross-references exist in REQUIREMENTS.md.
+    @satisfies SRS-808
     """
     srs_path = (project_base / docs_dir / "REQUIREMENTS.md").resolve()
     raw_text = srs_path.read_text(encoding="utf-8", errors="replace")
@@ -900,7 +907,7 @@ def renumber_srs(
         {
             token
             for _, token in doc.all_body_xrefs
-            if token.split("-", 1)[0] in defined_prefixes and token not in seen_ids
+            if token.rsplit("-", 1)[0] in defined_prefixes and token not in seen_ids
         }
     )
     if broken_xrefs:
@@ -1001,6 +1008,7 @@ def build_project_context(
     @param templates_path Packaged templates directory path.
     @param guidelines_path Packaged guidelines directory path.
     @return JSON-serializable context dictionary.
+    @satisfies SRS-803
     """
     resolved_prj = project_base.resolve()
     resolved_git: str | None = str(git_base.resolve()) if git_base is not None else None
@@ -1091,6 +1099,7 @@ def init_project(
     @param tests_dir Optional explicit tests directory override.
     @param force When True, overwrite existing `.usereq.conf` and `REQUIREMENTS.md`.
     @return Summary dict of created/existing artifacts.
+    @satisfies SRS-804
     """
     resolved_prj = project_base.resolve()
     if not resolved_prj.is_dir():

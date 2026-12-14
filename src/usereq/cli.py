@@ -462,7 +462,8 @@ def build_parser() -> argparse.ArgumentParser:
         "[--enable-static-check SPEC] [--disable-static-check SPEC] [--reset-static-check] "
         "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
         "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,tokens,summarize,compress,find,"
-        "files-static-check,static-check,references,install,audit,uninstall,show,check} ..."
+        "files-static-check,static-check,references,context,init,srs-lint,trace,srs-diff,impact,srs-renumber,"
+        "install,audit,uninstall,show,check} ..."
     )
     parser = argparse.ArgumentParser(
         description="Initialize a project with useReq resources.",
@@ -478,9 +479,11 @@ def build_parser() -> argparse.ArgumentParser:
             "Absolute project base directory holding the project-local .usereq.conf "
             "file (docs-dir, tests-dir, src-dir, static-check). Required for docs-check, "
             "git-wt-create, set-*-dir, --enable/--disable/--reset-static-check, "
-            "--set/--unset on project-scoped paths, and the project-scan analysis "
+            "--set/--unset on project-scoped paths, the project-scan analysis "
             "subcommands (tokens, summarize, references, compress, find, static-check, "
-            "files-static-check); optional for show, audit, --print, --info, and --get."
+            "files-static-check), and the deterministic SRS subcommands (context, init, "
+            "srs-lint, trace, srs-diff, impact, srs-renumber); optional for show, audit, "
+            "--print, --info, and --get."
         ),
     )
     parser.add_argument(
@@ -729,6 +732,7 @@ def build_parser() -> argparse.ArgumentParser:
             "git-check,docs-check,git-wt-name,git-wt-create,git-wt-delete,"
             "files-tokens,files-summarize,files-compress,files-find,tokens,"
             "summarize,compress,find,files-static-check,static-check,references,"
+            "context,init,srs-lint,trace,srs-diff,impact,srs-renumber,"
             "install,audit,uninstall,show,check}"
         ),
     )
@@ -2110,7 +2114,7 @@ def ensure_doc_directory(
     @param create_missing {bool} Installation-mode flag enabling recursive directory creation.
     @return {None} Function return value.
     @throws {ReqError} Raised when path escapes project base or resolves to a file.
-    @satisfies SRS-359, SRS-363
+    @satisfies SRS-359
     """
     normalized = make_relative_if_contains_project(path, project_base)
     doc_path = project_base / normalized
@@ -2140,7 +2144,7 @@ def ensure_test_directory(
     @param create_missing {bool} Installation-mode flag enabling recursive directory creation.
     @return {None} Function return value.
     @throws {ReqError} Raised when path escapes project base or resolves to a file.
-    @satisfies SRS-361, SRS-363
+    @satisfies SRS-361
     """
     normalized = make_relative_if_contains_project(path, project_base)
     test_path = project_base / normalized
@@ -2170,7 +2174,7 @@ def ensure_src_directory(
     @param create_missing {bool} Installation-mode flag enabling recursive directory creation.
     @return {None} Function return value.
     @throws {ReqError} Raised when path escapes project base or resolves to a file.
-    @satisfies SRS-362, SRS-363
+    @satisfies SRS-362
     """
     normalized = make_relative_if_contains_project(path, project_base)
     src_path = project_base / normalized
@@ -2253,7 +2257,7 @@ def resolve_git_root(target_path: Path) -> Path:
     @param target_path Absolute path that must be inside a git repository.
     @return Absolute path to the git repository root.
     @throws ReqError If the path is not inside a git repository.
-    @satisfies SRS-305, SRS-306
+    @satisfies SRS-391, SRS-397
     """
     try:
         result = subprocess.run(  # nosec B603 B607
@@ -3326,7 +3330,7 @@ def read_skill_version_pair(frontmatter: str) -> tuple[str, str]:
     @param frontmatter {str} YAML front matter text without the `---` delimiters.
     @return {tuple[str, str]} `(prompt_version, cli_usereq_version)` pair holding the stripped
     `version` and `compatibility.cli-usereq` values; each element is empty when absent.
-    @satisfies SRS-759
+    @satisfies SRS-759, SRS-809
     """
     try:
         data = yaml.safe_load(frontmatter)
@@ -3420,6 +3424,7 @@ def extract_skill_description(frontmatter: str) -> str:
     All whitespace is normalized to a single line. Returns an empty string if neither is present.
     @param[in] frontmatter str -- YAML front matter text (without the leading/trailing `---` delimiters).
     @return str -- Single-line description text; empty string if absent.
+    @satisfies SRS-809
     """
     try:
         data = yaml.safe_load(frontmatter)
@@ -3849,7 +3854,7 @@ def run_uninstall_providers(args: Namespace) -> None:
     @details Requires the user-global configuration file for persisted `"providers"` (unless
     `--all` is passed) and removes `req-*` skill artifacts under user HOME (SRS-381, SRS-419).
     @throws {ReqError} If the global configuration file is missing (code 11) and `--all` is not set.
-    @satisfies SRS-381, SRS-419
+    @satisfies SRS-381, SRS-419, SRS-810
     """
     uninstall_all = bool(getattr(args, "uninstall_all", False))
     if not uninstall_all and not get_global_config_path().is_file():
@@ -4782,7 +4787,7 @@ def run_git_check(args: Namespace) -> None:
     @throws ReqError On git status unclear or when `--git-base` is outside a git repository.
     @details On failure prints `ERROR: Git status unclear!` to stdout per SRS-312 before
       raising; `main()` additionally forwards the message to stderr via ReqError handling.
-    @satisfies SRS-311, SRS-312, SRS-391, SRS-397
+    @satisfies SRS-311, SRS-312, SRS-391, SRS-397, SRS-814
     """
     git_path = _require_git_base(args)
     try:
@@ -4870,7 +4875,7 @@ def run_git_wt_name(args: Namespace) -> None:
     @brief Execute git-wt-name: print standardized worktree name.
     @param args Parsed CLI namespace.
     @return {None} Function return value.
-    @satisfies SRS-318, SRS-319, SRS-391, SRS-397
+    @satisfies SRS-318, SRS-319, SRS-391, SRS-397, SRS-814
     """
     git_path = _require_git_base(args)
     project_name = git_path.name
@@ -4978,7 +4983,7 @@ def run_git_wt_create(args: Namespace) -> None:
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError On invalid name, missing or invalid `--prj-base` (SRS-395), git command failure, or when CWD is outside a git repository.
-    @satisfies SRS-320, SRS-321, SRS-322, SRS-331, SRS-335, SRS-664, SRS-391, SRS-395, SRS-397, SRS-460
+    @satisfies SRS-320, SRS-321, SRS-322, SRS-331, SRS-335, SRS-664, SRS-391, SRS-395, SRS-397, SRS-460, SRS-814
     """
     wt_name: str = args.git_wt_create
     if not validate_wt_name(wt_name):
@@ -5043,7 +5048,7 @@ def run_git_wt_delete(args: Namespace) -> None:
     @param args Parsed CLI namespace.
     @return {None} Function return value.
     @throws ReqError On invalid name or git removal failure.
-    @satisfies SRS-326, SRS-327, SRS-328, SRS-332, SRS-391, SRS-397
+    @satisfies SRS-326, SRS-327, SRS-328, SRS-332, SRS-391, SRS-397, SRS-814
     """
     wt_name: str = args.git_wt_delete
     git_path = _require_git_base(args)
@@ -5408,6 +5413,28 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
     project_base = _require_prj_base(args)
     sc_config = load_static_check_from_config(project_base)
 
+    fixture_roots: list[str] = ["tests/fixtures"]
+    try:
+        full_cfg = load_full_config(project_base)
+        tests_dir_val = full_cfg.get("tests-dir", DEFAULT_TESTS_DIR)
+        if isinstance(tests_dir_val, str) and normalize_relative_dir(tests_dir_val):
+            normalized_tests = normalize_relative_dir(tests_dir_val)
+            tests_dir_rel = normalize_relative_dir(
+                make_relative_if_contains_project(normalized_tests, project_base)
+            )
+            configured_root = (
+                "fixtures" if tests_dir_rel in {"", "."} else f"{tests_dir_rel}/fixtures"
+            )
+            if configured_root not in fixture_roots:
+                fixture_roots.append(configured_root)
+    except ReqError:
+        pass
+    existing_fixture_roots: list[str] = [
+        fixture_root
+        for fixture_root in fixture_roots
+        if (project_base / fixture_root).is_dir()
+    ]
+
     overall = 0
     warned_unavailable: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
     crate_entries: list[dict[str, Any]] = []
@@ -5479,6 +5506,7 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
             lang_config,
             report_commands=True,
             project_base=project_base,
+            exclude_dirs=existing_fixture_roots,
         )
         if rc != 0:
             overall = 1
@@ -5515,7 +5543,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     @param args {Namespace} Parsed CLI namespace requiring `--prj-base`.
     @return {int} Exit code: 0 on pass/empty selection/no available checkers; 1 on fail.
     @throws {ReqError} Raised when `--prj-base` or configuration is invalid.
-    @satisfies SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-428, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-634, SRS-646, SRS-647, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703, SRS-783, SRS-785, SRS-786, SRS-792, SRS-793, SRS-794, SRS-795, SRS-796
+    @satisfies SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-428, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-634, SRS-646, SRS-647, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703, SRS-783, SRS-785, SRS-786, SRS-792, SRS-793, SRS-794, SRS-795, SRS-796, SRS-812
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
@@ -5578,6 +5606,12 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         filtered_files.append(filepath)
     files = filtered_files
 
+    # SRS-614..SRS-617: emit canonical NO_SOURCE_CODE_DETECTED directive whenever the
+    # project contains zero supported source/test files (even under --changed/--since).
+    if not files:
+        print(EMPTY_STATIC_CHECK_DIRECTIVE)
+        return 0
+
     # Optional incremental filtering: --changed / --since <ref> and --lang <LANG>
     changed_only = bool(getattr(args, "changed", False))
     since_ref = getattr(args, "since", None)
@@ -5597,6 +5631,9 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             for fp in files
             if STATIC_CHECK_EXT_TO_LANG.get(Path(fp).suffix.lower()) in allowed_langs
         ]
+        if not files:
+            print(EMPTY_STATIC_CHECK_DIRECTIVE)
+            return 0
 
     incremental_mode = changed_only or (since_ref is not None)
     if incremental_mode:
@@ -5605,12 +5642,6 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         if not files:
             print("No changed source files matched static-check selection.")
             return 0
-
-    if not files:
-        print(EMPTY_STATIC_CHECK_DIRECTIVE)
-        return 0
-
-    if incremental_mode:
         return run_files_static_check_cmd(files, args)
 
     # SRS-588: ordered, deduplicated qualifying scan roots (src-dir entries plus tests-dir).
@@ -6091,6 +6122,7 @@ def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
 def run_context(args: Namespace) -> int:
     """!
     @brief Execute `context`: print resolved dynamic project context without writing config.
+    @satisfies SRS-803
     """
     from .srs_tools import build_project_context
 
@@ -6126,6 +6158,7 @@ def run_context(args: Namespace) -> int:
 def run_init(args: Namespace) -> int:
     """!
     @brief Execute `init`: bootstrap `.usereq.conf`, docs directory, and `REQUIREMENTS.md`.
+    @satisfies SRS-804
     """
     from .srs_tools import init_project
 
@@ -6155,6 +6188,7 @@ def run_init(args: Namespace) -> int:
 def run_srs_lint(args: Namespace) -> int:
     """!
     @brief Execute `srs-lint`: deterministically validate REQUIREMENTS.md.
+    @satisfies SRS-805
     """
     from .srs_tools import format_lint_text, lint_srs_document
 
@@ -6174,6 +6208,7 @@ def run_srs_lint(args: Namespace) -> int:
 def run_trace(args: Namespace) -> int:
     """!
     @brief Execute `trace`: build bidirectional SRS-to-code/tests traceability matrix.
+    @satisfies SRS-806
     """
     from .srs_tools import build_traceability_matrix, format_trace_text
 
@@ -6204,6 +6239,7 @@ def run_trace(args: Namespace) -> int:
 def run_srs_diff(args: Namespace) -> int:
     """!
     @brief Execute `srs-diff`: diff REQUIREMENTS.md against git ref and show impacted code/tests.
+    @satisfies SRS-807
     """
     from .srs_tools import diff_srs_against_git
 
@@ -6237,6 +6273,7 @@ def run_srs_diff(args: Namespace) -> int:
 def run_impact(args: Namespace) -> int:
     """!
     @brief Execute `impact`: resolve impacted source and test symbols for requirement IDs.
+    @satisfies SRS-807
     """
     from .srs_tools import compute_impact
 
@@ -6270,6 +6307,7 @@ def run_impact(args: Namespace) -> int:
 def run_srs_renumber(args: Namespace) -> int:
     """!
     @brief Execute `srs-renumber`: deterministically renumber REQUIREMENTS.md and optional `@satisfies` tags.
+    @satisfies SRS-808
     """
     from .srs_tools import renumber_srs
 
@@ -6352,6 +6390,7 @@ def _top_level_flags_before_subcommand(argv_list: list[str]) -> list[str]:
       `req test-static-check command echo --version` from hijacking execution via pre-parse substring checks.
     @param argv_list Raw CLI argument tokens.
     @return {list[str]} Leading top-level tokens eligible for early `--upgrade`/`--uninstall`/`--ver` handling.
+    @satisfies SRS-811
     """
     value_flags = {
         "--prj-base",

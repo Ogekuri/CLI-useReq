@@ -83,7 +83,7 @@ def _format_output_path(filepath: str, output_base: Path | None) -> str:
     return Path(os.path.relpath(absolute_path, output_base)).as_posix()
 
 
-_REQ_ID_TOKEN_RE = re.compile(r"\b([A-Z]{2,10}-\d{1,6})\b")
+_REQ_ID_TOKEN_RE = re.compile(r"(?<![A-Z0-9-])([A-Z]{2,10}(?:-[A-Z]{2,10})*-\d{1,6})\b")
 """! @brief Pattern matching requirement ID tokens inside `@satisfies` values."""
 
 
@@ -100,6 +100,7 @@ def _format_compact_file_markdown(
     @param spec_name Display language name.
     @param total_lines Total line count of the file.
     @return Compact Markdown section string.
+    @satisfies SRS-813
     """
     skip_types = (
         ElementType.COMMENT_SINGLE,
@@ -144,6 +145,7 @@ def _format_traceability_index(srs_map: dict[str, list[str]]) -> str:
     """! @brief Format a reverse SRS-ID to symbol/file traceability index table.
     @param srs_map Mapping from requirement ID to ordered unique symbol pointers.
     @return Markdown section string, or empty string when `srs_map` is empty.
+    @satisfies SRS-813
     """
     if not srs_map:
         return ""
@@ -176,6 +178,7 @@ def generate_markdown(
     @return Concatenated markdown string with all file analyses.
     @throws ValueError If no valid source files are found or `detail` is invalid.
     @details Iterates through files, detecting language, analyzing constructs, and formatting output. Disables legacy comment/exit annotation traces in rendered markdown, emitting only construct references plus Doxygen field bullets when available.
+    @satisfies SRS-813
     """
     if detail not in ("full", "compact"):
         raise ValueError(f"Unsupported detail mode: {detail!r} (expected 'full' or 'compact')")

@@ -362,3 +362,126 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
             assert ".usereq.conf" in parsed["description"]  # nosec B101
             assert len(parsed["description"]) <= 1024  # nosec B101
             assert cli.read_skill_version_pair(fm_raw)[1] == cli_ver  # nosec B101
+
+    def test_multi_segment_ids_supported_across_srs_tools_and_markdown(self, tmp_path: Path) -> None:
+        """! @brief Verify multi-segment IDs (e.g. ANZ-CTX-001) in lint, trace, impact, renumber, and trace-index.
+        @satisfies SRS-805, SRS-806, SRS-807, SRS-808, SRS-813
+        """
+        proj = tmp_path / "compound-ids"
+        (proj / "usereq" / "docs").mkdir(parents=True)
+        (proj / "src").mkdir(parents=True)
+        (proj / "tests").mkdir(parents=True)
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
+            "# Compound IDs\n\n"
+            "## 1. Prompts\n"
+            "- **ANZ-CTX-005**: MUST reference ANZ-STP-002 cleanly.\n"
+            "- **ANZ-STP-002**: MUST ban `shall` and \"shall\" without false positives.\n",
+            encoding="utf-8",
+        )
+        (proj / "src" / "mod.py").write_text(
+            'def check() -> None:\n    """!\n    @brief Check.\n    @satisfies ANZ-CTX-005, ANZ-STP-002\n    """\n    return None\n',
+            encoding="utf-8",
+        )
+        (proj / "tests" / "test_mod.py").write_text(
+            'def test_check() -> None:\n    """! @brief Test. @satisfies ANZ-CTX-005 """\n    assert True\n',
+            encoding="utf-8",
+        )
+        _init_git_repo(proj)
+
+        lint = lint_srs_document(proj / "usereq" / "docs" / "REQUIREMENTS.md")
+        assert lint["ok"] is True  # nosec B101
+        assert lint["stats"]["total_requirements"] == 2  # nosec B101
+        assert lint["stats"]["prefixes"] == ["ANZ-CTX", "ANZ-STP"]  # nosec B101
+
+        trace = build_traceability_matrix(proj, "usereq/docs", ["src"], "tests")
+        assert trace["stats"]["active_requirements"] == 2  # nosec B101
+        assert trace["stats"]["covered_in_src"] == 2  # nosec B101
+        assert trace["dangling_satisfies"] == []  # nosec B101
+
+        impact = compute_impact(proj, "usereq/docs", ["src"], "tests", ["ANZ-CTX-005"])
+        assert impact["unknown_ids"] == []  # nosec B101
+        assert impact["impacted_src_files"] == ["src/mod.py"]  # nosec B101
+
+        md = generate_markdown([str(proj / "src" / "mod.py")], output_base=proj, include_traceability_index=True)
+        assert "**ANZ-CTX-005**" in md  # nosec B101
+        assert "**ANZ-STP-002**" in md  # nosec B101
+
+        renum = renumber_srs(proj, "usereq/docs", ["src"], "tests", apply=True, update_code=True, preserve_prefixes=True)
+        assert renum["mapping"] == {"ANZ-CTX-005": "ANZ-CTX-001", "ANZ-STP-002": "ANZ-STP-001"}  # nosec B101
+        srs_after = (proj / "usereq" / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
+        assert "- **ANZ-CTX-001**: MUST reference ANZ-STP-001 cleanly." in srs_after  # nosec B101
+        code_after = (proj / "src" / "mod.py").read_text(encoding="utf-8")
+        assert "@satisfies ANZ-CTX-001, ANZ-STP-001" in code_after  # nosec B101
+
+    def test_srs_lint_ignores_backticked_or_quoted_shall_but_flags_real_shall(self, tmp_path: Path) -> None:
+        """! @brief Verify SRS_BANNED_SHALL ignores literal mentions in backticks or quotes.
+        @satisfies SRS-805
+        """
+        srs = tmp_path / "REQUIREMENTS.md"
+        srs.write_text(
+            "# Rules\n\n"
+            "## 1. Core\n"
+            "- **REQ-001**: MUST forbid `shall`, \"shall\", and 'shall' in requirements.\n"
+            "- **REQ-002**: MUST flag real shall usage.\n",
+            encoding="utf-8",
+        )
+        report = lint_srs_document(srs)
+        shall_errors = [e for e in report["errors"] if e["code"] == "SRS_BANNED_SHALL"]
+        assert [e["id"] for e in shall_errors] == ["REQ-002"]  # nosec B101
+
+    def test_static_check_changed_emits_no_source_directive_on_docs_only_repo(
+        self, tmp_path: Path, capsys: Any
+    ) -> None:
+        """! @brief Verify static-check --changed emits NO_SOURCE_CODE_DETECTED when project has zero source files.
+        @satisfies SRS-614, SRS-812
+        """
+        proj = tmp_path / "docs-only"
+        (proj / "src").mkdir(parents=True)
+        (proj / "src" / "README.md").write_text("# Docs only\n", encoding="utf-8")
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        _init_git_repo(proj)
+        with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+            rc = cli.main(["--prj-base", str(proj), "static-check", "--changed"])
+        assert rc == 0  # nosec B101
+        out = capsys.readouterr().out
+        assert "NO_SOURCE_CODE_DETECTED" in out  # nosec B101
+
+    def test_static_check_changed_passes_fixture_excludes_to_crate_dispatch(self, tmp_path: Path) -> None:
+        """! @brief Verify static-check --changed forwards existing fixture roots to crate-level checkers.
+        @satisfies SRS-792, SRS-812
+        """
+        proj = tmp_path / "rust-proj"
+        (proj / "src").mkdir(parents=True)
+        (proj / "tests" / "fixtures").mkdir(parents=True)
+        rs_file = proj / "src" / "lib.rs"
+        rs_file.write_text("pub fn ok() {}\n", encoding="utf-8")
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        _init_git_repo(proj)
+        rs_file.write_text("pub fn ok() -> i32 { 1 }\n", encoding="utf-8")
+        with (
+            patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}),
+            patch("usereq.static_check.is_static_check_entry_available", return_value=True),
+            patch("usereq.static_check.dispatch_static_check_for_crate", return_value=0) as mock_crate,
+        ):
+            rc = cli.main(["--prj-base", str(proj), "static-check", "--changed"])
+        assert rc == 0  # nosec B101
+        assert mock_crate.called  # nosec B101
+        assert mock_crate.call_args.kwargs.get("exclude_dirs") == ["tests/fixtures"]  # nosec B101
+
+    def test_build_parser_help_lists_all_deterministic_srs_subcommands(self) -> None:
+        """! @brief Verify top-level usage and help include all 7 deterministic SRS subcommands.
+        @satisfies SRS-803, SRS-804, SRS-805, SRS-806, SRS-807, SRS-808
+        """
+        help_text = cli.build_parser().format_help()
+        for subcmd in ("context", "init", "srs-lint", "trace", "srs-diff", "impact", "srs-renumber"):
+            assert subcmd in help_text  # nosec B101
