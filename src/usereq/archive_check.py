@@ -351,11 +351,9 @@ def _is_tracked_resource_subpath(rel_resource: str) -> bool:
     """
     if rel_resource == PROMPTS_VERSION_FILENAME:
         return True
-    if rel_resource.startswith("prompts/") or rel_resource.startswith("templates/"):
+    if rel_resource.startswith(("prompts/", "templates/")):
         basename = rel_resource.rsplit("/", 1)[-1]
-        if basename in ("__init__.py", "") or "/__pycache__/" in rel_resource:
-            return False
-        return True
+        return not (basename in ("__init__.py", "") or "/__pycache__/" in rel_resource)
     return False
 
 

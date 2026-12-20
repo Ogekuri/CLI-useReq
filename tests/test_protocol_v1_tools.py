@@ -677,9 +677,11 @@ def test_catalog_check_bundled_resources_pass_and_manifest_shape(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """!
-    @brief Verify bundled resources pass `catalog-check --source ... --tag v0.41.1 --json` with 22 SHA-256 entries.
+    @brief Verify bundled resources pass `catalog-check --source ... --tag <bundled> --json` with 22 SHA-256 entries.
     @satisfies SRS-820, SRS-821
     """
+    expected_ver = load_prompts_version()
+    expected_tag = f"v{expected_ver}"
     rc, out, _ = _run_cli_capture(
         monkeypatch,
         capsys,
@@ -688,7 +690,7 @@ def test_catalog_check_bundled_resources_pass_and_manifest_shape(
             "--source",
             str(_BUNDLED_RESOURCES),
             "--tag",
-            "v0.41.1",
+            expected_tag,
             "--json",
         ],
     )
@@ -696,8 +698,8 @@ def test_catalog_check_bundled_resources_pass_and_manifest_shape(
     payload = json.loads(out)
     assert payload["schema_version"] == 1  # nosec B101
     assert payload["ok"] is True  # nosec B101
-    assert payload["catalog_version"] == "0.41.1"  # nosec B101
-    assert payload["normalized_tag"] == "0.41.1"  # nosec B101
+    assert payload["catalog_version"] == expected_ver  # nosec B101
+    assert payload["normalized_tag"] == expected_ver  # nosec B101
     assert payload["prompt_count"] == len(CANONICAL_PROMPT_FILES) == 17  # nosec B101
     assert payload["template_count"] == len(CANONICAL_TEMPLATE_FILES) == 5  # nosec B101
     assert payload["providers_checked"] == list(SUPPORTED_CATALOG_PROVIDERS)  # nosec B101
@@ -713,7 +715,7 @@ def test_catalog_check_bundled_resources_pass_and_manifest_shape(
     rc_txt, out_txt, _ = _run_cli_capture(
         monkeypatch,
         capsys,
-        ["catalog-check", "--source", str(_BUNDLED_RESOURCES), "--tag", "v0.41.1"],
+        ["catalog-check", "--source", str(_BUNDLED_RESOURCES), "--tag", expected_tag],
     )
     assert rc_txt == 0  # nosec B101
     assert "Status: OK" in out_txt  # nosec B101
@@ -728,17 +730,22 @@ def test_catalog_check_negative_cases_and_valid_protocol_field(
     @brief Verify all catalog-check failure conditions plus valid optional `metadata.usereq-protocol: "1"`.
     @satisfies SRS-820, SRS-821
     """
+    expected_ver = load_prompts_version()
+    expected_tag = f"v{expected_ver}"
+
     # 1. Valid optional `metadata.usereq-protocol: "1"` and `name: req-new` passes
     good = _copy_bundled_catalog(tmp_path / "c_good_proto")
     new_md = good / "prompts" / "new.md"
     txt = new_md.read_text(encoding="utf-8")
-    txt = txt.replace(
-        '  version: "0.41.1"\n',
-        '  version: "0.41.1"\n  usereq-protocol: "1"\n',
-    )
-    txt = txt.replace("---\n", "---\nname: req-new\n", 1)
+    if '  usereq-protocol: "1"\n' not in txt:
+        txt = txt.replace(
+            f'  version: "{expected_ver}"\n',
+            f'  version: "{expected_ver}"\n  usereq-protocol: "1"\n',
+        )
+    if "\nname: req-new\n" not in txt:
+        txt = txt.replace("---\n", "---\nname: req-new\n", 1)
     new_md.write_text(txt, encoding="utf-8")
-    rep_good = validate_catalog(good, tag="v0.41.1")
+    rep_good = validate_catalog(good, tag=expected_tag)
     assert rep_good["ok"] is True  # nosec B101
 
     # 2. Missing canonical prompt + extra prompt
@@ -774,11 +781,14 @@ def test_catalog_check_negative_cases_and_valid_protocol_field(
     # 5. Version mismatch + --tag mismatch
     c_ver = _copy_bundled_catalog(tmp_path / "c_ver")
     fix_md = c_ver / "prompts" / "fix.md"
+    mismatched_ver = "9.9.9" if expected_ver != "9.9.9" else "9.9.8"
     fix_md.write_text(
-        fix_md.read_text(encoding="utf-8").replace('version: "0.41.1"', 'version: "0.42.0"'),
+        fix_md.read_text(encoding="utf-8").replace(
+            f'version: "{expected_ver}"', f'version: "{mismatched_ver}"'
+        ),
         encoding="utf-8",
     )
-    rep_ver = validate_catalog(c_ver, tag="v0.41.1")
+    rep_ver = validate_catalog(c_ver, tag=expected_tag)
     codes_ver = {e["code"] for e in rep_ver["errors"]}
     assert rep_ver["ok"] is False  # nosec B101
     assert "CATALOG_VERSION_MISMATCH" in codes_ver  # nosec B101
@@ -787,13 +797,18 @@ def test_catalog_check_negative_cases_and_valid_protocol_field(
     # 6. Invalid metadata.usereq-protocol
     c_proto = _copy_bundled_catalog(tmp_path / "c_proto")
     an_md = c_proto / "prompts" / "analyze.md"
-    an_md.write_text(
-        an_md.read_text(encoding="utf-8").replace(
-            '  version: "0.41.1"\n',
-            '  version: "0.41.1"\n  usereq-protocol: "99"\n',
-        ),
-        encoding="utf-8",
-    )
+    an_txt = an_md.read_text(encoding="utf-8")
+    if '  usereq-protocol: "1"\n' in an_txt:
+        an_txt = an_txt.replace(
+            '  usereq-protocol: "1"\n',
+            '  usereq-protocol: "99"\n',
+        )
+    else:
+        an_txt = an_txt.replace(
+            f'  version: "{expected_ver}"\n',
+            f'  version: "{expected_ver}"\n  usereq-protocol: "99"\n',
+        )
+    an_md.write_text(an_txt, encoding="utf-8")
     rep_proto = validate_catalog(c_proto)
     assert rep_proto["ok"] is False  # nosec B101
     assert any(e["code"] == "CATALOG_INVALID_PROTOCOL" for e in rep_proto["errors"])  # nosec B101

@@ -7513,7 +7513,7 @@ def run_catalog_check(args: Namespace) -> int:
     """
     from .catalog_check import format_catalog_check_text, validate_catalog
 
-    source_dir = Path(str(getattr(args, "source"))).expanduser()
+    source_dir = Path(str(args.source)).expanduser()
     tag = getattr(args, "tag", None)
     report = validate_catalog(
         source_dir,

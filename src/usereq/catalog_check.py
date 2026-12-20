@@ -114,7 +114,8 @@ def _dry_render_skill_for_provider(
     @param provider {str} Provider name from `SUPPORTED_CATALOG_PROVIDERS`.
     @param cli_version {str} CLI version substituted for `%%CLIUSEREQVERSION%%`.
     @return {str} Dry-rendered `SKILL.md` UTF-8 text.
-    @throws {ValueError} When leading frontmatter delimiters are missing or invalid.
+    @throws {ValueError} When leading frontmatter delimiters are missing.
+    @throws {TypeError} When YAML frontmatter does not parse to a mapping.
     @satisfies SRS-821
     """
     del provider  # Rendered SKILL.md format is uniform across all 7 providers.
@@ -125,7 +126,7 @@ def _dry_render_skill_for_provider(
     frontmatter, body = match.group(1), match.group(2)
     parsed = yaml.safe_load(frontmatter)
     if not isinstance(parsed, dict):
-        raise ValueError("Frontmatter does not parse to a YAML mapping.")
+        raise TypeError("Frontmatter does not parse to a YAML mapping.")
 
     desc_raw = parsed.get("description") or parsed.get("usage") or ""
     desc_single_line = " ".join(str(desc_raw).split())
@@ -440,7 +441,7 @@ def _validate_prompt_source_and_render(
                 provider=provider,
                 cli_version=cli_version,
             )
-        except (ValueError, yaml.YAMLError) as exc:
+        except (TypeError, ValueError, yaml.YAMLError) as exc:
             _add_error(
                 errors,
                 "CATALOG_RENDER_FAILED",

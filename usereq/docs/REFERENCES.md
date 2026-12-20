@@ -81,7 +81,7 @@ from .cli import main
 
 ---
 
-# archive_check.py | Python | 727L | 14 symbols | 12 imports | 20 comments
+# archive_check.py | Python | 725L | 14 symbols | 12 imports | 20 comments
 > Path: `src/usereq/archive_check.py`
 - @brief Stdlib-only distribution archive inventory and bundled-resource parity verifier.
 - @details Verifies that a distribution directory contains exactly one wheel (`*.whl`) and
@@ -164,13 +164,13 @@ from typing import Any
 - @return {None} Function return value.
 - @satisfies SRS-274, SRS-829
 
-### fn `def _is_tracked_resource_subpath(rel_resource: str) -> bool` `priv` (L345-359)
+### fn `def _is_tracked_resource_subpath(rel_resource: str) -> bool` `priv` (L345-357)
 - @brief Check whether a resource-relative path falls under prompts/, templates/, or prompts-version.txt.
 - @param rel_resource {str} Path relative to `usereq/resources/`.
 - @return {bool} True if the path belongs to the verified resource inventory.
 - @satisfies SRS-829
 
-### fn `def _verify_wheel(wheel_path: Path, expected_digests: dict[str, str], errors: list[dict[str, str]],) -> None` `priv` (L362-419)
+### fn `def _verify_wheel(wheel_path: Path, expected_digests: dict[str, str], errors: list[dict[str, str]],) -> None` `priv` (L360-417)
 - @brief Verify canonical resource inventory and SHA-256 parity inside a `.whl` archive.
 - @details Reads matching zip entries strictly in memory without extracting to disk, rejecting duplicate members and zip symlinks. Complexity: O(M) over archive bytes. Side effects: read-only file read.
 - @param wheel_path {Path} Wheel archive path.
@@ -179,7 +179,7 @@ from typing import Any
 - @return {None} Function return value.
 - @satisfies SRS-274, SRS-829
 
-### fn `def _verify_sdist(sdist_path: Path, expected_digests: dict[str, str], errors: list[dict[str, str]],) -> None` `priv` (L422-487)
+### fn `def _verify_sdist(sdist_path: Path, expected_digests: dict[str, str], errors: list[dict[str, str]],) -> None` `priv` (L420-485)
 - @brief Verify canonical resource inventory and SHA-256 parity inside a `.tar.gz` sdist.
 - @details Reads matching tar members strictly in memory via `extractfile()` without extracting to disk, rejecting non-regular links and duplicate resource members. Complexity: O(M) over archive bytes. Side effects: read-only file read.
 - @param sdist_path {Path} Source distribution archive path.
@@ -188,7 +188,7 @@ from typing import Any
 - @return {None} Function return value.
 - @satisfies SRS-274, SRS-829
 
-### fn `def verify_distribution_archives(dist_dir: Path, source_root: Path, *, expected_version: str | None = None,) -> dict[str, Any]` (L490-631)
+### fn `def verify_distribution_archives(dist_dir: Path, source_root: Path, *, expected_version: str | None = None,) -> dict[str, Any]` (L488-629)
 - @brief Verify wheel and sdist inventory, version match, and bundled-resource byte parity.
 - @details Validates that `dist_dir` contains exactly one `*.whl` and one `*.tar.gz` matching `expected_version` (explicit `--version` or `[project].version` from `<source_root>/pyproject.toml`), rejects stale, duplicate, missing, or wrong-version archives, and verifies exact inventory and SHA-256 parity of all 17 canonical prompts, 5 canonical templates, and `prompts-version.txt` inside both archives against `<source_root>/src/usereq/resources/`. Complexity: O(M) over archive and resource bytes. Side effects: strictly read-only filesystem reads.
 - @param dist_dir {Path} Directory containing the built distribution archives.
@@ -197,19 +197,19 @@ from typing import Any
 - @return {dict[str, Any]} Schema-v1 structured verification report (`ok`, `errors`, `manifest`, etc.).
 - @satisfies SRS-274, SRS-477, SRS-550, SRS-572, SRS-828, SRS-829
 
-### fn `def format_archive_check_text(report: dict[str, Any]) -> str` (L634-660)
+### fn `def format_archive_check_text(report: dict[str, Any]) -> str` (L632-658)
 - @brief Render an `archive_check` report dictionary as human-readable text.
 - @details Formats pass/fail verdict, expected version, verified wheel/sdist filenames, checked resource count, and every structured error. Complexity: O(E) over error count. Side effects: none.
 - @param report {dict[str, Any]} Verification report returned by `verify_distribution_archives`.
 - @return {str} Multi-line plain-text summary.
 - @satisfies SRS-828, SRS-829
 
-### fn `def _build_arg_parser() -> argparse.ArgumentParser` `priv` (L663-698)
+### fn `def _build_arg_parser() -> argparse.ArgumentParser` `priv` (L661-696)
 - @brief Build the CLI argument parser for standalone and module execution.
 - @return {argparse.ArgumentParser} Configured parser accepting `--dist-dir`, `--source-root`, optional `--version`, and `--json`.
 - @satisfies SRS-828, SRS-829
 
-### fn `def main(argv: list[str] | None = None) -> int` (L701-723)
+### fn `def main(argv: list[str] | None = None) -> int` (L699-721)
 - @brief CLI entrypoint for `python3 -m usereq.archive_check` and bare script execution.
 - @details Parses CLI arguments, executes `verify_distribution_archives(...)`, writes either JSON (`--json`) or plain-text summary to stdout, and returns exit code `0` when `report['ok']` is True or `1` otherwise. Complexity: O(M) over archive bytes. Side effects: writes report to stdout.
 - @param argv {list[str] | None} Optional CLI argument list; defaults to `sys.argv[1:]`.
@@ -226,18 +226,18 @@ from typing import Any
 |`_sha256_bytes`|fn|priv|144-151|def _sha256_bytes(payload: bytes) -> str|
 |`_collect_source_resources`|fn|priv|154-297|def _collect_source_resources(source_root: Path, errors: ...|
 |`_verify_archive_resource_map`|fn|priv|300-342|def _verify_archive_resource_map(archive_label: str, arch...|
-|`_is_tracked_resource_subpath`|fn|priv|345-359|def _is_tracked_resource_subpath(rel_resource: str) -> bool|
-|`_verify_wheel`|fn|priv|362-419|def _verify_wheel(wheel_path: Path, expected_digests: dic...|
-|`_verify_sdist`|fn|priv|422-487|def _verify_sdist(sdist_path: Path, expected_digests: dic...|
-|`verify_distribution_archives`|fn|pub|490-631|def verify_distribution_archives(dist_dir: Path, source_r...|
-|`format_archive_check_text`|fn|pub|634-660|def format_archive_check_text(report: dict[str, Any]) -> str|
-|`_build_arg_parser`|fn|priv|663-698|def _build_arg_parser() -> argparse.ArgumentParser|
-|`main`|fn|pub|701-723|def main(argv: list[str] | None = None) -> int|
+|`_is_tracked_resource_subpath`|fn|priv|345-357|def _is_tracked_resource_subpath(rel_resource: str) -> bool|
+|`_verify_wheel`|fn|priv|360-417|def _verify_wheel(wheel_path: Path, expected_digests: dic...|
+|`_verify_sdist`|fn|priv|420-485|def _verify_sdist(sdist_path: Path, expected_digests: dic...|
+|`verify_distribution_archives`|fn|pub|488-629|def verify_distribution_archives(dist_dir: Path, source_r...|
+|`format_archive_check_text`|fn|pub|632-658|def format_archive_check_text(report: dict[str, Any]) -> str|
+|`_build_arg_parser`|fn|priv|661-696|def _build_arg_parser() -> argparse.ArgumentParser|
+|`main`|fn|pub|699-721|def main(argv: list[str] | None = None) -> int|
 
 
 ---
 
-# catalog_check.py | Python | 728L | 9 symbols | 11 imports | 22 comments
+# catalog_check.py | Python | 729L | 9 symbols | 11 imports | 22 comments
 > Path: `src/usereq/catalog_check.py`
 - @brief Offline, zero-write structural validator and multi-provider dry-renderer for prompt catalogs.
 - @details Implements `catalog-check --source DIR [--tag TAG] [--json]` without requiring
@@ -286,7 +286,7 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 - @return {str} Escaped YAML scalar content.
 - @satisfies SRS-821
 
-### fn `def _dry_render_skill_for_provider(prompt_stem: str, raw_content: str, *, provider: str, cli_version: str,) -> str` `priv` (L97-150)
+### fn `def _dry_render_skill_for_provider(prompt_stem: str, raw_content: str, *, provider: str, cli_version: str,) -> str` `priv` (L97-151)
 - @brief Dry-render one source prompt into a provider `SKILL.md` document strictly in memory.
 - @details Mirrors the `cli-usereq install` rendering pipeline: substitutes `%%CLIUSEREQVERSION%%` prior to frontmatter extraction, emits `name: req-<stem>` and single-line escaped `description`, preserves verbatim `version`, `compatibility`, and `metadata` blocks, and substitutes `%%TEMPLATE_PATH%%` and `%%ARGS%%` (`$ARGUMENTS`) without touching disk. Complexity: O(N) over content size. Side effects: none.
 - @param prompt_stem {str} Prompt filename stem (e.g. `orchestrate`, `new`).
@@ -294,10 +294,11 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 - @param provider {str} Provider name from `SUPPORTED_CATALOG_PROVIDERS`.
 - @param cli_version {str} CLI version substituted for `%%CLIUSEREQVERSION%%`.
 - @return {str} Dry-rendered `SKILL.md` UTF-8 text.
-- @throws {ValueError} When leading frontmatter delimiters are missing or invalid.
+- @throws {ValueError} When leading frontmatter delimiters are missing.
+- @throws {TypeError} When YAML frontmatter does not parse to a mapping.
 - @satisfies SRS-821
 
-### fn `def _add_error(errors: list[dict[str, str]], code: str, file_ref: str, message: str) -> None` `priv` (L153-165)
+### fn `def _add_error(errors: list[dict[str, str]], code: str, file_ref: str, message: str) -> None` `priv` (L154-166)
 - @brief Append one structured error record to the catalog-check error list.
 - @param errors {list[dict[str, str]]} Mutable list of error records.
 - @param code {str} Stable machine-readable error code.
@@ -306,7 +307,7 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 - @return {None} Function return value.
 - @satisfies SRS-820, SRS-821
 
-### fn `def _validate_directory_entries(subdir: Path, subdir_label: str, expected_files: tuple[str, ...], missing_code: str, extra_code: str, errors: list[dict[str, str]],) -> list[tuple[str, Path]]` `priv` (L168-244)
+### fn `def _validate_directory_entries(subdir: Path, subdir_label: str, expected_files: tuple[str, ...], missing_code: str, extra_code: str, errors: list[dict[str, str]],) -> list[tuple[str, Path]]` `priv` (L169-245)
 - @brief Validate exact non-symlink regular file inventory inside one catalog subdirectory.
 - @param subdir {Path} Subdirectory (`prompts` or `templates`) under source root.
 - @param subdir_label {str} Relative subdirectory label (`prompts` or `templates`).
@@ -317,7 +318,7 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 - @return {list[tuple[str, Path]]} Sorted list of `(rel_posix, path)` for valid regular files.
 - @satisfies SRS-820
 
-### fn `def _validate_prompt_source_and_render(rel_posix: str, prompt_path: Path, raw_text: str, *, cli_version: str, errors: list[dict[str, str]],) -> str | None` `priv` (L247-521)
+### fn `def _validate_prompt_source_and_render(rel_posix: str, prompt_path: Path, raw_text: str, *, cli_version: str, errors: list[dict[str, str]],) -> str | None` `priv` (L248-522)
 - @brief Validate one prompt's frontmatter, tokens, trailing `%%ARGS%%`, and 7-provider dry-renders.
 - @param rel_posix {str} Catalog-relative POSIX path (`prompts/<name>.md`).
 - @param prompt_path {Path} Prompt file path.
@@ -327,7 +328,7 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 - @return {str | None} Normalized `metadata.version` when valid, else None.
 - @satisfies SRS-820, SRS-821
 
-### fn `def validate_catalog(source_dir: Path, *, tag: str | None = None, cli_version: str | None = None,) -> dict[str, Any]` (L524-697)
+### fn `def validate_catalog(source_dir: Path, *, tag: str | None = None, cli_version: str | None = None,) -> dict[str, Any]` (L525-698)
 - @brief Validate a prompt and template catalog directory offline without writing to disk.
 - @details Verifies exact presence of the 17 canonical prompts and 5 canonical templates as non-symlink regular UTF-8 files, validates YAML frontmatter, uniform normalized version matching optional `--tag`, single trailing `%%ARGS%%`, canonical install tokens only, zero `%%...%%` tokens in templates, and in-memory dry-rendering across all 7 providers verifying `name == req-<stem>`, zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}`. Builds a sorted SHA-256 `manifest` over all validated catalog files. Complexity: O(P * V * L) over P prompts, V providers, and content size L. Side effects: none (strictly read-only).
 - @param source_dir {Path} Catalog root directory containing `prompts/` and `templates/`.
@@ -336,7 +337,7 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 - @return {dict[str, Any]} Schema-v1 catalog-check report dictionary (`ok`, `manifest`, `errors`, `warnings`, version metadata, and counts).
 - @satisfies SRS-820, SRS-821
 
-### fn `def format_catalog_check_text(report: dict[str, Any]) -> str` (L700-728)
+### fn `def format_catalog_check_text(report: dict[str, Any]) -> str` (L701-729)
 - @brief Render a `catalog-check` report as concise human-readable text.
 - @details Formats catalog source path, OK/FAIL verdict, version, counts, providers, and all structured errors and warnings. Complexity: O(E + W). Side effects: none.
 - @param report {dict[str, Any]} Report dictionary produced by `validate_catalog`.
@@ -349,12 +350,12 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 |`_normalize_version`|fn|priv|50-60|def _normalize_version(raw: str) -> str|
 |`_extract_frontmatter_entry`|fn|priv|63-84|def _extract_frontmatter_entry(frontmatter: str, key: str...|
 |`_yaml_double_quote_escape`|fn|priv|87-94|def _yaml_double_quote_escape(value: str) -> str|
-|`_dry_render_skill_for_provider`|fn|priv|97-150|def _dry_render_skill_for_provider(prompt_stem: str, raw_...|
-|`_add_error`|fn|priv|153-165|def _add_error(errors: list[dict[str, str]], code: str, f...|
-|`_validate_directory_entries`|fn|priv|168-244|def _validate_directory_entries(subdir: Path, subdir_labe...|
-|`_validate_prompt_source_and_render`|fn|priv|247-521|def _validate_prompt_source_and_render(rel_posix: str, pr...|
-|`validate_catalog`|fn|pub|524-697|def validate_catalog(source_dir: Path, *, tag: str | None...|
-|`format_catalog_check_text`|fn|pub|700-728|def format_catalog_check_text(report: dict[str, Any]) -> str|
+|`_dry_render_skill_for_provider`|fn|priv|97-151|def _dry_render_skill_for_provider(prompt_stem: str, raw_...|
+|`_add_error`|fn|priv|154-166|def _add_error(errors: list[dict[str, str]], code: str, f...|
+|`_validate_directory_entries`|fn|priv|169-245|def _validate_directory_entries(subdir: Path, subdir_labe...|
+|`_validate_prompt_source_and_render`|fn|priv|248-522|def _validate_prompt_source_and_render(rel_posix: str, pr...|
+|`validate_catalog`|fn|pub|525-698|def validate_catalog(source_dir: Path, *, tag: str | None...|
+|`format_catalog_check_text`|fn|pub|701-729|def format_catalog_check_text(report: dict[str, Any]) -> str|
 
 
 ---
@@ -3502,7 +3503,7 @@ ordered unique requirement IDs.
 
 ---
 
-# project_files.py | Python | 419L | 7 symbols | 6 imports | 10 comments
+# project_files.py | Python | 417L | 7 symbols | 6 imports | 10 comments
 > Path: `src/usereq/project_files.py`
 - @brief Shared strict project-path containment and Git-aware source file enumeration.
 - @details Centralizes project-root containment validation (`resolve_contained_path`) and
@@ -3561,7 +3562,7 @@ filesystem walks inside Git repositories. Complexity: O(1). Side effects: none.
 - @throws {ProjectScanError} When `raw_path` is empty, absolute, traverses via `..`, escapes `project_base`, violates `allow_project_root`, or violates symlink policy.
 - @satisfies SRS-392, SRS-396, SRS-803, SRS-804
 
-### fn `def _probe_git_work_tree(resolved_base: Path) -> bool | None` `priv` (L170-204)
+### fn `def _probe_git_work_tree(resolved_base: Path) -> bool | None` `priv` (L170-202)
 - @brief Probe whether `resolved_base` is inside a Git work tree.
 - @details Executes `git -C <resolved_base> rev-parse --is-inside-work-tree`. Returns `True` when Git confirms a work tree, `False` when Git reports the directory is outside a work tree, and `None` when the `git` binary is unavailable. Raises `ProjectScanError` on subprocess timeout. Complexity: O(1) process spawn. Side effects: spawns `git`.
 - @param resolved_base {Path} Resolved project base directory.
@@ -3569,14 +3570,14 @@ filesystem walks inside Git repositories. Complexity: O(1). Side effects: none.
 - @throws {ProjectScanError} When the Git probe times out.
 - @satisfies SRS-181, SRS-814
 
-### fn `def _matches_fixture_roots(rel_posix: str, fixture_roots: Sequence[str]) -> bool` `priv` (L207-220)
+### fn `def _matches_fixture_roots(rel_posix: str, fixture_roots: Sequence[str]) -> bool` `priv` (L205-218)
 - @brief Return True if `rel_posix` equals or lies beneath any configured fixture root.
 - @param rel_posix {str} Project-relative POSIX file or directory path.
 - @param fixture_roots {Sequence[str]} Normalized project-relative POSIX fixture roots.
 - @return {bool} True when `rel_posix` is inside a fixture root.
 - @satisfies SRS-336, SRS-590
 
-### fn `def collect_project_files(project_base: Path, rel_dirs: Sequence[str], *, extensions: Collection[str] = SUPPORTED_SOURCE_EXTENSIONS, excluded_dirs: Collection[str] = frozenset(), non_git_excluded_dirs: Collection[str] = DEFAULT_NON_GIT_EXCLUDED_DIRS, exclude_fixtures: bool = False, fixture_roots: Sequence[str] = (), languages: Collection[str] | None = None,) -> list[Path]` (L223-419)
+### fn `def collect_project_files(project_base: Path, rel_dirs: Sequence[str], *, extensions: Collection[str] = SUPPORTED_SOURCE_EXTENSIONS, excluded_dirs: Collection[str] = frozenset(), non_git_excluded_dirs: Collection[str] = DEFAULT_NON_GIT_EXCLUDED_DIRS, exclude_fixtures: bool = False, fixture_roots: Sequence[str] = (), languages: Collection[str] | None = None,) -> list[Path]` (L221-417)
 - @brief Enumerate strictly contained project source/test files using Git or non-Git walk.
 - @details Validates every configured root in `rel_dirs` via `resolve_contained_path` (rejecting absolute paths, `..`, sibling-prefix escapes, and external symlinks). Probes `git rev-parse --is-inside-work-tree`: inside a Git work tree, enumerates via `git ls-files -z --cached --others --exclude-standard` and raises `ProjectScanError` on any `git ls-files` error instead of falling back to walking or returning empty (SRS-181, SRS-814); outside a Git work tree or when `git` is unavailable, performs a filtered `os.walk(..., followlinks=False)` pruning `excluded_dirs | non_git_excluded_dirs`. In both modes, symlinks and any path escaping `project_base` are skipped (SRS-392). Complexity: O(N) over N repository files. Side effects: spawns `git` when available.
 - @param project_base {Path} Project base directory.
@@ -3598,9 +3599,9 @@ filesystem walks inside Git repositories. Complexity: O(1). Side effects: none.
 |`_is_absolute_or_drive_path`|fn|priv|56-73|def _is_absolute_or_drive_path(raw: str) -> bool|
 |`_has_symlink_component`|fn|priv|76-89|def _has_symlink_component(resolved_base: Path, rel_parts...|
 |`resolve_contained_path`|fn|pub|92-167|def resolve_contained_path(project_base: Path, raw_path: ...|
-|`_probe_git_work_tree`|fn|priv|170-204|def _probe_git_work_tree(resolved_base: Path) -> bool | None|
-|`_matches_fixture_roots`|fn|priv|207-220|def _matches_fixture_roots(rel_posix: str, fixture_roots:...|
-|`collect_project_files`|fn|pub|223-419|def collect_project_files(project_base: Path, rel_dirs: S...|
+|`_probe_git_work_tree`|fn|priv|170-202|def _probe_git_work_tree(resolved_base: Path) -> bool | None|
+|`_matches_fixture_roots`|fn|priv|205-218|def _matches_fixture_roots(rel_posix: str, fixture_roots:...|
+|`collect_project_files`|fn|pub|221-417|def collect_project_files(project_base: Path, rel_dirs: S...|
 
 
 ---
@@ -5137,8 +5138,8 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-064** | `src/usereq/cli.py:load_persisted_providers (L2816)`, `src/usereq/cli.py:run_install (L4339)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)` |
 | **SRS-177** | `src/usereq/cli.py:run_summarize (L5945)` |
 | **SRS-179** | `src/usereq/cli.py:run_compress_cmd (L6082)` |
-| **SRS-180** | `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:run_summarize (L5945)`, `src/usereq/cli.py:run_compress_cmd (L6082)`, `src/usereq/cli.py:run_find (L6104)`, `src/usereq/project_files.py:collect_project_files (L223)` |
-| **SRS-181** | `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:run_summarize (L5945)`, `src/usereq/cli.py:run_compress_cmd (L6082)`, `src/usereq/project_files.py (file)`, `src/usereq/project_files.py:ProjectScanError (L46)`, `src/usereq/project_files.py:_is_absolute_or_drive_path (L56)`, `src/usereq/project_files.py:_probe_git_work_tree (L170)`, `src/usereq/project_files.py:collect_project_files (L223)`, `src/usereq/srs_tools.py:_walk_supported_files (L673)` |
+| **SRS-180** | `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:run_summarize (L5945)`, `src/usereq/cli.py:run_compress_cmd (L6082)`, `src/usereq/cli.py:run_find (L6104)`, `src/usereq/project_files.py:collect_project_files (L221)` |
+| **SRS-181** | `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:run_summarize (L5945)`, `src/usereq/cli.py:run_compress_cmd (L6082)`, `src/usereq/project_files.py (file)`, `src/usereq/project_files.py:ProjectScanError (L46)`, `src/usereq/project_files.py:_is_absolute_or_drive_path (L56)`, `src/usereq/project_files.py:_probe_git_work_tree (L170)`, `src/usereq/project_files.py:collect_project_files (L221)`, `src/usereq/srs_tools.py:_walk_supported_files (L673)` |
 | **SRS-234** | `src/usereq/cli.py:run_files_summarize (L5876)` |
 | **SRS-235** | `src/usereq/cli.py:run_summarize (L5945)` |
 | **SRS-236** | `src/usereq/cli.py:run_files_find (L5917)` |
@@ -5155,7 +5156,7 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-256** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/static_check.py:dispatch_static_check_for_file (L905)`, `src/usereq/static_check.py:_check_file (L1889)` |
 | **SRS-257** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)` |
 | **SRS-261** | `src/usereq/static_check.py:_build_command_checker (L849)`, `src/usereq/static_check.py:dispatch_static_check_for_file (L905)` |
-| **SRS-274** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:_collect_source_resources (L154)`, `src/usereq/archive_check.py:_verify_archive_resource_map (L300)`, `src/usereq/archive_check.py:_verify_wheel (L362)`, `src/usereq/archive_check.py:_verify_sdist (L422)`, `src/usereq/archive_check.py:verify_distribution_archives (L490)` |
+| **SRS-274** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:_collect_source_resources (L154)`, `src/usereq/archive_check.py:_verify_archive_resource_map (L300)`, `src/usereq/archive_check.py:_verify_wheel (L360)`, `src/usereq/archive_check.py:_verify_sdist (L420)`, `src/usereq/archive_check.py:verify_distribution_archives (L488)` |
 | **SRS-275** | `src/usereq/cli.py:validate_provider_name (L273)`, `src/usereq/cli.py:resolve_provider_configs (L296)`, `src/usereq/cli.py:apply_enabled_providers (L3006)`, `src/usereq/cli.py:run_config_commands (L3235)` |
 | **SRS-276** | `src/usereq/cli.py:apply_enabled_providers (L3006)`, `src/usereq/cli.py:run_config_commands (L3235)` |
 | **SRS-278** | `src/usereq/cli.py:validate_provider_name (L273)`, `src/usereq/cli.py:apply_enabled_providers (L3006)` |
@@ -5183,7 +5184,7 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-331** | `src/usereq/cli.py:_rollback_worktree_create (L5571)`, `src/usereq/cli.py:run_git_wt_create (L5634)` |
 | **SRS-332** | `src/usereq/cli.py:_git_branch_exists (L5470)`, `src/usereq/cli.py:run_git_wt_delete (L5763)` |
 | **SRS-335** | `src/usereq/cli.py:run_git_wt_create (L5634)` |
-| **SRS-336** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/project_files.py:_matches_fixture_roots (L207)` |
+| **SRS-336** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/project_files.py:_matches_fixture_roots (L205)` |
 | **SRS-343** | `src/usereq/cli.py:_installed_tool_uses_registry_source (L1382)`, `src/usereq/cli.py:run_upgrade (L1436)` |
 | **SRS-344** | `src/usereq/cli.py:run_uninstall (L1513)` |
 | **SRS-345** | `src/usereq/cli.py:get_release_check_idle_file_path (L1813)`, `src/usereq/cli.py:maybe_notify_newer_version (L2087)` |
@@ -5207,7 +5208,7 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-387** | `src/usereq/cli.py:home_dir (L114)`, `src/usereq/cli.py:get_global_config_path (L125)`, `src/usereq/cli.py:_sync_project_payload (L2513)`, `src/usereq/cli.py:_read_config_payload (L2859)`, `src/usereq/cli.py:_write_config_payload (L2887)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)`, `src/usereq/cli.py:run_tokens (L6135)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:ensure_config_file (L665)`, `src/usereq/config_cli.py:write_project_config (L689)` |
 | **SRS-388** | `src/usereq/cli.py:load_config (L2669)`, `src/usereq/cli.py:load_static_check_from_config (L2752)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)`, `src/usereq/cli.py:run_tokens (L6135)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)` |
 | **SRS-391** | `src/usereq/cli.py:resolve_git_root (L2395)`, `src/usereq/cli.py:run_git_check (L5296)`, `src/usereq/cli.py:run_git_wt_name (L5501)`, `src/usereq/cli.py:run_git_wt_create (L5634)`, `src/usereq/cli.py:run_git_wt_delete (L5763)` |
-| **SRS-392** | `src/usereq/cli.py:ensure_doc_directory (L2224)`, `src/usereq/cli.py:ensure_test_directory (L2262)`, `src/usereq/cli.py:ensure_src_directory (L2300)`, `src/usereq/cli.py:make_relative_if_contains_project (L2338)`, `src/usereq/cli.py:_write_project_payload (L2952)`, `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:_require_prj_base (L5223)`, `src/usereq/cli.py:run_docs_check (L5357)`, `src/usereq/cli.py:run_summarize (L5945)`, `src/usereq/cli.py:run_references (L5984)`, `src/usereq/cli.py:run_tokens (L6135)`, `src/usereq/cli.py:_resolve_project_base (L7000)`, `src/usereq/cli.py:_resolve_project_src_dirs (L7013)`, `src/usereq/cli.py:_load_project_config_readonly (L7335)`, `src/usereq/cli.py:run_context (L7425)`, `src/usereq/cli.py:run_init (L7530)`, `src/usereq/cli.py:_resolve_srs_file_for_cli (L7560)`, `src/usereq/cli.py:run_srs_lint (L7593)`, `src/usereq/cli.py:run_trace (L7611)`, `src/usereq/cli.py:run_srs_diff (L7645)`, `src/usereq/cli.py:run_impact (L7683)`, `src/usereq/cli.py:run_srs_renumber (L7728)`, `src/usereq/project_files.py (file)`, `src/usereq/project_files.py:ProjectScanError (L46)`, `src/usereq/project_files.py:_is_absolute_or_drive_path (L56)`, `src/usereq/project_files.py:_has_symlink_component (L76)`, `src/usereq/project_files.py:resolve_contained_path (L92)`, `src/usereq/project_files.py:collect_project_files (L223)`, `src/usereq/srs_tools.py:_resolve_contained_srs_path (L640)`, `src/usereq/srs_tools.py:_walk_supported_files (L673)`, `src/usereq/srs_tools.py:_resolve_included_files (L765)` |
+| **SRS-392** | `src/usereq/cli.py:ensure_doc_directory (L2224)`, `src/usereq/cli.py:ensure_test_directory (L2262)`, `src/usereq/cli.py:ensure_src_directory (L2300)`, `src/usereq/cli.py:make_relative_if_contains_project (L2338)`, `src/usereq/cli.py:_write_project_payload (L2952)`, `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:_require_prj_base (L5223)`, `src/usereq/cli.py:run_docs_check (L5357)`, `src/usereq/cli.py:run_summarize (L5945)`, `src/usereq/cli.py:run_references (L5984)`, `src/usereq/cli.py:run_tokens (L6135)`, `src/usereq/cli.py:_resolve_project_base (L7000)`, `src/usereq/cli.py:_resolve_project_src_dirs (L7013)`, `src/usereq/cli.py:_load_project_config_readonly (L7335)`, `src/usereq/cli.py:run_context (L7425)`, `src/usereq/cli.py:run_init (L7530)`, `src/usereq/cli.py:_resolve_srs_file_for_cli (L7560)`, `src/usereq/cli.py:run_srs_lint (L7593)`, `src/usereq/cli.py:run_trace (L7611)`, `src/usereq/cli.py:run_srs_diff (L7645)`, `src/usereq/cli.py:run_impact (L7683)`, `src/usereq/cli.py:run_srs_renumber (L7728)`, `src/usereq/project_files.py (file)`, `src/usereq/project_files.py:ProjectScanError (L46)`, `src/usereq/project_files.py:_is_absolute_or_drive_path (L56)`, `src/usereq/project_files.py:_has_symlink_component (L76)`, `src/usereq/project_files.py:resolve_contained_path (L92)`, `src/usereq/project_files.py:collect_project_files (L221)`, `src/usereq/srs_tools.py:_resolve_contained_srs_path (L640)`, `src/usereq/srs_tools.py:_walk_supported_files (L673)`, `src/usereq/srs_tools.py:_resolve_included_files (L765)` |
 | **SRS-393** | `src/usereq/cli.py:_require_git_base_value (L5262)`, `src/usereq/cli.py:_require_git_base (L5282)` |
 | **SRS-394** | `src/usereq/cli.py:save_config (L2595)`, `src/usereq/cli.py:update_directory_config (L2637)`, `src/usereq/cli.py:load_config (L2669)`, `src/usereq/cli.py:_write_config_payload (L2887)`, `src/usereq/cli.py:_write_project_payload (L2952)`, `src/usereq/cli.py:_require_prj_base (L5223)`, `src/usereq/cli.py:_require_git_base_value (L5262)`, `src/usereq/cli.py:_require_git_base (L5282)`, `src/usereq/cli.py:_resolve_project_base (L7000)`, `src/usereq/config_cli.py:write_project_config (L689)` |
 | **SRS-395** | `src/usereq/cli.py:_require_prj_base (L5223)`, `src/usereq/cli.py:_optional_prj_base (L5246)`, `src/usereq/cli.py:_require_git_base_value (L5262)`, `src/usereq/cli.py:_require_git_base (L5282)`, `src/usereq/cli.py:run_git_wt_create (L5634)`, `src/usereq/cli.py:_resolve_project_base (L7000)` |
@@ -5248,7 +5249,7 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-462** | `src/usereq/cli.py:provider_skills_path (L254)`, `src/usereq/cli.py:run_show (L4374)` |
 | **SRS-463** | `src/usereq/cli.py:format_home_relative_path (L195)`, `src/usereq/cli.py:provider_skills_path (L254)`, `src/usereq/cli.py:run_show (L4374)` |
 | **SRS-464** | `src/usereq/cli.py:_write_text_atomic (L3407)`, `src/usereq/cli.py:_render_skill_document (L3585)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)` |
-| **SRS-477** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:verify_distribution_archives (L490)` |
+| **SRS-477** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:verify_distribution_archives (L488)` |
 | **SRS-485** | `src/usereq/cli.py:provider_skills_path (L254)`, `src/usereq/cli.py:run_show (L4374)` |
 | **SRS-486** | `src/usereq/cli.py:provider_skills_root (L220)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)` |
 | **SRS-488** | `src/usereq/cli.py:run_show (L4374)` |
@@ -5283,8 +5284,8 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-532** | `src/usereq/cli.py:run_config_schema_command (L7110)` |
 | **SRS-536** | `src/usereq/config_cli.py:handle_unset (L1767)` |
 | **SRS-540** | `src/usereq/config_schema.py:_entry_fields (L396)` |
-| **SRS-550** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:verify_distribution_archives (L490)` |
-| **SRS-572** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:verify_distribution_archives (L490)` |
+| **SRS-550** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:verify_distribution_archives (L488)` |
+| **SRS-572** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:verify_distribution_archives (L488)` |
 | **SRS-581** | `src/usereq/cli.py:run_summarize (L5945)` |
 | **SRS-582** | `src/usereq/cli.py:run_summarize (L5945)` |
 | **SRS-584** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/config_schema.py:normalize_static_check_cmd_basename (L166)`, `src/usereq/config_schema.py:static_check_dir_scan_default (L184)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:entry_scan_by_dir (L664)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1911)` |
@@ -5292,7 +5293,7 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-587** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)` |
 | **SRS-588** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L961)`, `src/usereq/static_check.py:run_directory (L1529)`, `src/usereq/static_check.py:run_directories (L1543)`, `src/usereq/static_check.py:_directory_command (L1928)` |
 | **SRS-589** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L961)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L1011)`, `src/usereq/static_check.py:run_directory (L1529)`, `src/usereq/static_check.py:run_directories (L1543)`, `src/usereq/static_check.py:_directory_cwd (L1582)`, `src/usereq/static_check.py:_directory_command (L1928)`, `src/usereq/static_check.py:_directory_cwd (L1944)` |
-| **SRS-590** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/project_files.py:_matches_fixture_roots (L207)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L961)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L1011)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1596)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1911)`, `src/usereq/static_check.py:_directory_cwd (L1944)` |
+| **SRS-590** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/project_files.py:_matches_fixture_roots (L205)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L961)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L1011)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1596)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1911)`, `src/usereq/static_check.py:_directory_cwd (L1944)` |
 | **SRS-591** | `src/usereq/cli.py:run_files_static_check_cmd (L6377)` |
 | **SRS-592** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/static_check.py:run_directory (L1529)`, `src/usereq/static_check.py:run_directories (L1543)`, `src/usereq/static_check.py:_render_block (L1720)` |
 | **SRS-593** | `src/usereq/cli.py:run_config_schema_command (L7110)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
@@ -5416,17 +5417,17 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-811** | `src/usereq/cli.py:_top_level_flags_before_subcommand (L7812)` |
 | **SRS-812** | `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/static_check.py:filter_crate_evidence_lines (L336)`, `src/usereq/static_check.py:_execute (L1622)` |
 | **SRS-813** | `src/usereq/generate_markdown.py:_extract_python_comment_spans (L213)`, `src/usereq/generate_markdown.py:_extract_non_python_comment_spans (L303)`, `src/usereq/generate_markdown.py:extract_comment_spans (L488)`, `src/usereq/generate_markdown.py:find_satisfies_value_spans (L525)`, `src/usereq/generate_markdown.py:extract_satisfies_by_owner (L567)`, `src/usereq/generate_markdown.py:_add_symbol (L597)`, `src/usereq/generate_markdown.py:_format_compact_file_markdown (L676)`, `src/usereq/generate_markdown.py:_format_traceability_index (L736)`, `src/usereq/generate_markdown.py:generate_markdown (L756)`, `src/usereq/srs_tools.py:SrsRequirement (L127)`, `src/usereq/srs_tools.py:full_text (L147)`, `src/usereq/srs_tools.py:_is_pipe_table_row (L230)`, `src/usereq/srs_tools.py:parse_srs_text (L252)`, `src/usereq/srs_tools.py:_extract_satisfies_from_files (L701)`, `src/usereq/srs_tools.py:_record (L723)`, `src/usereq/srs_tools.py:diff_srs_against_git (L1034)` |
-| **SRS-814** | `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:run_git_check (L5296)`, `src/usereq/cli.py:_list_git_worktrees (L5410)`, `src/usereq/cli.py:run_git_wt_name (L5501)`, `src/usereq/cli.py:_worktree_path_exists_exact (L5556)`, `src/usereq/cli.py:run_git_wt_create (L5634)`, `src/usereq/cli.py:run_git_wt_delete (L5763)`, `src/usereq/project_files.py (file)`, `src/usereq/project_files.py:ProjectScanError (L46)`, `src/usereq/project_files.py:_is_absolute_or_drive_path (L56)`, `src/usereq/project_files.py:_probe_git_work_tree (L170)`, `src/usereq/project_files.py:collect_project_files (L223)`, `src/usereq/srs_tools.py:_walk_supported_files (L673)` |
+| **SRS-814** | `src/usereq/cli.py:_collect_source_files (L5088)`, `src/usereq/cli.py:run_git_check (L5296)`, `src/usereq/cli.py:_list_git_worktrees (L5410)`, `src/usereq/cli.py:run_git_wt_name (L5501)`, `src/usereq/cli.py:_worktree_path_exists_exact (L5556)`, `src/usereq/cli.py:run_git_wt_create (L5634)`, `src/usereq/cli.py:run_git_wt_delete (L5763)`, `src/usereq/project_files.py (file)`, `src/usereq/project_files.py:ProjectScanError (L46)`, `src/usereq/project_files.py:_is_absolute_or_drive_path (L56)`, `src/usereq/project_files.py:_probe_git_work_tree (L170)`, `src/usereq/project_files.py:collect_project_files (L221)`, `src/usereq/srs_tools.py:_walk_supported_files (L673)` |
 | **SRS-815** | `src/usereq/cli.py:_format_static_check_entry_spec (L6183)`, `src/usereq/cli.py:_ensure_language_state (L6201)`, `src/usereq/cli.py:_append_unique (L6237)`, `src/usereq/cli.py:_record_checker_invocations (L6249)`, `src/usereq/cli.py:_build_static_check_json_payload (L6273)`, `src/usereq/cli.py:run_files_static_check_cmd (L6377)`, `src/usereq/cli.py:run_project_static_check_cmd (L6595)`, `src/usereq/static_check.py:_build_command_checker (L849)`, `src/usereq/static_check.py:dispatch_static_check_for_file (L905)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L961)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L1011)`, `src/usereq/static_check.py:dispatch_static_check_config_file (L1062)`, `src/usereq/static_check.py:dispatch_static_check_for_crate (L1122)`, `src/usereq/static_check.py:dispatch_static_check_fallback_files (L1171)`, `src/usereq/static_check.py:__init__ (L1417)`, `src/usereq/static_check.py:__init__ (L1800)` |
 | **SRS-816** | `src/usereq/cli.py:_ensure_language_state (L6201)`, `src/usereq/cli.py:_build_static_check_json_payload (L6273)`, `src/usereq/cli.py:run_files_static_check_cmd (L6377)`, `src/usereq/cli.py:run_project_static_check_cmd (L6595)` |
 | **SRS-817** | `src/usereq/cli.py:run_workflow_state (L7479)`, `src/usereq/workflow_state.py (file)`, `src/usereq/workflow_state.py:_run_git_bytes (L27)`, `src/usereq/workflow_state.py:_resolve_git_root (L51)`, `src/usereq/workflow_state.py:_probe_head_state (L84)`, `src/usereq/workflow_state.py:_to_project_relative (L114)`, `src/usereq/workflow_state.py:_parse_porcelain_z (L136)`, `src/usereq/workflow_state.py:collect_workflow_state (L310)`, `src/usereq/workflow_state.py:format_workflow_state_text (L366)` |
 | **SRS-818** | `src/usereq/cli.py:run_workflow_state (L7479)`, `src/usereq/workflow_state.py (file)`, `src/usereq/workflow_state.py:_run_git_bytes (L27)`, `src/usereq/workflow_state.py:_compute_content_hash (L232)`, `src/usereq/workflow_state.py:collect_workflow_state (L310)`, `src/usereq/workflow_state.py:format_workflow_state_text (L366)` |
 | **SRS-819** | `src/usereq/cli.py:run_context (L7425)`, `src/usereq/srs_tools.py:load_prompts_version (L98)`, `src/usereq/srs_tools.py:build_project_context (L1422)` |
-| **SRS-820** | `src/usereq/catalog_check.py (file)`, `src/usereq/catalog_check.py:_normalize_version (L50)`, `src/usereq/catalog_check.py:_add_error (L153)`, `src/usereq/catalog_check.py:_validate_directory_entries (L168)`, `src/usereq/catalog_check.py:_validate_prompt_source_and_render (L247)`, `src/usereq/catalog_check.py:validate_catalog (L524)`, `src/usereq/catalog_check.py:format_catalog_check_text (L700)`, `src/usereq/cli.py:run_catalog_check (L7504)` |
-| **SRS-821** | `src/usereq/catalog_check.py (file)`, `src/usereq/catalog_check.py:_extract_frontmatter_entry (L63)`, `src/usereq/catalog_check.py:_yaml_double_quote_escape (L87)`, `src/usereq/catalog_check.py:_dry_render_skill_for_provider (L97)`, `src/usereq/catalog_check.py:_add_error (L153)`, `src/usereq/catalog_check.py:_validate_prompt_source_and_render (L247)`, `src/usereq/catalog_check.py:validate_catalog (L524)`, `src/usereq/catalog_check.py:format_catalog_check_text (L700)`, `src/usereq/cli.py:run_catalog_check (L7504)` |
+| **SRS-820** | `src/usereq/catalog_check.py (file)`, `src/usereq/catalog_check.py:_normalize_version (L50)`, `src/usereq/catalog_check.py:_add_error (L154)`, `src/usereq/catalog_check.py:_validate_directory_entries (L169)`, `src/usereq/catalog_check.py:_validate_prompt_source_and_render (L248)`, `src/usereq/catalog_check.py:validate_catalog (L525)`, `src/usereq/catalog_check.py:format_catalog_check_text (L701)`, `src/usereq/cli.py:run_catalog_check (L7504)` |
+| **SRS-821** | `src/usereq/catalog_check.py (file)`, `src/usereq/catalog_check.py:_extract_frontmatter_entry (L63)`, `src/usereq/catalog_check.py:_yaml_double_quote_escape (L87)`, `src/usereq/catalog_check.py:_dry_render_skill_for_provider (L97)`, `src/usereq/catalog_check.py:_add_error (L154)`, `src/usereq/catalog_check.py:_validate_prompt_source_and_render (L248)`, `src/usereq/catalog_check.py:validate_catalog (L525)`, `src/usereq/catalog_check.py:format_catalog_check_text (L701)`, `src/usereq/cli.py:run_catalog_check (L7504)` |
 | **SRS-822** | `src/usereq/cli.py:get_installed_skills_manifest_path (L142)`, `src/usereq/cli.py:_write_text_atomic (L3407)`, `src/usereq/cli.py:_read_installed_skills_manifest (L3455)`, `src/usereq/cli.py:_write_installed_skills_manifest (L3515)`, `src/usereq/cli.py:remove_generated_resources (L3967)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)` |
 | **SRS-823** | `src/usereq/cli.py:_is_managed_skill_dir (L3642)`, `src/usereq/cli.py:remove_generated_resources (L3967)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)` |
 | **SRS-824** | `src/usereq/cli.py:_extract_referenced_templates (L3542)`, `src/usereq/cli.py:_render_skill_document (L3585)`, `src/usereq/cli.py:run (L4704)`, `src/usereq/cli.py:VERBOSE (L4729)` |
 | **SRS-825** | `src/usereq/cli.py:_extract_referenced_templates (L3542)`, `src/usereq/cli.py:_render_skill_document (L3585)`, `src/usereq/cli.py:collect_skill_check_anomalies (L4166)`, `src/usereq/cli.py:run_check (L4295)` |
-| **SRS-828** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:_read_pyproject_metadata (L114)`, `src/usereq/archive_check.py:verify_distribution_archives (L490)`, `src/usereq/archive_check.py:format_archive_check_text (L634)`, `src/usereq/archive_check.py:_build_arg_parser (L663)`, `src/usereq/archive_check.py:main (L701)` |
-| **SRS-829** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:_normalize_version (L73)`, `src/usereq/archive_check.py:_normalize_dist_name (L86)`, `src/usereq/archive_check.py:_add_error (L96)`, `src/usereq/archive_check.py:_read_pyproject_metadata (L114)`, `src/usereq/archive_check.py:_sha256_bytes (L144)`, `src/usereq/archive_check.py:_collect_source_resources (L154)`, `src/usereq/archive_check.py:_verify_archive_resource_map (L300)`, `src/usereq/archive_check.py:_is_tracked_resource_subpath (L345)`, `src/usereq/archive_check.py:_verify_wheel (L362)`, `src/usereq/archive_check.py:_verify_sdist (L422)`, `src/usereq/archive_check.py:verify_distribution_archives (L490)`, `src/usereq/archive_check.py:format_archive_check_text (L634)`, `src/usereq/archive_check.py:_build_arg_parser (L663)`, `src/usereq/archive_check.py:main (L701)` |
+| **SRS-828** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:_read_pyproject_metadata (L114)`, `src/usereq/archive_check.py:verify_distribution_archives (L488)`, `src/usereq/archive_check.py:format_archive_check_text (L632)`, `src/usereq/archive_check.py:_build_arg_parser (L661)`, `src/usereq/archive_check.py:main (L699)` |
+| **SRS-829** | `src/usereq/archive_check.py (file)`, `src/usereq/archive_check.py:_normalize_version (L73)`, `src/usereq/archive_check.py:_normalize_dist_name (L86)`, `src/usereq/archive_check.py:_add_error (L96)`, `src/usereq/archive_check.py:_read_pyproject_metadata (L114)`, `src/usereq/archive_check.py:_sha256_bytes (L144)`, `src/usereq/archive_check.py:_collect_source_resources (L154)`, `src/usereq/archive_check.py:_verify_archive_resource_map (L300)`, `src/usereq/archive_check.py:_is_tracked_resource_subpath (L345)`, `src/usereq/archive_check.py:_verify_wheel (L360)`, `src/usereq/archive_check.py:_verify_sdist (L420)`, `src/usereq/archive_check.py:verify_distribution_archives (L488)`, `src/usereq/archive_check.py:format_archive_check_text (L632)`, `src/usereq/archive_check.py:_build_arg_parser (L661)`, `src/usereq/archive_check.py:main (L699)` |

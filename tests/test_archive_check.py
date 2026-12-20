@@ -45,11 +45,11 @@ def _write_synthetic_source_tree(source_root: Path, version: str = "0.82.0") -> 
 
     payloads: dict[str, bytes] = {}
     for fname in archive_check.CANONICAL_PROMPT_FILES:
-        content = f"# Prompt {fname}\nversion: 0.41.1\n".encode("utf-8")
+        content = f"# Prompt {fname}\nversion: 0.41.1\n".encode()
         (resources / "prompts" / fname).write_bytes(content)
         payloads[f"prompts/{fname}"] = content
     for fname in archive_check.CANONICAL_TEMPLATE_FILES:
-        content = f"# Template {fname}\nbody\n".encode("utf-8")
+        content = f"# Template {fname}\nbody\n".encode()
         (resources / "templates" / fname).write_bytes(content)
         payloads[f"templates/{fname}"] = content
 

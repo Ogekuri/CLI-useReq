@@ -28,7 +28,6 @@ SRS-751..SRS-767 (skill version metadata propagation and `check` subcommand).
 """
 
 import argparse
-from datetime import datetime
 import io
 import json
 import os
@@ -37,6 +36,7 @@ import shutil
 import subprocess  # nosec B404
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock, patch

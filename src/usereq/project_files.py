@@ -199,9 +199,7 @@ def _probe_git_work_tree(resolved_base: Path) -> bool | None:
             f"Failed to probe Git work-tree state in '{resolved_base}': {exc}"
         ) from exc
 
-    if proc.returncode == 0 and proc.stdout.strip().lower() == "true":
-        return True
-    return False
+    return proc.returncode == 0 and proc.stdout.strip().lower() == "true"
 
 
 def _matches_fixture_roots(

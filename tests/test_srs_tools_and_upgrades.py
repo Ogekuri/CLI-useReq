@@ -573,8 +573,8 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         rfc_errors = [e for e in report["errors"] if e["code"] == "SRS_MISSING_RFC2119"]
         assert [e["id"] for e in rfc_errors] == ["REQ-159"]  # nosec B101
 
-    def test_srs_lint_flags_all_13_requirements_template_placeholders(self, tmp_path: Path) -> None:
-        """! @brief Verify all 13 Requirements_Template.md placeholders and {{...}} are flagged while backticked `<path>` passes.
+    def test_srs_lint_flags_all_requirements_template_placeholders(self, tmp_path: Path) -> None:
+        """! @brief Verify all 16 Requirements_Template.md placeholders and {{...}} are flagged while backticked `<path>` passes.
         @satisfies SRS-805
         """
         tpl_path = cli.templates_dir() / "Requirements_Template.md"
@@ -582,7 +582,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         placeholder_errors = [
             e for e in tpl_report["errors"] if e["code"] == "SRS_UNFILLED_PLACEHOLDER"
         ]
-        assert len(placeholder_errors) == 13  # nosec B101
+        assert len(placeholder_errors) == 16  # nosec B101
 
         custom = tmp_path / "REQUIREMENTS.md"
         custom.write_text(
@@ -1052,10 +1052,10 @@ class TestUC6TablesLintIncludeFileAndTransactionalRollback:
             e["code"] == "SRS_NO_ACTIVE_REQUIREMENTS" for e in empty_report["errors"]
         )  # nosec B101
 
-        # 3. Template still yields exact 13 SRS_UNFILLED_PLACEHOLDER errors
+        # 3. Template yields exact 16 SRS_UNFILLED_PLACEHOLDER errors
         tpl_report = lint_srs_document(cli.templates_dir() / "Requirements_Template.md")
         tpl_ph = [e for e in tpl_report["errors"] if e["code"] == "SRS_UNFILLED_PLACEHOLDER"]
-        assert len(tpl_ph) == 13  # nosec B101
+        assert len(tpl_ph) == 16  # nosec B101
 
     def test_include_file_across_trace_impact_diff_renumber_containment_and_no_sibling_scan(
         self, tmp_path: Path
