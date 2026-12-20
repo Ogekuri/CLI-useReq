@@ -146,10 +146,10 @@ req --uninstall     # executes `uv tool uninstall cli-usereq` on Linux and clean
 
 ### Provider artifacts
 
-- `req install` — installs or updates the skills of the providers persisted in the configuration into user-level directories and prints a Unicode installation summary report (`Provider` / `Skills Installed` columns). Requires at least one enabled provider, otherwise an English error is printed and the exit code is 4. Skills are the only supported artifact type: prompts and agents are no longer installed.
-- `req uninstall` — reciprocal of `install`: removes the `req-*` skill artifacts of the configured providers from the user-level skills directories and prunes emptied skills roots.
-- `req show` — prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters); `--prj-base` is optional and resolves `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.conf` instead of the schema defaults.
-- `req check` — verifies the skills installed for the enabled providers against the packaged prompts and the running cli-usereq version and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only the anomalies: `MISSING` skills (no `SKILL.md` on disk) and `VERSION MISMATCH` skills whose front matter `version` differs from the packaged prompt `version` or whose `compatibility.cli-usereq` differs from the running version. It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported, and requires at least one enabled provider (exit code 4 otherwise). It requires neither `--prj-base` nor `--git-base`.
+- `req install` — validates and renders every discovered prompt (and all prompt-referenced templates as regular non-symlink files) strictly in memory before touching disk, then atomically writes `SKILL.md` files for the enabled providers under user-level directories, records managed skills per provider in `~/.config/cli-usereq/installed-skills.json`, prunes only obsolete `cli-usereq`-managed directories (preserving user-owned `req-*` directories such as `req-local`), and prints a Unicode installation summary report (`Provider` / `Skills Installed` columns). Any render, missing-template, symlink, or unmanaged-directory collision error aborts with zero files written; `install` never mutates `config.json` or `.usereq.conf`. Requires at least one enabled provider, otherwise an English error is printed and the exit code is 4. Skills are the only supported artifact type: prompts and agents are no longer installed.
+- `req uninstall [--all]` — reciprocal of `install`: removes only `cli-usereq`-managed `req-*` skill directories (those recorded in `~/.config/cli-usereq/installed-skills.json` or legacy canonical 17-skill regular non-symlink `SKILL.md` files with matching `name` and `cli-usereq` compatibility) for the configured providers — or across all supported providers with `--all` — preserving user-owned `req-*` directories such as `req-local`, never deleting symbolic links, pruning emptied non-symlink skills roots, and atomically updating `installed-skills.json`.
+- `req show` — prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters); `--prj-base` is optional and resolves `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.conf` strictly in memory instead of the schema defaults.
+- `req check` — verifies the skills installed for the enabled providers against the packaged prompts, templates, and the running cli-usereq version and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only anomalies in strict precedence order: `MISSING` (absent, non-regular, or symlinked `SKILL.md`), `VERSION MISMATCH` (front matter `version` or `compatibility.cli-usereq` mismatch), `MISSING TEMPLATE` (prompt-referenced packaged template absent, non-regular, or symlinked), and `CONTENT MISMATCH` (installed `SKILL.md` SHA-256 differs from expected rendered bytes). It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported, and requires at least one enabled provider (exit code 4 otherwise). It requires neither `--prj-base` nor `--git-base`.
 
 Skills are always installed into **user-level CLI configuration directories under your HOME** (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/config/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`); nothing is ever written into the project repository.
 
@@ -162,7 +162,12 @@ Configuration is split by storage scope between two files:
 
 Canonical keys: `docs-dir`, `tests-dir`, `src-dir`, `providers`, `static-check`, `auto-install`.
 
-Both configuration files persist all canonical parameters of their scope: whenever the program reads or writes `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.conf` and detects missing canonical parameters that have hardcoded/packaged defaults (`providers` and `auto-install` in the user-global file; `docs-dir`, `tests-dir`, `src-dir`, and all 20 canonical `static-check` languages in the project-local file), it persists those default values automatically while preserving all pre-existing stored values and any unknown top-level keys. Default-equal values are always persisted and `<prj-base>/.usereq.conf` is never deleted when values equal defaults. `--prj-base` and `--git-base` are never persisted in either file, and no legacy per-project configuration file is read or migrated.
+Configuration loading follows a strict **read-only in-memory / explicit-write persistence** model:
+
+- **Read-only commands** (`show`, `audit`, `check`, `context`, `workflow-state`, `--print`, `--info`, `--get`, `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`, `srs-lint`, `trace`, `srs-diff`, `impact`, and dry-run `srs-renumber`) resolve any missing canonical defaults (`providers` and `auto-install` globally; `docs-dir`, `tests-dir`, `src-dir`, and all 20 canonical `static-check` languages per project) **strictly in memory** without creating or rewriting `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.conf`. Invalid JSON or non-object root payloads are rejected with an error without creating or mutating either file.
+- **Explicit configuration-mutating commands** (`--enable`, `--disable`, `--enable-auto-install`, `--disable-auto-install`, `--write-config`, `--set`, `--unset`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, `--enable-static-check`, `--disable-static-check`, `--reset-static-check`) persist complete canonical defaults for their addressed scope while preserving all pre-existing stored values and any unknown top-level keys. Default-equal values are always persisted, writes are validated as a whole and persisted atomically, and `<prj-base>/.usereq.conf` is never deleted when values equal defaults.
+- **Project bootstrap (`init`)**: `req init --prj-base <P>` creates a minimal `.usereq.conf` and `REQUIREMENTS.md` template when absent; when `--force` is omitted, an existing `.usereq.conf` is preserved untouched and its configured `docs-dir` (along with `src-dir` and `tests-dir`) is respected when locating or seeding `REQUIREMENTS.md`.
+- `--prj-base` and `--git-base` are never persisted in either file, and no legacy per-project configuration file is read or migrated.
 
 ### Configuration commands
 
@@ -183,8 +188,8 @@ req --unset PATH             # restore the schema default or remove the addresse
 - Booleans, arrays, dictionaries, and sections require JSON text; plain strings are taken verbatim.
 - `--write-config` persists the schema default of every global-scoped canonical top-level parameter (`providers`, `auto-install`) missing from `~/.config/cli-usereq/config.json` without altering any stored value; it emits no stdout and exits with code 0 on success and 1 with an English stderr diagnostic on failure.
 - Storage routing of `--set` and `--unset`: global-scoped paths (`Configuration:providers`, `Configuration:auto-install`) are written to `~/.config/cli-usereq/config.json`; project-scoped paths (`Configuration:docs-dir`, `Configuration:tests-dir`, `Configuration:src-dir`, `Configuration:static-check`) are written to `<prj-base>/.usereq.conf` and require `--prj-base` (exit code 1 without it). A root-section `--set Configuration ...` or `--unset Configuration` addresses the project-local file when `--prj-base` is supplied and the user-global file otherwise, persisting only the keys of that scope.
-- `--print`, `--info`, and `--get` accept optional `--prj-base`: project-scoped parameters resolve from `<prj-base>/.usereq.conf` when it is supplied and from the schema defaults otherwise. `--print-raw` and `--write-config` address only the user-global file.
-- A missing configuration file or missing canonical parameters with hardcoded defaults are automatically persisted on read and write while preserving pre-existing values; complete files are not rewritten on read. Each write is validated as a whole and persisted atomically, so a rejected operation leaves stored values unchanged.
+- `--print`, `--info`, and `--get` are strictly read-only and accept optional `--prj-base`: missing files or missing canonical parameters resolve from schema defaults in memory without creating or rewriting either file. `--print-raw` and `--write-config` address only the user-global file.
+- Each write (`--set`, `--unset`, `--write-config`) is validated as a whole and persisted atomically, persisting complete canonical defaults for the target scope while preserving pre-existing and unknown keys; a rejected operation leaves stored values unchanged.
 - Valid payloads go to stdout, every diagnostic goes to stderr, and the exit code is 0 on success and 1 on failure.
 
 ### Project directories
@@ -250,7 +255,7 @@ req --prj-base <P> --reset-static-check          # reset all static-check langua
 - Disabling: `LANG=MODULE[,CMD[,PARAM...]]` removes the exact matching entry (disabling the language when its checkers list becomes empty); bare `LANG` persists `{"enabled": "disable", "checkers": []}` while preserving all other languages and project keys.
 - `--reset-static-check` takes no language arguments, requires `--prj-base`, replaces the entire `"static-check"` section in `<prj-base>/.usereq.conf` with the packaged defaults for all 20 canonical languages, preserves pre-existing non-`static-check` keys (`docs-dir`, `tests-dir`, `src-dir`, and unknown keys), and persists any missing canonical project defaults.
 
-Default static-check configuration (persisted for all 20 canonical languages whenever missing in `<prj-base>/.usereq.conf` or reset via `--reset-static-check`):
+Default static-check configuration (resolved in memory on read-only commands, and persisted for all 20 canonical languages on explicit project-configuration writes or reset via `--reset-static-check`):
 
 | Language | Default checkers |
 | --- | --- |
@@ -291,23 +296,27 @@ req audit    # audit static-check tool installation; --prj-base is optional
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
 - `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit and selects the project-local static-check configuration. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
 
-### Skills version check
+### Skills version and integrity check
 
 ```bash
-req check    # verify installed skill versions; no base argument
+req check    # verify installed skill versions, templates, and content parity; no base argument
 ```
 
 - Every installed `SKILL.md` carries the prompt `version` entry verbatim and a `compatibility.cli-usereq` entry holding the cli-usereq version that performed the installation: the `%%CLIUSEREQVERSION%%` token of each bundled prompt is replaced with the running version by `install`, the implicit installation flow, and the post-`--upgrade` auto-install, while the prompt `version` entry is copied unaltered.
-- `req check` loads the enabled providers from `~/.config/cli-usereq/config.json` and evaluates every packaged prompt and enabled provider pair, ordered by prompt name then provider name, against `{skills root}/req-<prompt>/SKILL.md`.
-- The single `Skills Check` table lists one row per anomaly with the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` columns. `Status` is `MISSING` when the `SKILL.md` file is absent (`Installed` renders `-`) or `VERSION MISMATCH` when the installed `version` or `compatibility.cli-usereq` value differs from the packaged prompt `version` or the running cli-usereq version. Version cells render as `<version> (cli-usereq <version>)`.
+- `req check` loads the enabled providers from `~/.config/cli-usereq/config.json` (read-only) and evaluates every packaged prompt and enabled provider pair, ordered by prompt name then provider name, against `{skills root}/req-<prompt>/SKILL.md`.
+- The single `Skills Check` table lists one row per anomaly with the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` columns, evaluated in strict precedence order:
+  1. `MISSING` — `SKILL.md` (or its skill directory) is absent, non-regular, or a symbolic link (`Installed` renders `-`, `Expected` renders `<version> (cli-usereq <version>)`).
+  2. `VERSION MISMATCH` — installed `version` or `compatibility.cli-usereq` differs from the packaged prompt `version` or running cli-usereq version (`Installed` and `Expected` render `<version> (cli-usereq <version>)`).
+  3. `MISSING TEMPLATE` — any template referenced by the packaged prompt under the installation's `templates` directory is absent, non-regular, or a symbolic link (`Installed` renders `-`, `Expected` lists the missing template filenames).
+  4. `CONTENT MISMATCH` — installed `SKILL.md` SHA-256 digest differs from the expected rendered bytes (`Installed` and `Expected` render `sha256:<12hex>`).
 - Exit code is 0 when every skill is present and conforming (`(none)` is printed instead of the table) and 1 when at least one anomaly is reported; without an enabled provider an English error is printed and the exit code is 4.
 
 ## Command Reference
 
 `req` can be run from any directory. Two path arguments drive location resolution:
 
-- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `git-wt-create`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, and the project-scan subcommands `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`), for the static-check configuration flags (`--enable-static-check`, `--disable-static-check`, `--reset-static-check`), and for `--set`/`--unset` on project-scoped paths; the `install` subcommand neither requires nor accepts it, while `audit`, `show`, `--print`, `--info`, and `--get` accept it as optional context.
-- `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); not required by any analysis subcommand.
+- `--prj-base <project-folder>` — mandatory for commands that read or write project files (`docs-check`, `git-wt-create`, `set-docs-dir`, `set-src-dir`, `set-tests-dir`, the project-scan subcommands `tokens`, `summarize`, `references`, `compress`, `find`, `static-check`, `files-static-check`, and the workflow/SRS subcommands `context`, `init`, `workflow-state`, `srs-lint`, `trace`, `srs-diff`, `impact`, `srs-renumber`), for the static-check configuration flags (`--enable-static-check`, `--disable-static-check`, `--reset-static-check`), and for `--set`/`--unset` on project-scoped paths; `install`, `uninstall`, `check`, and `catalog-check` do not require `--prj-base`, while `audit`, `show`, `--print`, `--info`, and `--get` accept it as optional read-only context.
+- `--git-base <git-repository-folder>` — mandatory for the git subcommands (`git-check`, `git-wt-name`, `git-wt-create`, `git-wt-delete`); optional on `context` and not required by any analysis or SRS subcommand.
 - `--prj-base` and `--git-base` are never persisted in `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.conf`.
 - The configuration commands `--print`, `--info`, `--print-raw`, `--write-config`, and `--get` require neither base argument; `--set` and `--unset` require `--prj-base` exactly for project-scoped paths; paths are resolved from the configuration schema, not from a project.
 
@@ -321,19 +330,25 @@ The analysis commands are bare subcommands (no `--` prefix); the project-scan on
 | `files-summarize FILE [FILE ...]` | Generate LLM reference markdown for the given files |
 | `files-compress FILE [FILE ...]` | Generate compressed output for the given files (lines prefixed with original `<n>:` line numbers) |
 | `files-find TAG PATTERN FILE [FILE ...]` | Find and extract specific constructs from the given files (as-is code, lines prefixed with original `<n>:` line numbers) |
-| `files-static-check --prj-base P FILE [FILE ...]` | Run static analysis on the given files |
+| `files-static-check --prj-base P [--json] FILE [FILE ...]` | Run static analysis on the given files |
 | `tokens --prj-base P` | Count tokens/chars for canonical docs (`REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`) in configured `docs-dir` |
-| `summarize --prj-base P` | Reference markdown for source files selected by `git ls-files --cached --others --exclude-standard` under configured `src-dir` |
-| `references --prj-base P` | Execute `summarize` on the same project selection and overwrite `REFERENCES.md` in configured `docs-dir` with its captured output; prints `success` |
+| `summarize --prj-base P [--detail full\|compact] [--trace-index]` | Reference markdown for source files selected by `git ls-files --cached --others --exclude-standard` under configured `src-dir` |
+| `references --prj-base P [--detail full\|compact] [--trace-index]` | Execute `summarize` on the same project selection and overwrite `REFERENCES.md` in configured `docs-dir` with its captured output; prints `success` |
 | `compress --prj-base P` | Compressed output for the same project selection (lines prefixed with original `<n>:` line numbers) |
 | `find --prj-base P TAG PATTERN` | Extract constructs from the same project selection (as-is code, lines prefixed with original `<n>:` line numbers) |
-| `static-check --prj-base P` | Static analysis on `src-dir` + `tests-dir` selections (excluding `fixtures/`) |
+| `static-check --prj-base P [--changed] [--since REF] [--lang LANG] [--json]` | Static analysis on `src-dir` + `tests-dir` selections (excluding `fixtures/`) |
 
 Notes:
 
 - `files-compress`, `compress`, `files-find`, and `find` always prefix code lines with `<n>:` original source line numbers; no option is needed or available (`--enable-line-numbers` is not accepted). `compress`/`files-compress` strip comments and blank lines; `find`/`files-find` emit extracted construct code as-is, preserving comments.
-- `files-static-check` and `static-check` exit with code 0 when all executed checks pass, when no configured checker is available on `PATH`, or when no source file is selected, and 1 when at least one executed checker fails. Every executed invocation prints the full command line (for example `pyright --outputjson /abs/path/file.py` or `ruff check --exclude <fixtures> /abs/root`), followed by the checker output and one blank line.
-- `static-check` includes files from both `src-dir` and `tests-dir`; if `tests-dir` is missing or invalid, test-directory inclusion is skipped without error.
+- In default text mode, `files-static-check` and `static-check` exit with code 0 when all executed checks pass, when no configured checker is available on `PATH`, or when no source file is selected, and 1 when at least one executed checker fails. Every executed invocation prints the full command line (for example `pyright --outputjson /abs/path/file.py` or `ruff check --exclude <fixtures> /abs/root`), followed by the checker output and one blank line. When an unfiltered project contains zero supported source or test files, `static-check` emits a neutral plain-text status (`[STATUS]: SUCCESS` / `[STATIC_CHECK_RESULT]: NO_SOURCE_CODE_DETECTED`) and `references` emits `[STATUS]: NO_SOURCE_CODE_DETECTED` / `[FILE_CONTENT]: EMPTY_REFERENCES` without override wrappers.
+- With `--json`, `static-check --json` and `files-static-check --json` emit one `schema_version` `1` JSON payload on stdout (`command`, `status`, `prj_base`, `filters`, `candidate_file_count`, `selected_file_count`, `executed_checker_count`, `languages`, `reasons`, `raw_exit_code`, `effective_exit_code`) enforcing a 5-state `status` contract while leaving text mode unchanged:
+  - `NO_SOURCE_CODE_DETECTED` (exit `0`) — `static-check` when the unfiltered project has zero supported source/test files;
+  - `EMPTY_SELECTION` (exit `0`) — when `--changed`, `--since`, `--lang`, or explicit file arguments select zero supported files;
+  - `PASS` (exit `0`) — all selected languages ran checkers and passed;
+  - `FAIL` (exit `1`) — at least one executed checker failed;
+  - `INCOMPLETE` (exit `2`) — selected files exist and at least one selected language ran zero checkers (disabled language, no configured checkers, or all configured checkers unavailable on `PATH`).
+- `static-check` includes files from both `src-dir` and `tests-dir`; if `tests-dir` is missing or invalid, test-directory inclusion is skipped without error. `--changed` restricts the scan to files modified relative to `HEAD` (staged, unstaged, untracked), `--since REF` restricts to files modified since git `REF`, and repeatable `--lang LANG` filters by language.
 
 #### Supported &lt;TAG&gt; in `find` commands
 
@@ -358,13 +373,35 @@ Notes:
 - **Zig**: FUNCTION, STRUCT, ENUM, UNION, CONSTANT, VARIABLE, IMPORT
 - **Elixir**: MODULE, FUNCTION, PROTOCOL, IMPL, STRUCT, IMPORT
 
+### Workflow, SRS, and catalog subcommands
+
+Protocol `"1"` deterministic subcommands provide structured inspection, validation, and refactoring for requirements-driven workflows (all read-only commands resolve missing defaults strictly in memory):
+
+| Subcommand | Purpose |
+| --- | --- |
+| `context --prj-base P [--git-base G] [--json]` | Emit resolved project context (`prj_base`, `git_base`, `docs_dir`, `src_dirs`, `tests_dir`, `templates_dir`, `guidelines_dir`, detected `languages`, `docs_files`, `source_file_count`) plus `cli_version`, normalized `prompts_version`, and `workflow_protocols` (`["1"]`) |
+| `init --prj-base P [--docs-dir DIR] [--src-dir DIR ...] [--tests-dir DIR] [--force] [--json]` | Bootstrap a minimal `.usereq.conf`, `docs-dir`, and `REQUIREMENTS.md` template; preserves an existing `.usereq.conf` and its `docs-dir` (plus `src-dir`/`tests-dir`) when `--force` is omitted |
+| `workflow-state --prj-base P [--json]` | Read-only Git state snapshot (`schema_version: 1`) using NUL-delimited Git porcelain and HEAD probes (`branch`, `head_state`, `head_commit`, `is_clean`), deterministic length/NUL-framed SHA-256 `content_hash` over all non-ignored contained working-tree files under `--prj-base`, and sorted project-relative `staged`, `unstaged`, `untracked`, `deleted`, and `renamed` inventories (fails closed outside Git) |
+| `catalog-check --source DIR [--tag TAG] [--json]` | Offline, zero-write structural validator and 7-provider in-memory dry-renderer for a prompt/template catalog (`prompts/` and `templates/`); requires neither `--prj-base` nor network access |
+| `srs-lint --prj-base P [--max-words N] [--json]` | Deterministically validate `REQUIREMENTS.md` (H1 title, duplicate IDs, RFC 2119 keywords, banned `shall`, parent-attached Markdown tables, unfilled `{{TODO: ...}}` and template placeholders, empty SRS documents with zero active requirements, broken internal cross-references, word-count threshold, ID monotonicity, empty leaf sections) |
+| `trace --prj-base P [--summary] [--include-file PATH]... [--json]` | Build a bidirectional SRS traceability matrix mapping `REQUIREMENTS.md` IDs to `@satisfies` tags across `src-dir`, `tests-dir`, and repeatable `--include-file` paths |
+| `srs-diff --prj-base P [--base REF] [--include-file PATH]... [--json]` | Diff `REQUIREMENTS.md` (including parent-attached Markdown tables) against a git ref (default `HEAD`) and list impacted source, test, and `--include-file` symbols |
+| `impact --prj-base P REQ_ID [REQ_ID ...] [--include-file PATH]... [--json]` | Report requirement details (including parent-attached tables) and linked source, test, and `--include-file` symbols |
+| `srs-renumber --prj-base P [--apply] [--update-code] [--include-file PATH]... [--preserve-prefixes \| --no-preserve-prefixes] [--json]` | Deterministically renumber `REQUIREMENTS.md` IDs and internal cross-references (dry-run by default), optionally updating `@satisfies` tags in `src-dir`, `tests-dir`, and `--include-file` paths with transactional rollback of all touched files on write failure |
+
+Notes:
+
+- Repeatable `--include-file <PATH>` on `trace`, `srs-diff`, `impact`, and `srs-renumber` accepts project-relative supported files outside `src-dir` and `tests-dir` (enforcing strict `--prj-base` containment).
+- `srs-lint`, `srs-diff`, `impact`, and `srs-renumber` treat contiguous Markdown pipe tables immediately attached to a requirement bullet as part of that parent requirement (validating placeholders inside table rows and detecting table edits in diffs).
+- `catalog-check` validates all 17 canonical prompts and 5 canonical templates as non-symlink regular files, checks YAML frontmatter, uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`, canonical install tokens only (`%%ARGS%%`, `%%TEMPLATE_PATH%%`, `%%CLIUSEREQVERSION%%`), and zero `%%...%%` in templates, and dry-renders every prompt across all 7 providers verifying `name: req-<stem>`, zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}` placeholders. With `--json`, it emits a `schema_version: 1` report containing a sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0` when valid, `1` on errors).
+
 ### Git and docs subcommands
 
 - `git-check` — verify clean working tree and valid HEAD in the `--git-base` repository (requires `--git-base`).
 - `docs-check` — verify existence of `REQUIREMENTS.md`, `WORKFLOW.md`, and `REFERENCES.md` in the configured `docs-dir` (requires `--prj-base`).
-- `git-wt-name` — print a standardized worktree name `useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>` (requires `--git-base`).
-- `git-wt-create WT_NAME` — create an isolated git worktree and branch with the given name under the `--git-base` repository; copies `.venv` and `node_modules` from `--prj-base` into the new worktree when they exist (requires both `--git-base` and `--prj-base`).
-- `git-wt-delete WT_NAME` — force-remove the exact target worktree and branch by name (requires `--git-base`).
+- `git-wt-name` — print a collision-probed standardized worktree name `useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>-<6HEX>` (requires `--git-base`).
+- `git-wt-create WT_NAME [--json]` — create an isolated git worktree and branch with the given name under the `--git-base` repository, enforcing strict `--prj-base` containment inside `--git-base`, pre-checking branch/path/worktree collisions, copying `.venv` and `node_modules` from `--prj-base` into the matching relative path when present, and rolling back only objects created in the call on failure (requires both `--git-base` and `--prj-base`). With `--json`, emits `schema_version` `1` worktree metadata (`wt_name`, `git_base`, `prj_base`, `wt_git_base`, `wt_prj_base`, `rel_prj_path`, `branch`, `base_commit`).
+- `git-wt-delete WT_NAME` — hardened removal of the exact target worktree and branch by name (requires `--git-base`): queries parsed porcelain worktree records fail-closed, refuses deleting the main worktree, requires the worktree to be checked out on `refs/heads/<WT_NAME>`, and never executes `git branch -D` if `git worktree remove` fails.
 
 ### Other flags
 
@@ -461,9 +498,11 @@ Requirements-driven projects keep their normative documentation under the config
 
 - `scripts/cli-usereq.sh` runs the CLI via `uv run cli-usereq` from the repository root, forwarding all user arguments unchanged.
 - `scripts/test-install.sh` performs an isolated-HOME smoke installation (`--enable pi` + `install`).
-- `scripts/prompts-update.sh` synchronizes the bundled prompts and document templates from the upstream [Ogekuri/CLI-Prompts](https://github.com/Ogekuri/CLI-Prompts) releases into `src/usereq/resources/prompts` and `src/usereq/resources/templates`, and persists the release version marker.
-- `scripts/build.sh` performs a clean release build into `dist/`: it verifies `uv` and `git`, removes non-tracked and old-version `dist/` entries, builds the sdist and wheel with the frozen lockfile, prunes build intermediates, and prints the artifact and cleanup summary.
-- `scripts/pre-release-check.sh` runs the release gate in order: environment, worktree cleanliness (skippable with `--allow-dirty`), the system-installed `cli-usereq` pre-flight static check, `uv sync --frozen`, a temporary-directory sdist/wheel build, `static-check`, and `uv run pytest`, cleaning every generated intermediate on exit.
+- `scripts/prompts-update.sh` is a **manual maintainer-only** script (never run by CI or release workflows) that synchronizes bundled prompts and document templates from the upstream [Ogekuri/CLI-Prompts](https://github.com/Ogekuri/CLI-Prompts) repository into `src/usereq/resources/prompts` and `src/usereq/resources/templates`, and updates `src/usereq/resources/prompts-version.txt`. It verifies target-path cleanliness while preserving unrelated working-tree edits, resolves the latest canonical release strictly from GitHub `releases/latest` JSON (rejecting draft, prerelease, or non-canonical tags with zero fallback), routes logs to `stderr`, validates the checked-out upstream catalog pre-swap via `catalog-check --source <clone>/src --tag <tag> --json`, and backs up all three target paths with an `EXIT`-trap rollback that restores exact files, absences, and git index state on any failure before commit succeeds.
+- `src/usereq/archive_check.py` is a stdlib-only archive parity verifier with zero relative imports runnable both as `python3 -m usereq.archive_check` and bare `python3 src/usereq/archive_check.py --dist-dir DIR --source-root ROOT [--version VER] [--json]`. It verifies exact versioned wheel (`*.whl`) and sdist (`*.tar.gz`) counts and byte-for-byte SHA-256 parity of all 17 canonical prompts, 5 canonical templates, and `prompts-version.txt` against `src/usereq/resources/`.
+- `scripts/build.sh` performs a clean release build into `dist/`: it verifies `uv` and `git`, removes non-tracked and old-version `dist/` entries, builds the sdist and wheel with the frozen lockfile, prunes build intermediates, verifies archive inventory and bundled-resource parity via `python -m usereq.archive_check`, and prints the artifact and cleanup summary.
+- `scripts/pre-release-check.sh` runs the release gate in order: environment, worktree cleanliness (skippable with `--allow-dirty`), the system-installed `cli-usereq` pre-flight static check, `uv sync --frozen`, a temporary-directory sdist/wheel build verified by `usereq.archive_check`, `static-check`, and `uv run pytest`, cleaning every generated intermediate on exit.
+- `.github/workflows/release-pypi.yml` runs bare `python3 src/usereq/archive_check.py` against pre-built `dist/` artifacts before build-provenance attestation, GitHub Release creation, and master-only PyPI publication via OIDC trusted publishing.
 - `uv.lock` is the canonical dependency lockfile for execution, build, development, testing, and static analysis.
 
 ## Note on Git usage
@@ -474,7 +513,7 @@ This section describes the Git behavior when executing the commands provided by 
   - Execute commands from a working branch (not in detached HEAD).
   - Preferably, the working tree should be clean: avoid unintended changes in the repository before starting the scripts.
   - Save all files and verify that you are in the correct project directory.
-  - **IMPORTANT:** `useReq/req` stores provider configuration in the user-global file `~/.config/cli-usereq/config.json` and project directory/static-check configuration in the project-local file `<prj-base>/.usereq.conf` (all canonical defaults are persisted when missing while preserving pre-existing values).
+  - **IMPORTANT:** `useReq/req` stores provider configuration in the user-global file `~/.config/cli-usereq/config.json` and project directory/static-check configuration in the project-local file `<prj-base>/.usereq.conf`. Read-only commands resolve missing canonical defaults strictly in memory without creating or modifying either file; explicit configuration-mutating commands persist complete scope defaults while preserving pre-existing and unknown keys.
 
 - What the scripts do to the repository:
   - The scripts may modify, create, or remove files in the working tree (files on disk).
