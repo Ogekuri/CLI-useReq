@@ -117,3 +117,32 @@ class TestGenerateMarkdown:
         finally:
             for path in files:
                 os.unlink(path)
+
+    def test_fail_closed_on_unreadable_or_failing_file_even_without_verbose(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        """! @brief Fail closed with stderr diagnostic when any supported existing file fails read/analysis.
+        @satisfies SRS-709
+        """
+        from usereq.source_analyzer import SourceAnalyzer
+
+        good = tmp_path / "good.py"
+        bad = tmp_path / "bad.py"
+        good.write_text("def ok():\n    return 1\n", encoding="utf-8")
+        bad.write_text("def broken():\n    return 2\n", encoding="utf-8")
+
+        real_analyze = SourceAnalyzer.analyze
+
+        def _failing_analyze(self_analyzer, filepath: str, language: str):
+            if os.path.basename(filepath) == "bad.py":
+                raise PermissionError("cannot read bad.py")
+            return real_analyze(self_analyzer, filepath, language)
+
+        monkeypatch.setattr(SourceAnalyzer, "analyze", _failing_analyze)
+
+        with pytest.raises(ValueError, match="Failed to analyze 1 source file"):
+            generate_markdown([str(good), str(bad)], verbose=False)
+
+        captured = capsys.readouterr()
+        assert "FAIL" in captured.err  # nosec B101
+        assert "bad.py" in captured.err  # nosec B101

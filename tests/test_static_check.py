@@ -1806,8 +1806,10 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
             os.chdir(str(self.tmp))
             with (
                 patch("shutil.which", return_value="/usr/bin/pyright"),
-                patch("subprocess.run", return_value=mock_result),
-                patch("subprocess.check_output", return_value="src/bad.py\n"),
+                patch(
+                    "subprocess.run",
+                    side_effect=self._checker_result_passthrough(mock_result),
+                ),
                 patch("builtins.print"),
             ):
                 rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
@@ -1817,11 +1819,8 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
 
     def test_static_check_no_source_files_emits_empty_directive(self) -> None:
         """!
-        @brief static-check prints the canonical empty-static-check payload and exits 0 on
-          zero selected source files (SRS-614, SRS-615).
-        @details Replaces the removed ReqError-on-empty-selection behavior: the selection is
-          empty in an initialized repository without supported source files, so the command
-          MUST succeed with the SRS-615 payload markers on stdout.
+        @brief static-check prints the neutral empty-project payload without system-directive wrappers and exits 0.
+        @satisfies SRS-614, SRS-615, SRS-616
         """
         from usereq import cli
 
@@ -1838,6 +1837,75 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         stdout_payload = mock_stdout.getvalue()
         self.assertIn("[STATUS]: SUCCESS", stdout_payload)
         self.assertIn("[STATIC_CHECK_RESULT]: NO_SOURCE_CODE_DETECTED", stdout_payload)
+        self.assertIn(
+            "No supported source files were detected in the configured project directories.",
+            stdout_payload,
+        )
+        for forbidden in (
+            "<system_directive>",
+            "</system_directive>",
+            "[CONTEXT_UPDATE]",
+            "[AGENT_INSTRUCTIONS]",
+        ):
+            self.assertNotIn(forbidden, stdout_payload)
+
+    def test_static_check_lang_filter_empty_does_not_emit_no_source_code_detected(
+        self,
+    ) -> None:
+        """!
+        @brief --lang filtering a non-empty project to zero files emits a neutral filter-empty line without NO_SOURCE_CODE_DETECTED.
+        @satisfies SRS-614, SRS-616, SRS-617
+        """
+        from usereq import cli
+
+        _make_temp_file(self.tmp / "src", "app.py")
+        self._write_config({})
+        with patch("sys.stdout", new_callable=StringIO) as mock_stdout:
+            rc = cli.main(
+                ["static-check", "--prj-base", str(self.tmp), "--lang", "rust"]
+            )
+        self.assertEqual(rc, 0)
+        stdout_payload = mock_stdout.getvalue()
+        self.assertEqual(
+            stdout_payload.strip(),
+            "No source files matched --lang filter (Rust).",
+        )
+        self.assertNotIn("NO_SOURCE_CODE_DETECTED", stdout_payload)
+        self.assertNotIn("<system_directive>", stdout_payload)
+
+    def test_static_check_fails_closed_on_git_ls_files_error_inside_git_repo(
+        self,
+    ) -> None:
+        """!
+        @brief Inside a Git repository, git ls-files failure raises a scan error instead of walking or emitting empty status.
+        @satisfies SRS-181, SRS-814
+        """
+        import subprocess as _sp  # nosec B404
+
+        from usereq import cli
+
+        _make_temp_file(self.tmp / "src", "app.py")
+        self._write_config({})
+        real_run = _sp.run
+
+        def _fail_ls_files(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and "ls-files" in cmd:
+                failed = MagicMock()
+                failed.returncode = 128
+                failed.stdout = b""
+                failed.stderr = b"fatal: index corrupted"
+                return failed
+            return real_run(cmd, *args, **kwargs)
+
+        with (
+            patch("subprocess.run", side_effect=_fail_ls_files),
+            patch("sys.stdout", new_callable=StringIO) as mock_stdout,
+            patch("sys.stderr", new_callable=StringIO) as mock_stderr,
+        ):
+            rc = cli.main(["static-check", "--prj-base", str(self.tmp)])
+        self.assertEqual(rc, 1)
+        self.assertNotIn("NO_SOURCE_CODE_DETECTED", mock_stdout.getvalue())
+        self.assertIn("git ls-files failed", mock_stderr.getvalue())
 
     def test_static_check_requires_prj_base(self) -> None:
         """static-check requires the mandatory --prj-base argument (SRS-396, SRS-410)."""

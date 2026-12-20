@@ -1097,10 +1097,8 @@ class TestSummarizeCommand:
     def test_summarize_without_source_files_emits_empty_directive(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        """SRS-581/SRS-582/SRS-583: empty source selection prints the empty-references directive.
-
-        expected_output: exit code 0 and stdout equal to EMPTY_REFERENCES_DIRECTIVE plus one
-        trailing newline, with no files-structure or source mapping content.
+        """! @brief Verify neutral empty-references payload without system-directive wrappers.
+        @satisfies SRS-581, SRS-582, SRS-583
         """
         src = repo_temp_dir / "empty_src"
         src.mkdir()
@@ -1114,6 +1112,19 @@ class TestSummarizeCommand:
         assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         assert captured.out == cli_module.EMPTY_REFERENCES_DIRECTIVE + "\n"  # nosec B101
+        assert "[STATUS]: NO_SOURCE_CODE_DETECTED" in captured.out  # nosec B101
+        assert "[FILE_CONTENT]: EMPTY_REFERENCES" in captured.out  # nosec B101
+        assert (
+            "No supported source files were detected in the configured project directories."
+            in captured.out
+        )  # nosec B101
+        for forbidden in (
+            "<system_directive>",
+            "</system_directive>",
+            "[CONTEXT_UPDATE]",
+            "[AGENT_INSTRUCTIONS]",
+        ):
+            assert forbidden not in captured.out  # nosec B101
         assert "# Files Structure" not in captured.out  # nosec B101
         assert captured.err == ""  # nosec B101
 
@@ -1482,11 +1493,8 @@ class TestReferencesCommand:
     def test_references_empty_selection_writes_empty_directive(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        """SRS-708/SRS-712: zero-source selection writes the empty-references payload.
-
-        expected_output: exit code 0, stdout equal to "success\n", and
-        REFERENCES.md equal to EMPTY_REFERENCES_DIRECTIVE with one trailing
-        newline.
+        """! @brief Verify references writes neutral empty-references payload and exits 0.
+        @satisfies SRS-581, SRS-582, SRS-708, SRS-711, SRS-712
         """
         src = repo_temp_dir / "empty_src"
         src.mkdir()
@@ -1503,6 +1511,13 @@ class TestReferencesCommand:
         assert captured.out == "success\n"  # nosec B101
         written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
         assert written == cli_module.EMPTY_REFERENCES_DIRECTIVE + "\n"  # nosec B101
+        for forbidden in (
+            "<system_directive>",
+            "</system_directive>",
+            "[CONTEXT_UPDATE]",
+            "[AGENT_INSTRUCTIONS]",
+        ):
+            assert forbidden not in written  # nosec B101
 
     def test_references_overwrites_existing_references_file(
         self, capsys, repo_temp_dir, monkeypatch
@@ -2346,3 +2361,155 @@ class TestLegacyAnalysisFlagsRejected:
         assert (  # nosec B101
             "invalid choice" in parser_error or "unrecognized arguments" in parser_error
         )
+
+
+class TestReferencesAtomicityFailClosedAndContainment:
+    """! @brief Tests for fail-closed summarize/references, atomic REFERENCES.md, and containment.
+    @satisfies SRS-181, SRS-392, SRS-396, SRS-583, SRS-705, SRS-706, SRS-707, SRS-709, SRS-711, SRS-712, SRS-814
+    """
+
+    def test_references_preserves_existing_file_when_source_file_unreadable(
+        self, capsys, repo_temp_dir, monkeypatch
+    ):
+        """! @brief Unreadable source file fails closed and leaves existing REFERENCES.md intact.
+        @satisfies SRS-705, SRS-706, SRS-709, SRS-711, SRS-712
+        """
+        src = repo_temp_dir / "src"
+        src.mkdir()
+        good_file = src / "good.py"
+        bad_file = src / "unreadable.py"
+        good_file.write_text("def ok():\n    return 1\n", encoding="utf-8")
+        bad_file.write_text("def broken():\n    return 2\n", encoding="utf-8")
+        docs = repo_temp_dir / "docs"
+        docs.mkdir()
+        prior = "# Prior References\nkeep me verbatim\n"
+        refs_path = docs / "REFERENCES.md"
+        refs_path.write_text(prior, encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "docs", "tests-dir": "tests", "src-dir": ["src"]}),
+            encoding="utf-8",
+        )
+
+        from usereq.source_analyzer import SourceAnalyzer
+
+        real_analyze = SourceAnalyzer.analyze
+
+        def _fail_on_bad(self_analyzer, filepath: str, language: str):
+            if Path(filepath).name == "unreadable.py":
+                raise PermissionError("simulated permission denied")
+            return real_analyze(self_analyzer, filepath, language)
+
+        monkeypatch.setattr(SourceAnalyzer, "analyze", _fail_on_bad)
+
+        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+
+        assert rc == 1  # nosec B101
+        captured = capsys.readouterr()
+        assert "success" not in captured.out  # nosec B101
+        assert "FAIL" in captured.err  # nosec B101
+        assert refs_path.read_text(encoding="utf-8") == prior  # nosec B101
+
+    def test_references_atomic_replace_failure_preserves_prior_and_cleans_temp(
+        self, capsys, repo_temp_dir, monkeypatch
+    ):
+        """! @brief Failing os.replace preserves prior REFERENCES.md, cleans temp file, and avoids printing success.
+        @satisfies SRS-706, SRS-707, SRS-709, SRS-711
+        """
+        src = repo_temp_dir / "src"
+        src.mkdir()
+        (src / "mod.py").write_text("def alpha():\n    return 1\n", encoding="utf-8")
+        docs = repo_temp_dir / "docs"
+        docs.mkdir()
+        prior = "# Previous REFERENCES\n"
+        refs_path = docs / "REFERENCES.md"
+        refs_path.write_text(prior, encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "docs", "tests-dir": "tests", "src-dir": ["src"]}),
+            encoding="utf-8",
+        )
+
+        def _boom_replace(_src, _dst):
+            raise OSError("simulated atomic replace failure")
+
+        monkeypatch.setattr(os, "replace", _boom_replace)
+
+        rc = main(["references", "--prj-base", str(repo_temp_dir)])
+
+        assert rc == 1  # nosec B101
+        captured = capsys.readouterr()
+        assert "success" not in captured.out  # nosec B101
+        assert "failed to write REFERENCES.md" in captured.err  # nosec B101
+        assert refs_path.read_text(encoding="utf-8") == prior  # nosec B101
+        leftover_tmps = list(docs.glob(".REFERENCES.md.*.tmp"))
+        assert leftover_tmps == []  # nosec B101
+
+    def test_references_rejects_symlink_and_directory_targets_and_escaping_docs_dir(
+        self, capsys, repo_temp_dir, tmp_path
+    ):
+        """! @brief Rejects symlink REFERENCES.md, directory REFERENCES.md, and escaping docs-dir (exit 5).
+        @satisfies SRS-392, SRS-706, SRS-709, SRS-712
+        """
+        src = repo_temp_dir / "src"
+        src.mkdir()
+        (src / "mod.py").write_text("def beta():\n    return 1\n", encoding="utf-8")
+        docs = repo_temp_dir / "docs"
+        docs.mkdir()
+        (repo_temp_dir / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "docs", "tests-dir": "tests", "src-dir": ["src"]}),
+            encoding="utf-8",
+        )
+
+        outside_target = tmp_path / "outside_refs.md"
+        outside_target.write_text("OUTSIDE_SENTINEL\n", encoding="utf-8")
+        refs_link = docs / "REFERENCES.md"
+        refs_link.symlink_to(outside_target)
+
+        rc_symlink = main(["references", "--prj-base", str(repo_temp_dir)])
+        assert rc_symlink != 0  # nosec B101
+        out_symlink = capsys.readouterr()
+        assert "success" not in out_symlink.out  # nosec B101
+        assert outside_target.read_text(encoding="utf-8") == "OUTSIDE_SENTINEL\n"  # nosec B101
+
+        refs_link.unlink()
+        refs_dir = docs / "REFERENCES.md"
+        refs_dir.mkdir()
+        rc_dir = main(["references", "--prj-base", str(repo_temp_dir)])
+        assert rc_dir != 0  # nosec B101
+        out_dir = capsys.readouterr()
+        assert "success" not in out_dir.out  # nosec B101
+
+        refs_dir.rmdir()
+        (repo_temp_dir / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "../outside", "tests-dir": "tests", "src-dir": ["src"]}),
+            encoding="utf-8",
+        )
+        rc_escape = main(["references", "--prj-base", str(repo_temp_dir)])
+        assert rc_escape == 5  # nosec B101
+        out_escape = capsys.readouterr()
+        assert "success" not in out_escape.out  # nosec B101
+
+    def test_files_summarize_fails_closed_and_allows_explicit_external_path(
+        self, capsys, tmp_path, monkeypatch
+    ):
+        """! @brief Explicit files-summarize allows external files (SRS-396) and fails closed on read errors (SRS-709).
+        @satisfies SRS-396, SRS-709
+        """
+        ext_file = tmp_path / "standalone.py"
+        ext_file.write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
+        rc_ok = main(["files-summarize", str(ext_file)])
+        assert rc_ok == 0  # nosec B101
+        captured_ok = capsys.readouterr()
+        assert "greet" in captured_ok.out  # nosec B101
+
+        from usereq.source_analyzer import SourceAnalyzer
+
+        monkeypatch.setattr(
+            SourceAnalyzer,
+            "analyze",
+            lambda _self, _fp, _lang: (_ for _ in ()).throw(PermissionError("denied")),
+        )
+        rc_fail = main(["files-summarize", str(ext_file)])
+        assert rc_fail == 1  # nosec B101
+        captured_fail = capsys.readouterr()
+        assert "FAIL" in captured_fail.err  # nosec B101
+        assert "Error:" in captured_fail.err  # nosec B101

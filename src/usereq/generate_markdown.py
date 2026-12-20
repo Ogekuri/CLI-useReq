@@ -768,9 +768,10 @@ def generate_markdown(
     @param detail Rendering density: `"full"` (default) or `"compact"` (~75% fewer tokens).
     @param include_traceability_index When True, appends a reverse `SRS-ID -> Symbols` index table.
     @return Concatenated markdown string with all file analyses.
-    @throws ValueError If no valid source files are found or `detail` is invalid.
-    @details Iterates through files, detecting language, analyzing constructs, and formatting output. Disables legacy comment/exit annotation traces in rendered markdown, emitting only construct references plus Doxygen field bullets when available.
-    @satisfies SRS-813
+    @throws ValueError If no valid source files are found, `detail` is invalid, or any supported
+      existing source file fails read/analysis (fail-closed per SRS-709).
+    @details Iterates through files, detecting language, analyzing constructs, and formatting output. Disables legacy comment/exit annotation traces in rendered markdown, emitting only construct references plus Doxygen field bullets when available. Always reports per-file read/analysis failures on stderr and raises ValueError when any failure occurs.
+    @satisfies SRS-709, SRS-813
     """
     if detail not in ("full", "compact"):
         raise ValueError(f"Unsupported detail mode: {detail!r} (expected 'full' or 'compact')")
@@ -778,6 +779,7 @@ def generate_markdown(
     analyzer = SourceAnalyzer()
     md_parts = []
     srs_map: dict[str, list[str]] = {}
+    failed_files: list[tuple[str, str]] = []
     ok_count = 0
     fail_count = 0
     resolved_output_base = output_base.resolve() if output_base is not None else None
@@ -850,10 +852,21 @@ def generate_markdown(
             if verbose:
                 print(f"  OK    {fpath}", file=sys.stderr)
 
-        except Exception as e:  # noqa: BLE001 -- per-file resilience guard
-            if verbose:
-                print(f"  FAIL  {fpath} ({e})", file=sys.stderr)
+        except Exception as e:  # noqa: BLE001 -- per-file fail-closed collector
+            print(f"  FAIL  {fpath} ({e})", file=sys.stderr)
+            failed_files.append((fpath, str(e)))
             fail_count += 1
+
+    if failed_files:
+        if verbose:
+            print(
+                f"\n  Processed: {ok_count} ok, {fail_count} failed",
+                file=sys.stderr,
+            )
+        details = "; ".join(f"{path}: {err}" for path, err in failed_files)
+        raise ValueError(
+            f"Failed to analyze {len(failed_files)} source file(s): {details}"
+        )
 
     if not md_parts:
         raise ValueError("No valid source files processed")

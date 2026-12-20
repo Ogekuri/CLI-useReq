@@ -4068,5 +4068,97 @@ class TestCheckCommand(HomeIsolatedTestCase):
             self.assertIn(token, check_help)
 
 
+class TestProjectContainmentSecurity(HomeIsolatedTestCase):
+    """! @brief Tests enforcing strict project_base containment across CLI commands.
+    @satisfies SRS-392, SRS-396
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.parent = Path(tempfile.mkdtemp(prefix="usereq-contain-"))
+        self.proj = self.parent / "proj"
+        self.sibling = self.parent / "proj_evil"
+        self.proj.mkdir()
+        self.sibling.mkdir()
+        self.addCleanup(shutil.rmtree, self.parent, ignore_errors=True)
+
+    def test_make_relative_if_contains_project_rejects_sibling_prefix_trimming(
+        self,
+    ) -> None:
+        """! @brief Sibling-prefix absolute paths are never trimmed into relative paths.
+        @satisfies SRS-392
+        """
+        evil_path = str(self.sibling / "docs")
+        result = cli.make_relative_if_contains_project(evil_path, self.proj)
+        self.assertEqual(result, evil_path)
+
+    def test_set_directories_reject_absolute_traversal_and_symlink(self) -> None:
+        """! @brief set-docs-dir/set-src-dir/set-tests-dir reject absolute, traversal, and symlink paths with exit 4.
+        @satisfies SRS-392, SRS-396
+        """
+        real_dir = self.proj / "real_docs"
+        real_dir.mkdir()
+        sym_dir = self.proj / "sym_docs"
+        sym_dir.symlink_to(real_dir)
+
+        for argv in (
+            ["--prj-base", str(self.proj), "set-docs-dir", "../proj_evil"],
+            ["--prj-base", str(self.proj), "set-docs-dir", str(self.sibling)],
+            ["--prj-base", str(self.proj), "set-docs-dir", "sym_docs"],
+            ["--prj-base", str(self.proj), "set-src-dir", "/etc"],
+            ["--prj-base", str(self.proj), "set-tests-dir", "../outside"],
+        ):
+            with patch("sys.stderr", new_callable=io.StringIO):
+                rc = cli.main(argv)
+            self.assertEqual(rc, 4)
+
+    def test_config_set_rejects_escaping_project_dir_keys_without_mutation(
+        self,
+    ) -> None:
+        """! @brief --set on project dir keys rejects escaping paths and leaves .usereq.conf untouched.
+        @satisfies SRS-392
+        """
+        conf_path = self.proj / ".usereq.conf"
+        original = json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n"
+        conf_path.write_text(original, encoding="utf-8")
+
+        for argv in (
+            ["--prj-base", str(self.proj), "--set", "Configuration:docs-dir", "../proj_evil"],
+            ["--prj-base", str(self.proj), "--set", "Configuration:src-dir", '["/etc"]'],
+            ["--prj-base", str(self.proj), "--set", "Configuration:tests-dir", ".."],
+        ):
+            with patch("sys.stderr", new_callable=io.StringIO) as err_buf:
+                rc = cli.main(argv)
+            self.assertEqual(rc, 1)
+            self.assertIn("Error:", err_buf.getvalue())
+            self.assertEqual(conf_path.read_text(encoding="utf-8"), original)
+
+    def test_docs_check_and_tokens_reject_escaping_docs_and_external_symlinks(
+        self,
+    ) -> None:
+        """! @brief docs-check and tokens reject escaping docs-dir and external canonical doc symlinks.
+        @satisfies SRS-392, SRS-396
+        """
+        docs = self.proj / "docs"
+        docs.mkdir()
+        outside_req = self.sibling / "REQUIREMENTS.md"
+        outside_req.write_text("# Outside\n", encoding="utf-8")
+        (docs / "REQUIREMENTS.md").symlink_to(outside_req)
+        (docs / "WORKFLOW.md").write_text("# Workflow\n", encoding="utf-8")
+        (docs / "REFERENCES.md").write_text("# Refs\n", encoding="utf-8")
+        (self.proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "docs", "src-dir": ["src"], "tests-dir": "tests"}),
+            encoding="utf-8",
+        )
+
+        with patch("sys.stderr", new_callable=io.StringIO):
+            rc_dc = cli.main(["docs-check", "--prj-base", str(self.proj)])
+        self.assertEqual(rc_dc, 1)
+
+        with patch("sys.stderr", new_callable=io.StringIO):
+            rc_tok = cli.main(["tokens", "--prj-base", str(self.proj)])
+        self.assertEqual(rc_tok, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

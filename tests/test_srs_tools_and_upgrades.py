@@ -758,3 +758,174 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         assert "@satisfies REQ-001,\r\n        REQ-002, AKA-REQ-010, REQ-010-EXT" in src_after  # nosec B101
         assert "@return REQ-010 string." in src_after  # nosec B101
         assert 'literal = "@satisfies REQ-010"' in src_after  # nosec B101
+
+
+class TestProjectFilesContainmentAndStrictGitScan:
+    """! @brief Unit tests for shared project_files containment and strict Git vs non-Git scanning.
+    @satisfies SRS-181, SRS-392, SRS-396, SRS-803, SRS-804, SRS-814
+    """
+
+    @pytest.mark.parametrize(
+        "bad_path",
+        [
+            "",
+            "   ",
+            "/etc/passwd",
+            "\\windows\\system32",
+            "C:\\secret\\file.py",
+            "C:/secret/file.py",
+            "../outside",
+            "src/../../outside",
+            "bad\x00path",
+        ],
+    )
+    def test_resolve_contained_path_rejects_invalid_and_escaping_inputs(
+        self, tmp_path: Path, bad_path: str
+    ) -> None:
+        """! @brief Reject empty, absolute POSIX/Windows, NUL-byte, and '..' traversal paths.
+        @satisfies SRS-392
+        """
+        from usereq.project_files import ProjectScanError, resolve_contained_path
+
+        proj = tmp_path / "proj"
+        proj.mkdir()
+        with pytest.raises(ProjectScanError):
+            resolve_contained_path(proj, bad_path, label="test-path")
+
+    def test_resolve_contained_path_rejects_sibling_prefix_and_symlinks(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief Reject sibling-prefix external symlink escapes and write-target/ancestor symlinks.
+        @satisfies SRS-392
+        """
+        from usereq.project_files import ProjectScanError, resolve_contained_path
+
+        proj = tmp_path / "proj"
+        sibling = tmp_path / "proj_evil"
+        proj.mkdir()
+        sibling.mkdir()
+        (sibling / "secret.txt").write_text("nope\n", encoding="utf-8")
+
+        ext_link = proj / "ext_link"
+        ext_link.symlink_to(sibling)
+        with pytest.raises(ProjectScanError):
+            resolve_contained_path(proj, "ext_link/secret.txt", label="ext-link")
+
+        internal_dir = proj / "real_docs"
+        internal_dir.mkdir()
+        internal_link = proj / "docs_link"
+        internal_link.symlink_to(internal_dir)
+        # Read-only internal symlink stays contained, write target rejects symlink
+        resolved_ro = resolve_contained_path(
+            proj, "docs_link", label="docs-dir", reject_target_symlink=False
+        )
+        assert resolved_ro == internal_dir.resolve()  # nosec B101
+        with pytest.raises(ProjectScanError):
+            resolve_contained_path(
+                proj, "docs_link", label="docs-dir", reject_target_symlink=True
+            )
+        with pytest.raises(ProjectScanError):
+            resolve_contained_path(
+                proj,
+                "docs_link/REFERENCES.md",
+                label="REFERENCES.md",
+                allow_project_root=False,
+                reject_target_symlink=True,
+            )
+
+    def test_collect_project_files_strict_git_vs_non_git_and_symlink_skip(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """! @brief Fail closed on git ls-files errors inside Git; walk outside Git or without git; skip symlinks.
+        @satisfies SRS-181, SRS-392, SRS-814
+        """
+        from unittest.mock import MagicMock
+
+        from usereq.project_files import ProjectScanError, collect_project_files
+
+        # Non-Git directory: filtered walk works and skips symlinks + excluded build dirs
+        nongit = tmp_path / "nongit"
+        (nongit / "src").mkdir(parents=True)
+        (nongit / "src" / "build").mkdir()
+        (nongit / "src" / "main.py").write_text("x = 1\n", encoding="utf-8")
+        (nongit / "src" / "build" / "gen.py").write_text("y = 2\n", encoding="utf-8")
+        outside = tmp_path / "outside.py"
+        outside.write_text("z = 3\n", encoding="utf-8")
+        (nongit / "src" / "linked.py").symlink_to(outside)
+
+        found_nongit = collect_project_files(nongit, ["src"])
+        assert found_nongit == [(nongit / "src" / "main.py").resolve()]  # nosec B101
+
+        # Git repo: git ls-files works and skips symlinks
+        gitproj = tmp_path / "gitproj"
+        (gitproj / "src").mkdir(parents=True)
+        (gitproj / "src" / "app.py").write_text("a = 1\n", encoding="utf-8")
+        (gitproj / "src" / "linked.py").symlink_to(outside)
+        _init_git_repo(gitproj)
+
+        found_git = collect_project_files(gitproj, ["src"])
+        assert found_git == [(gitproj / "src" / "app.py").resolve()]  # nosec B101
+
+        # Inside Git repo: git ls-files non-zero MUST raise ProjectScanError (no walk fallback)
+        real_run = subprocess.run
+
+        def _fail_ls_files(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and "ls-files" in cmd:
+                res = MagicMock()
+                res.returncode = 128
+                res.stdout = b""
+                res.stderr = b"fatal: simulated ls-files failure"
+                return res
+            return real_run(cmd, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", _fail_ls_files)
+        with pytest.raises(ProjectScanError, match="git ls-files failed"):
+            collect_project_files(gitproj, ["src"])
+
+        # When git binary is unavailable (FileNotFoundError), fall back to walk
+        def _missing_git(cmd, *args, **kwargs):
+            raise FileNotFoundError("git not found")
+
+        monkeypatch.setattr(subprocess, "run", _missing_git)
+        found_no_git = collect_project_files(gitproj, ["src"])
+        assert found_no_git == [(gitproj / "src" / "app.py").resolve()]  # nosec B101
+
+    def test_context_and_init_enforce_containment_while_allowing_installed_resources(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief build_project_context and init_project reject escaping roots while allowing external templates/guidelines.
+        @satisfies SRS-392, SRS-396, SRS-803, SRS-804
+        """
+        from usereq.project_files import ProjectScanError
+        from usereq.srs_tools import build_project_context
+
+        proj = tmp_path / "contained-proj"
+        proj.mkdir()
+
+        with pytest.raises(ProjectScanError):
+            init_project(proj, cli.templates_dir(), docs_dir="../escape")
+        with pytest.raises(ProjectScanError):
+            init_project(proj, cli.templates_dir(), src_dirs=["/etc"])
+        assert not (proj / ".usereq.conf").exists()  # nosec B101
+
+        # Installed templates_dir and guidelines_dir are outside proj and MUST remain valid
+        init_res = init_project(proj, cli.templates_dir())
+        assert init_res["docs_dir"] == "usereq/docs"  # nosec B101
+        ctx = build_project_context(
+            proj,
+            None,
+            {"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"},
+            cli.templates_dir(),
+            cli.guidelines_dir(),
+        )
+        assert ctx["templates_dir"] == str(cli.templates_dir())  # nosec B101
+        assert ctx["guidelines_dir"] == str(cli.guidelines_dir())  # nosec B101
+
+        with pytest.raises(ProjectScanError):
+            build_project_context(
+                proj,
+                None,
+                {"docs-dir": "../outside", "src-dir": ["src"], "tests-dir": "tests"},
+                cli.templates_dir(),
+                cli.guidelines_dir(),
+            )
