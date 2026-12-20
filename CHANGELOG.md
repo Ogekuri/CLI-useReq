@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.83.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.82.0..v0.83.0) - 2026-12-20
+### 🐛  Bug Fixes
+- Resolve Ruff lint errors and v0.42.2 test mismatches [useReq] *(pre-release)*
+- add non-interactive GitHub API auth [useReq] *(prompts-update)*
+  Resolve GitHub tokens non-interactively in scripts/prompts-update.sh via GITHUB_TOKEN, GH_TOKEN, gh auth token, or git credential fill for github.com, and deliver Bearer and GitHub API headers through curl -K - stdin without exposing secrets in argv or stderr. Keep strict releases/latest JSON and master-reachability checks with zero fallbacks, add isolated regression tests, and update WORKFLOW.md.
+- fix SRS tooling, upgrade, release, and crate-filter bugs [useReq] *(core)*
+
+### 🚜  Changes
+- Update bundled prompts from v0.41.1 to v0.42.2 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.41.1 to v0.42.2.
+- Clone upstream master and verify tag reachability [useReq] *(prompts)*
+  Update SRS-376 and SRS-379, scripts/prompts-update.sh, isolated unit tests, WORKFLOW.md, and REFERENCES.md so bundled prompts are downloaded strictly from upstream master and tags unreachable from master are rejected without fallback.
+- harden skill installer, prompts importer, and archive verification [useReq] *(release)*
+- harden worktrees and enhance SRS table/migration tools [useReq] *(core)*
+- enforce containment, strict Git scan, fail-closed refs [useReq] *(core)*
+- repair SRS xrefs and make config loading read-only [useReq] *(config)*
+
+### 📚  Documentation
+- Document prompts-update.sh master branch and tag check [useReq] *(readme)*
+- align README with read-only config and protocol v1 CLI [useReq] *(readme)*
+
 ## [0.82.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.81.0..v0.82.0) - 2026-12-14
 ### 🐛  Bug Fixes
 - fix multi-segment SRS IDs, srs-lint shall check, and static-check --changed [useReq] *(srs-tools)*
@@ -2105,6 +2126,7 @@
 - \[0.80.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.80.0
 - \[0.81.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.81.0
 - \[0.82.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.82.0
+- \[0.83.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.83.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2187,3 +2209,4 @@
 [0.80.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.79.0..v0.80.0
 [0.81.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.80.0..v0.81.0
 [0.82.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.81.0..v0.82.0
+[0.83.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.82.0..v0.83.0
