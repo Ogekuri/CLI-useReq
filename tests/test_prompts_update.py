@@ -1,10 +1,11 @@
 """@file test_prompts_update.py
-@brief Verify scripts/prompts-update.sh release resolution, cleanliness gate, catalog-check, rollback, and commit format.
+@brief Verify scripts/prompts-update.sh master-only cloning, release resolution, cleanliness gate, catalog-check, rollback, and commit format.
 @details Level 1 isolated tests over `scripts/prompts-update.sh` using exclusively
 ephemeral synthetic repositories under pytest `tmp_path` (never touching live repository
 resources or network). Covers canonical commit message composition (SRS-601, SRS-602),
 version comparison gate (SRS-599, SRS-600), `stderr` log isolation (SRS-826), strict
-`releases/latest` JSON parsing without `develop`/HEAD fallbacks (SRS-376, SRS-379),
+upstream `master` cloning and `releases/latest` JSON parsing with `master`-branch
+reachability verification and zero `develop`/HEAD fallbacks (SRS-376, SRS-379),
 target-only cleanliness gate preserving unrelated edits (SRS-380), pre-swap
 `catalog-check` abort (SRS-826), and transactional `EXIT`-trap rollback restoring all
 three targets and git index state on mid-swap or commit failure (SRS-604, SRS-827).
@@ -194,8 +195,9 @@ def _create_isolated_upstream_repo(
     *,
     tag: str = "v0.41.0",
     valid_catalog: bool = True,
+    branch: str = "master",
 ) -> Path:
-    """@brief Create an isolated local Git repo emulating Ogekuri/CLI-Prompts."""
+    """@brief Create an isolated local Git repo emulating Ogekuri/CLI-Prompts on the requested branch."""
     upstream = tmp_path / "upstream-prompts"
     prompts_dir = upstream / "src" / "prompts"
     templates_dir = upstream / "src" / "templates"
@@ -222,7 +224,7 @@ def _create_isolated_upstream_repo(
     for fname in CANONICAL_TEMPLATE_FILES:
         (templates_dir / fname).write_text(f"# Template {fname}\ncontent\n", encoding="utf-8")
 
-    _git(upstream, "init", "--quiet", "-b", "develop")
+    _git(upstream, "init", "--quiet", "-b", branch)
     _git(upstream, "add", "-A")
     _git(upstream, "commit", "--quiet", "-m", f"release {tag}")
     _git(upstream, "tag", tag)
@@ -333,6 +335,126 @@ def test_resolve_release_ref_rejects_disallowed_payloads_with_zero_fallbacks(
         check=False,
     )
     assert proc.returncode != 0  # nosec B101
+    assert "refs/heads/master" not in proc.stdout  # nosec B101
+    assert "refs/heads/develop" not in proc.stdout  # nosec B101
+    assert "refs/tags/v0.41.0" not in proc.stdout  # nosec B101
+
+
+def test_prompts_branch_targets_master(tmp_path: Path) -> None:
+    """@brief Verify `PROMPTS_BRANCH` in `scripts/prompts-update.sh` is pinned to `master`.
+    @param tmp_path {Path} Pytest disposable root.
+    @return {None} Function return value.
+    @satisfies SRS-379, SRS-830
+    """
+    proc = subprocess.run(  # nosec B603 B607
+        [
+            "bash",
+            "-c",
+            f"source {shlex.quote(str(SCRIPT_PATH))} && printf '%s\\n' \"${{PROMPTS_BRANCH}}\"",
+        ],
+        env=_isolated_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr  # nosec B101
+    assert proc.stdout.strip() == "master"  # nosec B101
+
+
+def test_clone_upstream_accepts_master_only_and_rejects_develop_only(tmp_path: Path) -> None:
+    """@brief Verify `clone_upstream()` clones a `master`-only repo and rejects a `develop`-only repo.
+    @param tmp_path {Path} Pytest disposable root.
+    @return {None} Function return value.
+    @satisfies SRS-379, SRS-830
+    """
+    master_root = tmp_path / "master-case"
+    master_root.mkdir()
+    master_upstream = _create_isolated_upstream_repo(master_root, tag="v0.41.0", branch="master")
+    master_clone = tmp_path / "clone-master"
+    master_driver = (
+        f"source {shlex.quote(str(SCRIPT_PATH))}\n"
+        f"PROMPTS_REPO_URL_PRIMARY={shlex.quote(str(master_upstream))}\n"
+        f"PROMPTS_REPO_URL_FALLBACK={shlex.quote(str(master_upstream))}\n"
+        f"PROMPTS_REPO_URL_SSH={shlex.quote(str(master_upstream))}\n"
+        f"clone_upstream {shlex.quote(str(master_clone))}\n"
+    )
+    ok_proc = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", master_driver],
+        env=_isolated_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ok_proc.returncode == 0, ok_proc.stderr  # nosec B101
+    assert ok_proc.stdout.strip() == str(master_upstream)  # nosec B101
+    assert _git(master_clone, "rev-parse", "--verify", "refs/heads/master").returncode == 0  # nosec B101
+
+    develop_root = tmp_path / "develop-case"
+    develop_root.mkdir()
+    develop_upstream = _create_isolated_upstream_repo(develop_root, tag="v0.41.0", branch="develop")
+    develop_clone = tmp_path / "clone-develop"
+    develop_driver = (
+        f"source {shlex.quote(str(SCRIPT_PATH))}\n"
+        f"PROMPTS_REPO_URL_PRIMARY={shlex.quote(str(develop_upstream))}\n"
+        f"PROMPTS_REPO_URL_FALLBACK={shlex.quote(str(develop_upstream))}\n"
+        f"PROMPTS_REPO_URL_SSH={shlex.quote(str(develop_upstream))}\n"
+        f"clone_upstream {shlex.quote(str(develop_clone))}\n"
+    )
+    fail_proc = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", develop_driver],
+        env=_isolated_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fail_proc.returncode != 0  # nosec B101
+    assert fail_proc.stdout == ""  # nosec B101
+    assert "Unable to clone CLI-Prompts" in fail_proc.stderr  # nosec B101
+
+
+def test_resolve_release_ref_rejects_develop_only_tag_not_reachable_from_master(
+    tmp_path: Path,
+) -> None:
+    """@brief Verify `resolve_release_ref()` rejects a canonical tag committed only on `develop`.
+    @param tmp_path {Path} Pytest disposable root.
+    @return {None} Function return value.
+    @satisfies SRS-376, SRS-379, SRS-830
+    """
+    upstream = _create_isolated_upstream_repo(tmp_path, tag="v0.40.0", branch="master")
+    # Create a diverged develop branch with a newer canonical release tag not on master.
+    _git(upstream, "checkout", "--quiet", "-b", "develop")
+    (upstream / "src" / "templates" / "develop_only.md").write_text(
+        "# Develop only\n", encoding="utf-8"
+    )
+    _git(upstream, "add", "-A")
+    _git(upstream, "commit", "--quiet", "-m", "develop-only release v0.41.0")
+    _git(upstream, "tag", "v0.41.0")
+    _git(upstream, "checkout", "--quiet", "master")
+
+    clone_dir = tmp_path / "cloned-upstream"
+    bin_dir = tmp_path / "bin"
+    _install_fake_curl(
+        bin_dir, json.dumps({"tag_name": "v0.41.0", "draft": False, "prerelease": False})
+    )
+    driver = (
+        f"source {shlex.quote(str(SCRIPT_PATH))}\n"
+        f"PROMPTS_REPO_URL_PRIMARY={shlex.quote(str(upstream))}\n"
+        f"PROMPTS_REPO_URL_FALLBACK={shlex.quote(str(upstream))}\n"
+        f"PROMPTS_REPO_URL_SSH={shlex.quote(str(upstream))}\n"
+        f"clone_upstream {shlex.quote(str(clone_dir))} >/dev/null\n"
+        f"resolve_release_ref {shlex.quote(str(clone_dir))}\n"
+    )
+    proc = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", driver],
+        env=_isolated_env(tmp_path, bin_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0  # nosec B101
+    assert proc.stdout == ""  # nosec B101
+    assert "not reachable from upstream branch 'master'" in proc.stderr  # nosec B101
+    assert "refs/heads/master" not in proc.stdout  # nosec B101
     assert "refs/heads/develop" not in proc.stdout  # nosec B101
     assert "refs/tags/v0.41.0" not in proc.stdout  # nosec B101
 
@@ -475,13 +597,15 @@ def test_transactional_rollback_restores_targets_and_index_on_commit_failure(
 
 
 def test_prompts_update_end_to_end_isolated_repo_succeeds(tmp_path: Path) -> None:
-    """@brief Verify full isolated prompts-update run synchronizes, validates, and commits canonically.
+    """@brief Verify full isolated prompts-update run succeeds on `master` with a `master`-reachable tag.
     @param tmp_path {Path} Pytest disposable root.
     @return {None} Function return value.
     @satisfies SRS-375, SRS-376, SRS-378, SRS-379, SRS-380, SRS-496, SRS-601, SRS-602, SRS-826, SRS-827, SRS-830
     """
     repo = _create_isolated_target_repo(tmp_path, stored_version="v0.40.0")
-    upstream = _create_isolated_upstream_repo(tmp_path, tag="v0.41.0", valid_catalog=True)
+    upstream = _create_isolated_upstream_repo(
+        tmp_path, tag="v0.41.0", valid_catalog=True, branch="master"
+    )
     bin_dir = tmp_path / "bin"
     _install_fake_curl(
         bin_dir, json.dumps({"tag_name": "v0.41.0", "draft": False, "prerelease": False})

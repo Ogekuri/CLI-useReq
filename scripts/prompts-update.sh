@@ -2,15 +2,16 @@
 # @file scripts/prompts-update.sh
 # @brief Updates bundled useReq prompts and document templates from the latest CLI-Prompts release.
 # @details Verifies that the three repository target paths are clean (preserving unrelated
-#     edits), clones the CLI-Prompts repository into a temporary directory, resolves the
-#     latest canonical release exclusively from GitHub `releases/latest` JSON (rejecting
-#     non-object, draft, prerelease, missing, non-canonical, or unresolvable tags with zero
-#     fallback to `develop` tags or branch HEAD), checks version ordering via
-#     `should_proceed_update`, checks out the resolved release tag, validates the upstream
-#     catalog pre-swap via `catalog-check --source <clone>/src --tag <tag> --json`, backs up
-#     the three target paths in `WORK_DIR`, performs timestamp-preserving synchronization,
-#     writes `src/usereq/resources/prompts-version.txt`, and creates one path-limited commit
-#     with canonical subject `change(prompts): Update bundled prompts from <previous_version>
+#     edits), clones the upstream CLI-Prompts `master` branch (never `develop`) into a
+#     temporary directory, resolves the latest canonical release exclusively from GitHub
+#     `releases/latest` JSON (rejecting non-object, draft, prerelease, missing,
+#     non-canonical, unresolvable, or non-`master`-reachable tags with zero fallback to
+#     `develop` tags or branch HEAD), checks version ordering via `should_proceed_update`,
+#     checks out the resolved release tag, validates the upstream catalog pre-swap via
+#     `catalog-check --source <clone>/src --tag <tag> --json`, backs up the three target
+#     paths in `WORK_DIR`, performs timestamp-preserving synchronization, writes
+#     `src/usereq/resources/prompts-version.txt`, and creates one path-limited commit with
+#     canonical subject `change(prompts): Update bundled prompts from <previous_version>
 #     to <new_version> [useReq]`. Any failure after backup rolls back the three target paths
 #     and their git index state to exact pre-run content via the `EXIT` trap. All diagnostic
 #     logs route to `stderr` so stdout stays clean for command substitutions.
@@ -22,7 +23,7 @@ PROMPTS_REPO_URL_PRIMARY="https://github.com/Ogekuri/CLI-Prompts.git"
 PROMPTS_REPO_URL_FALLBACK="https://github.com/Ogekuri/CLI-Prompts"
 PROMPTS_REPO_URL_SSH="git@github.com:Ogekuri/CLI-Prompts.git"
 PROMPTS_RELEASE_API_URL="https://api.github.com/repos/Ogekuri/CLI-Prompts/releases/latest"
-PROMPTS_BRANCH="develop"
+PROMPTS_BRANCH="master"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -389,10 +390,10 @@ commit_update() {
   log "Created commit updating bundled prompts from ${previous_version} to ${new_version}."
 }
 
-## @brief Clones the upstream CLI-Prompts repository into one target directory.
-## @details Attempts a quiet, no-checkout clone of `${PROMPTS_BRANCH}` from
-##     `${PROMPTS_REPO_URL_PRIMARY}` with every interactive credential prompt
-##     disabled, removes the partial destination on failure, retries once with
+## @brief Clones the upstream CLI-Prompts `master` branch into one target directory.
+## @details Attempts a quiet, no-checkout clone of the `master` branch (`${PROMPTS_BRANCH}`,
+##     never `develop`) from `${PROMPTS_REPO_URL_PRIMARY}` with every interactive credential
+##     prompt disabled, removes the partial destination on failure, retries once with
 ##     `${PROMPTS_REPO_URL_FALLBACK}`, then once more with the read-only SSH
 ##     transport `${PROMPTS_REPO_URL_SSH}` under `ssh BatchMode` with
 ##     `accept-new` host keys. Prints the resolved upstream URL on `stdout` while
@@ -429,13 +430,18 @@ clone_upstream() {
 ## @details Queries `${PROMPTS_RELEASE_API_URL}` via `curl` (forwarding optional
 ##     `GITHUB_TOKEN` as bearer header), parses the JSON payload via `python3 -c`,
 ##     rejects non-object payloads, `draft: true`, `prerelease: true`, missing tags,
-##     and tags not matching `^v[0-9]+\.[0-9]+\.[0-9]+$`, and verifies the tag exists
-##     in the local clone (`refs/tags/<tag>`). Performs zero fallback to `develop`
-##     tags or branch HEAD. Prints `refs/tags/<tag>` on `stdout`. Runtime is dominated
-##     by one HTTPS request plus one git ref probe. No external state is mutated.
+##     and tags not matching `^v[0-9]+\.[0-9]+\.[0-9]+$`, verifies the tag exists
+##     in the local clone (`refs/tags/<tag>`), verifies `refs/heads/master`
+##     (`${PROMPTS_BRANCH}`) exists, and confirms via `git merge-base --is-ancestor`
+##     that `refs/tags/<tag>^{commit}` is reachable from `refs/heads/master`. Rejects
+##     `develop`-only or other non-`master`-reachable tags with zero fallback to
+##     `develop` tags or branch HEAD. Prints `refs/tags/<tag>` on `stdout`. Runtime
+##     is dominated by one HTTPS request plus git ref/ancestry probes. No external
+##     state is mutated.
 ## @param[in] repository {string} Cloned upstream repository path.
 ## @return {string} Resolved `refs/tags/<tag>` ref on stdout.
-## @throws Exits through `fail(...)` on network, JSON, policy, or tag-resolution failure.
+## @throws Exits through `fail(...)` on network, JSON, policy, tag-resolution, or
+##     `master`-reachability failure.
 ## @satisfies SRS-376, SRS-379
 resolve_release_ref() {
   local repository="$1"
@@ -494,6 +500,18 @@ sys.stdout.write(tag_name + "\n")
     fail "Resolved release tag '${release_tag}' is absent in cloned upstream repository."
   fi
 
+  if ! git -C "${repository}" rev-parse --verify --quiet "refs/heads/${PROMPTS_BRANCH}" >/dev/null 2>&1; then
+    fail "Upstream branch '${PROMPTS_BRANCH}' is absent in cloned upstream repository."
+  fi
+
+  local ancestor_status=0
+  git -C "${repository}" merge-base --is-ancestor "refs/tags/${release_tag}^{commit}" "refs/heads/${PROMPTS_BRANCH}" >/dev/null 2>&1 || ancestor_status=$?
+  if [ "${ancestor_status}" -eq 1 ]; then
+    fail "Resolved release tag '${release_tag}' is not reachable from upstream branch '${PROMPTS_BRANCH}'."
+  elif [ "${ancestor_status}" -ne 0 ]; then
+    fail "Unable to verify whether release tag '${release_tag}' is reachable from upstream branch '${PROMPTS_BRANCH}' (git exit ${ancestor_status})."
+  fi
+
   printf 'refs/tags/%s\n' "${release_tag}"
 }
 
@@ -540,8 +558,8 @@ sync_directory() {
 
 ## @brief Executes one full bundled-prompts update run.
 ## @details Validates required tools and target cleanliness, reads the stored
-##     CLI-Prompts version marker, clones upstream into a temporary directory,
-##     resolves the canonical release tag strictly from `releases/latest` JSON,
+##     CLI-Prompts version marker, clones upstream `master` into a temporary directory,
+##     resolves the canonical `master`-reachable release tag strictly from `releases/latest` JSON,
 ##     applies the version comparison gate, checks out the release tag, runs the
 ##     pre-swap `catalog-check` gate, backs up the three target paths, performs
 ##     timestamp-preserving synchronization and version-marker update, and creates
