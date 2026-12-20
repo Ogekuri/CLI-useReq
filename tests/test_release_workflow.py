@@ -185,6 +185,8 @@ class TestReleaseWorkflowTriggers(unittest.TestCase):
             "uv run",
             "scripts/build.sh",
             "scripts/pre-release-check.sh",
+            "scripts/prompts-update.sh",
+            "pytest",
             "astral-sh/setup-uv",
             "actions/setup-python",
             "actions/upload-artifact",
@@ -196,6 +198,42 @@ class TestReleaseWorkflowTriggers(unittest.TestCase):
                 content,
                 f"Release workflow must not contain '{fragment}' (SRS-572)",
             )
+
+    def test_release_workflow_verifies_prebuilt_archive_parity_before_attest_and_publish(
+        self,
+    ) -> None:
+        """@brief Verify conditional stdlib archive_check.py step runs before attestation, release, and publish.
+        @details Asserts step ordering, conditional guard on `has_artifacts == 'true'`,
+          bare `python3 src/usereq/archive_check.py` invocation, and canonical tag
+          `--version` forwarding (SRS-572, SRS-573, SRS-828, SRS-829, SRS-830).
+        @return {None} No return value.
+        @satisfies SRS-572, SRS-573, SRS-828, SRS-829, SRS-830
+        """
+
+        workflow = _load_workflow()
+        release_steps = workflow["jobs"]["release"]["steps"]
+        step_names = [step.get("name", "") for step in release_steps]
+        self.assertIn("Verify pre-built distribution parity", step_names)
+
+        detect_idx = step_names.index("Detect pre-built distributions")
+        verify_idx = step_names.index("Verify pre-built distribution parity")
+        attest_idx = step_names.index("Attest build provenance")
+        gh_rel_idx = step_names.index("Create GitHub Release and upload assets")
+        self.assertLess(detect_idx, verify_idx)
+        self.assertLess(verify_idx, attest_idx)
+        self.assertLess(attest_idx, gh_rel_idx)
+
+        verify_step = release_steps[verify_idx]
+        self.assertEqual(
+            verify_step.get("if"),
+            "steps.detect_dist.outputs.has_artifacts == 'true'",
+        )
+        run_body = verify_step["run"]
+        self.assertIn("python3 src/usereq/archive_check.py", run_body)
+        self.assertIn("--dist-dir dist --source-root .", run_body)
+        self.assertIn('--version "${GITHUB_REF_NAME#v}"', run_body)
+        self.assertIn("GITHUB_REF_TYPE", run_body)
+        self.assertIn("^v[0-9]+\\.[0-9]+\\.[0-9]+$", run_body)
 
 
 class TestReleaseWorkflowBranchGating(unittest.TestCase):

@@ -22,8 +22,9 @@
 # 5. `build`: create a script-owned temporary directory outside the repository `dist/`
 #    directory, generate the sdist and wheel into it through the canonical frozen-lock
 #    `uv run --frozen --with build python -m build --outdir <tmpdir>` command mirroring
-#    `.github/workflows/release-pypi.yml` (SRS-476, SRS-574), then verify that at least one
-#    `.tar.gz` and one `.whl` artifact exist inside that temporary directory (SRS-477).
+#    `.github/workflows/release-pypi.yml` (SRS-476, SRS-574), then verify exact versioned
+#    wheel/sdist inventory and bundled-resource byte parity via `usereq.archive_check`
+#    (SRS-477, SRS-828, SRS-829).
 # 6. `static-analysis`: run the project `static-check` command with `--prj-base` on the
 #    repository root (SRS-478).
 # 7. `unit-tests`: run the full unit-test suite through `uv run pytest` (SRS-479).
@@ -276,7 +277,7 @@ sync_dependencies() {
 # @return Returns 0 when both artifact families exist in the temporary directory; returns 1
 #         on directory-creation failure, build failure, or missing artifacts.
 # @see scripts/build.sh
-# @satisfies SRS-476, SRS-477, SRS-481, SRS-556, SRS-574
+# @satisfies SRS-476, SRS-477, SRS-481, SRS-556, SRS-574, SRS-828, SRS-829
 build_distribution_artifacts() {
   local tmp_dir
   if ! tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/usereq-pre-release-build.XXXXXXXX")"; then
@@ -288,12 +289,8 @@ build_distribution_artifacts() {
     echo "ERROR: distribution build failed" >&2
     return "${PRERELEASE_CHECK_ERROR_EXIT_CODE}"
   fi
-  local sdist_count
-  local wheel_count
-  sdist_count="$(find "${PRERELEASE_BUILD_TMP_DIR}" -maxdepth 1 -name '*.tar.gz' | wc -l)"
-  wheel_count="$(find "${PRERELEASE_BUILD_TMP_DIR}" -maxdepth 1 -name '*.whl' | wc -l)"
-  if [ "${sdist_count}" -lt 1 ] || [ "${wheel_count}" -lt 1 ]; then
-    echo "ERROR: build artifacts missing in the temporary build directory (expected at least one .tar.gz and one .whl)" >&2
+  if ! uv run --project "${BASE_DIR}" python -m usereq.archive_check --dist-dir "${PRERELEASE_BUILD_TMP_DIR}" --source-root "${BASE_DIR}"; then
+    echo "ERROR: build archive parity verification failed in the temporary build directory" >&2
     return "${PRERELEASE_CHECK_ERROR_EXIT_CODE}"
   fi
 }

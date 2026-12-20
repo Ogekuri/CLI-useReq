@@ -4627,5 +4627,355 @@ class TestProjectContainmentSecurity(HomeIsolatedTestCase):
         self.assertEqual(rc_tok, 1)
 
 
+class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
+    """!
+    @brief Verify atomic pre-render skill installation, manifest ownership, managed-only pruning/uninstall, and extended `check`.
+    @satisfies SRS-418, SRS-419, SRS-464, SRS-759, SRS-760, SRS-761, SRS-763, SRS-767, SRS-809, SRS-810, SRS-822, SRS-823, SRS-824, SRS-825, SRS-830
+    """
+
+    def _make_synthetic_resources(self, prompts: dict[str, str], *, include_templates: bool = True) -> Path:
+        root = Path(tempfile.mkdtemp(prefix="usereq-uc7-res-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "guidelines").mkdir(parents=True)
+        (root / "guidelines" / "RFC2119.md").write_text("rfc\n", encoding="utf-8")
+        (root / "templates").mkdir(parents=True)
+        if include_templates:
+            (root / "templates" / "Execution_Protocol_Common.md").write_text(
+                "# Common\n", encoding="utf-8"
+            )
+        (root / "prompts").mkdir(parents=True)
+        for name, body in prompts.items():
+            (root / "prompts" / f"{name}.md").write_text(body, encoding="utf-8")
+        return root
+
+    def test_install_pre_render_abort_leaves_zero_files_written(self) -> None:
+        """! @brief Malformed prompt or missing template aborts pre-render with zero files written.
+        @satisfies SRS-464, SRS-824, SRS-830
+        """
+        self.run_cli(["--enable", "claude"])
+        # Case 1: second prompt lacks valid YAML frontmatter
+        bad_yaml_root = self._make_synthetic_resources(
+            {
+                "analyze": (
+                    "---\n"
+                    'description: "Valid prompt"\n'
+                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    "metadata:\n"
+                    '  version: "0.41.1"\n'
+                    "---\n"
+                    "Body %%ARGS%%\n"
+                ),
+                "broken": "no frontmatter delimiters at all\n",
+            }
+        )
+        with (
+            patch.object(cli, "RESOURCE_ROOT", bad_yaml_root),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = self.run_cli(["install"])
+        self.assertNotEqual(rc, 0)
+        self.assertFalse((self.HOME / ".claude" / "skills" / "req-analyze").exists())
+        self.assertFalse(cli.get_installed_skills_manifest_path().exists())
+
+        # Case 2: prompt references a missing template under %%TEMPLATE_PATH%%
+        missing_tpl_root = self._make_synthetic_resources(
+            {
+                "analyze": (
+                    "---\n"
+                    'description: "Missing template prompt"\n'
+                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    "metadata:\n"
+                    '  version: "0.41.1"\n'
+                    "---\n"
+                    "See %%TEMPLATE_PATH%%/Does_Not_Exist.md\n"
+                    "%%ARGS%%\n"
+                ),
+            }
+        )
+        with (
+            patch.object(cli, "RESOURCE_ROOT", missing_tpl_root),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc2 = self.run_cli(["install"])
+        self.assertNotEqual(rc2, 0)
+        self.assertFalse((self.HOME / ".claude" / "skills" / "req-analyze").exists())
+        self.assertFalse(cli.get_installed_skills_manifest_path().exists())
+
+    def test_install_refuses_symlink_targets_and_unmanaged_collisions(self) -> None:
+        """! @brief Symlink destinations and pre-existing unmanaged colliding dirs fail before any write.
+        @satisfies SRS-464, SRS-822, SRS-823, SRS-824, SRS-830
+        """
+        self.run_cli(["--enable", "claude"])
+        valid_root = self._make_synthetic_resources(
+            {
+                "analyze": (
+                    "---\n"
+                    'description: "Valid analyze"\n'
+                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    "metadata:\n"
+                    '  version: "0.41.1"\n'
+                    "---\n"
+                    "Analyze %%ARGS%%\n"
+                ),
+                "fix": (
+                    "---\n"
+                    'description: "Valid fix"\n'
+                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    "metadata:\n"
+                    '  version: "0.41.1"\n'
+                    "---\n"
+                    "Fix %%ARGS%%\n"
+                ),
+            }
+        )
+
+        # 1. Symlinked skill_dir
+        skills_root = self.HOME / ".claude" / "skills"
+        skills_root.mkdir(parents=True, exist_ok=True)
+        outside = self.HOME / "outside-dir"
+        outside.mkdir()
+        (skills_root / "req-fix").symlink_to(outside)
+        with (
+            patch.object(cli, "RESOURCE_ROOT", valid_root),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = self.run_cli(["install"])
+        self.assertEqual(rc, 1)
+        self.assertFalse((skills_root / "req-analyze").exists())
+        (skills_root / "req-fix").unlink()
+
+        # 2. Symlinked SKILL.md inside existing dir
+        (skills_root / "req-fix").mkdir()
+        outside_file = self.HOME / "outside.md"
+        outside_file.write_text("do not overwrite\n", encoding="utf-8")
+        (skills_root / "req-fix" / "SKILL.md").symlink_to(outside_file)
+        with (
+            patch.object(cli, "RESOURCE_ROOT", valid_root),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = self.run_cli(["install"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(outside_file.read_text(encoding="utf-8"), "do not overwrite\n")
+        self.assertFalse((skills_root / "req-analyze").exists())
+        shutil.rmtree(skills_root / "req-fix")
+
+        # 3. Pre-existing unmanaged colliding directory (user-authored req-fix without cli-usereq compatibility)
+        unmanaged = skills_root / "req-fix"
+        unmanaged.mkdir()
+        (unmanaged / "SKILL.md").write_text(
+            "---\nname: req-fix\ndescription: user custom\n---\ncustom body\n",
+            encoding="utf-8",
+        )
+        with (
+            patch.object(cli, "RESOURCE_ROOT", valid_root),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = self.run_cli(["install"])
+        self.assertEqual(rc, 1)
+        self.assertIn("custom body", (unmanaged / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertFalse((skills_root / "req-analyze").exists())
+        shutil.rmtree(unmanaged)
+
+        # 4. Symlinked installed-skills.json manifest
+        manifest_path = cli.get_installed_skills_manifest_path()
+        outside_manifest = self.HOME / "outside-manifest.json"
+        outside_manifest.write_text("{}\n", encoding="utf-8")
+        manifest_path.symlink_to(outside_manifest)
+        with (
+            patch.object(cli, "RESOURCE_ROOT", valid_root),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = self.run_cli(["install"])
+        self.assertEqual(rc, 1)
+        self.assertFalse((skills_root / "req-analyze").exists())
+        manifest_path.unlink()
+
+    def test_install_writes_manifest_and_preserves_config_isolation(self) -> None:
+        """! @brief `install` records ownership in installed-skills.json without mutating config.json or .usereq.conf.
+        @satisfies SRS-418, SRS-822, SRS-830
+        """
+        proj = Path(tempfile.mkdtemp(prefix="usereq-uc7-iso-"))
+        self.addCleanup(shutil.rmtree, proj, ignore_errors=True)
+        proj_conf = proj / ".usereq.conf"
+        proj_conf_text = '{"docs-dir": "usereq/docs"}\n'
+        proj_conf.write_text(proj_conf_text, encoding="utf-8")
+
+        self.run_cli(["--enable", "claude", "--enable", "pi"])
+        config_path = cli.get_global_config_path()
+        config_before = config_path.read_text(encoding="utf-8")
+
+        rc = self.run_cli(["install"])
+        self.assertEqual(rc, 0)
+
+        # config.json and .usereq.conf must remain byte-for-byte unchanged
+        self.assertEqual(config_path.read_text(encoding="utf-8"), config_before)
+        self.assertEqual(proj_conf.read_text(encoding="utf-8"), proj_conf_text)
+
+        manifest_path = cli.get_installed_skills_manifest_path()
+        self.assertTrue(manifest_path.is_file())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema_version"], 1)
+        self.assertEqual(sorted(manifest["providers"].keys()), ["claude", "pi"])
+        self.assertEqual(len(manifest["providers"]["claude"]), 17)
+        self.assertIn("req-analyze", manifest["providers"]["claude"])
+
+    def test_install_uninstall_and_uninstall_all_preserve_req_local_and_prune_managed(
+        self,
+    ) -> None:
+        """! @brief install, uninstall, and uninstall --all preserve user-owned req-local while removing manifest and legacy managed skills.
+        @satisfies SRS-418, SRS-419, SRS-809, SRS-810, SRS-822, SRS-823, SRS-830
+        """
+        self.run_cli(["--enable", "claude", "--enable", "pi"])
+        self.assertEqual(self.run_cli(["install"]), 0)
+
+        claude_root = self.HOME / ".claude" / "skills"
+        pi_root = self.HOME / ".pi" / "agent" / "skills"
+        codex_root = self.HOME / ".codex" / "skills"
+
+        # Create user-owned req-local across providers
+        for root in (claude_root, pi_root, codex_root):
+            local_dir = root / "req-local"
+            local_dir.mkdir(parents=True, exist_ok=True)
+            (local_dir / "SKILL.md").write_text(
+                "---\nname: req-local\ndescription: user local skill\n---\nuser content\n",
+                encoding="utf-8",
+            )
+
+        # Create a legacy canonical cli-usereq skill under disabled provider codex (no manifest entry)
+        legacy_codex = codex_root / "req-write"
+        legacy_codex.mkdir(parents=True, exist_ok=True)
+        (legacy_codex / "SKILL.md").write_text(
+            "---\n"
+            "name: req-write\n"
+            'description: "Legacy managed skill"\n'
+            'compatibility: "cli-usereq 0.80.0"\n'
+            "---\n"
+            "legacy body\n",
+            encoding="utf-8",
+        )
+
+        # Simulate obsolete manifest-tracked skill under claude and re-install a 1-prompt catalog
+        obsolete_dir = claude_root / "req-obsolete"
+        obsolete_dir.mkdir(parents=True, exist_ok=True)
+        (obsolete_dir / "SKILL.md").write_text("obsolete\n", encoding="utf-8")
+        manifest_path = cli.get_installed_skills_manifest_path()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["providers"]["claude"].append("req-obsolete")
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+        single_root = self._make_synthetic_resources(
+            {
+                "analyze": (
+                    "---\n"
+                    'description: "Only analyze"\n'
+                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    "metadata:\n"
+                    '  version: "0.41.1"\n'
+                    "---\n"
+                    "Only analyze %%ARGS%%\n"
+                )
+            }
+        )
+        with patch.object(cli, "RESOURCE_ROOT", single_root):
+            self.assertEqual(self.run_cli(["install"]), 0)
+
+        # Obsolete managed skills pruned; req-local preserved!
+        self.assertTrue((claude_root / "req-analyze" / "SKILL.md").is_file())
+        self.assertFalse(obsolete_dir.exists())
+        self.assertFalse((claude_root / "req-write").exists())
+        self.assertTrue((claude_root / "req-local" / "SKILL.md").is_file())
+        self.assertTrue((pi_root / "req-local" / "SKILL.md").is_file())
+        self.assertTrue(legacy_codex.is_dir())
+
+        # `uninstall` removes enabled providers' managed skills only; preserves req-local and disabled codex
+        self.assertEqual(self.run_cli(["uninstall"]), 0)
+        self.assertFalse((claude_root / "req-analyze").exists())
+        self.assertFalse((pi_root / "req-analyze").exists())
+        self.assertTrue((claude_root / "req-local" / "SKILL.md").is_file())
+        self.assertTrue((pi_root / "req-local" / "SKILL.md").is_file())
+        self.assertTrue(legacy_codex.is_dir())
+
+        # `uninstall --all` removes legacy managed skill on disabled codex while preserving req-local everywhere
+        self.assertEqual(self.run_cli(["uninstall", "--all"]), 0)
+        self.assertFalse(legacy_codex.exists())
+        self.assertTrue((codex_root / "req-local" / "SKILL.md").is_file())
+        self.assertTrue((claude_root / "req-local" / "SKILL.md").is_file())
+        updated_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(updated_manifest["providers"], {})
+
+    def test_check_reports_missing_template_and_content_mismatch_and_help(self) -> None:
+        """! @brief `check` detects MISSING TEMPLATE and CONTENT MISMATCH with strict precedence and documents statuses.
+        @satisfies SRS-759, SRS-760, SRS-761, SRS-763, SRS-767, SRS-825, SRS-830
+        """
+        self.run_cli(["--enable", "pi"])
+        synth_root = self._make_synthetic_resources(
+            {
+                "analyze": (
+                    "---\n"
+                    'description: "Analyze skill"\n'
+                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    "metadata:\n"
+                    '  version: "0.41.1"\n'
+                    "---\n"
+                    "Use %%TEMPLATE_PATH%%/Execution_Protocol_Common.md\n"
+                    "%%ARGS%%\n"
+                ),
+                "fix": (
+                    "---\n"
+                    'description: "Fix skill"\n'
+                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    "metadata:\n"
+                    '  version: "0.41.1"\n'
+                    "---\n"
+                    "Fix body %%ARGS%%\n"
+                ),
+            }
+        )
+        with patch.object(cli, "RESOURCE_ROOT", synth_root):
+            self.assertEqual(self.run_cli(["install"]), 0)
+            # Clean check exits 0
+            with patch("sys.stdout", new_callable=io.StringIO) as out_clean:
+                self.assertEqual(self.run_cli(["check"]), 0)
+            self.assertIn("(none)", out_clean.getvalue())
+
+            # Tamper req-fix body while keeping version/compatibility intact -> CONTENT MISMATCH
+            fix_skill = self.HOME / ".pi" / "agent" / "skills" / "req-fix" / "SKILL.md"
+            fix_skill.write_text(
+                fix_skill.read_text(encoding="utf-8") + "\ntampered line\n",
+                encoding="utf-8",
+            )
+            # Remove referenced template -> MISSING TEMPLATE on req-analyze
+            (synth_root / "templates" / "Execution_Protocol_Common.md").unlink()
+
+            with patch("sys.stdout", new_callable=io.StringIO) as out_fail:
+                rc = self.run_cli(["check"])
+            self.assertEqual(rc, 1)
+            output = out_fail.getvalue()
+            self.assertIn("MISSING TEMPLATE", output)
+            self.assertIn("Execution_Protocol_Common.md", output)
+            self.assertIn("CONTENT MISMATCH", output)
+            self.assertIn("sha256:", output)
+
+            # Precedence check: if req-analyze also has VERSION MISMATCH, VERSION MISMATCH wins over MISSING TEMPLATE
+            analyze_skill = self.HOME / ".pi" / "agent" / "skills" / "req-analyze" / "SKILL.md"
+            analyze_skill.write_text(
+                analyze_skill.read_text(encoding="utf-8").replace('version: "0.41.1"', 'version: "0.0.1"', 1),
+                encoding="utf-8",
+            )
+            rows = cli.collect_skill_check_anomalies(
+                ["analyze", "fix"], ["pi"], cli.load_package_version()
+            )
+            self.assertEqual(rows[0][1], "req-analyze")
+            self.assertEqual(rows[0][3], "VERSION MISMATCH")
+            self.assertEqual(rows[1][1], "req-fix")
+            self.assertEqual(rows[1][3], "CONTENT MISMATCH")
+
+        # Verify `check` inline help documents all four statuses (SRS-763)
+        parser = cli.build_parser()
+        help_text = parser.format_help()
+        for status_token in ("MISSING", "VERSION MISMATCH", "MISSING TEMPLATE", "CONTENT MISMATCH"):
+            self.assertIn(status_token, help_text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,41 +22,12 @@ from typing import Any
 import yaml
 
 from . import __version__ as _PACKAGE_VERSION
+from .archive_check import CANONICAL_PROMPT_FILES, CANONICAL_TEMPLATE_FILES
 from .config_schema import VALID_PROVIDER_NAMES
 from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 
 CATALOG_CHECK_SCHEMA_VERSION: int = 1
 """! @brief Schema version emitted by `catalog-check --json` payloads."""
-
-CANONICAL_PROMPT_FILES: tuple[str, ...] = (
-    "analyze.md",
-    "change.md",
-    "check.md",
-    "cover.md",
-    "create.md",
-    "fix.md",
-    "flowchart.md",
-    "implement.md",
-    "new.md",
-    "orchestrate.md",
-    "readme.md",
-    "recreate.md",
-    "refactor.md",
-    "references.md",
-    "renumber.md",
-    "workflow.md",
-    "write.md",
-)
-"""! @brief Canonical set of 17 prompt Markdown files required under `<source>/prompts/`."""
-
-CANONICAL_TEMPLATE_FILES: tuple[str, ...] = (
-    "Agentic_Text_Authoring_Guidance.md",
-    "Document_Source_Code_in_Doxygen_Style.md",
-    "Execution_Protocol_Common.md",
-    "HDT_Test_Authoring_Guide.md",
-    "Requirements_Template.md",
-)
-"""! @brief Canonical set of 5 template Markdown files required under `<source>/templates/`."""
 
 CANONICAL_INSTALL_TOKENS: frozenset[str] = frozenset(
     {

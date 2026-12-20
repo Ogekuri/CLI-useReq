@@ -521,3 +521,102 @@ def test_pre_release_check_preflight_static_check_stage(
         )  # nosec B101
         assert "stage dependency-sync" not in result.stdout  # nosec B101
         assert "stage build" not in result.stdout  # nosec B101
+
+
+@pytest.mark.parametrize(
+    ("archive_check_fails",),
+    [(False,), (True,)],
+    ids=["parity-ok", "parity-fail"],
+)
+def test_pre_release_check_wires_archive_check_on_temp_build_dir(
+    tmp_path: Path, archive_check_fails: bool,
+) -> None:
+    """@brief Verify pre-release build stage invokes usereq.archive_check on the temporary outdir.
+    @details Records every uv argv into a log file and injects an archive_check exit failure
+    when requested; asserts exact `--dist-dir <tmpdir> --source-root <repo>` invocation,
+    stage-build failure propagation on parity error, dist/ independence, and temp cleanup.
+    @param tmp_path {Path} Pytest-owned disposable filesystem root.
+    @param archive_check_fails {bool} Inject exit code 1 for `usereq.archive_check` when true.
+    @return {None} Function return value.
+    @satisfies SRS-476, SRS-477, SRS-480, SRS-482, SRS-556, SRS-828, SRS-829, SRS-830
+    """
+    repository = tmp_path / "repository"
+    scripts = repository / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "pre-release-check.sh"
+    shutil.copyfile(
+        Path(__file__).resolve().parents[1] / "scripts/pre-release-check.sh",
+        script,
+    )
+    for directory in ("src", "tests", ".venv"):
+        (repository / directory).mkdir()
+    subprocess.run(  # nosec B603 B607
+        ["git", "init", "--quiet", str(repository)], check=True, capture_output=True,
+    )
+
+    uv_log = tmp_path / "uv-calls.log"
+    binary_dir = tmp_path / "bin"
+    binary_dir.mkdir()
+    uv = binary_dir / "uv"
+    uv.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{uv_log}"\n'
+        'case "$*" in\n'
+        '  *" -m build "*)\n'
+        '    outdir=""\n'
+        '    prev=""\n'
+        '    for arg in "$@"; do\n'
+        '      [ "$prev" = "--outdir" ] && outdir="$arg"\n'
+        '      prev="$arg"\n'
+        '    done\n'
+        '    mkdir -p "$outdir"\n'
+        '    touch "$outdir/cli_usereq-0.82.0.tar.gz" "$outdir/cli_usereq-0.82.0-py3-none-any.whl"\n'
+        "    exit 0 ;;\n"
+        '  *" -m usereq.archive_check "*)\n'
+        '    exit "$FAKE_ARCHIVE_CHECK_STATUS" ;;\n'
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    install_cli_usereq_stub(binary_dir)
+
+    temp_root = tmp_path / "tmp"
+    temp_root.mkdir()
+    environment = dict(os.environ)
+    environment.update({
+        "HOME": str(tmp_path),
+        "TMPDIR": str(temp_root),
+        "BASH_ENV": os.devnull,
+        "ENV": os.devnull,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "PATH": str(binary_dir) + os.pathsep + os.defpath,
+        "FAKE_ARCHIVE_CHECK_STATUS": "1" if archive_check_fails else "0",
+    })
+
+    result = subprocess.run(  # nosec B603 B607
+        ["bash", str(script), "--allow-dirty"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    logged = uv_log.read_text(encoding="utf-8")
+    archive_lines = [
+        line for line in logged.splitlines() if "-m usereq.archive_check" in line
+    ]
+    assert len(archive_lines) == 1, logged  # nosec B101
+    assert f"--dist-dir {temp_root}/" in archive_lines[0]  # nosec B101
+    assert f"--source-root {repository}" in archive_lines[0]  # nosec B101
+    assert not (repository / "dist").exists()  # nosec B101
+    assert not any(temp_root.iterdir())  # nosec B101
+    if archive_check_fails:
+        assert result.returncode == 1  # nosec B101
+        assert "Pre-release check failed at stage build." in result.stderr  # nosec B101
+        assert "stage static-analysis" not in result.stdout  # nosec B101
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+        assert "Pre-release check passed." in result.stdout  # nosec B101

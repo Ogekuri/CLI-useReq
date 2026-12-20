@@ -21,8 +21,8 @@
 # 5. `intermediate-cleanup`: remove the `build/` directory and every `src/*.egg-info`
 #    directory created by the compile stage so the repository retains only git-tracked
 #    files plus the built artifacts in `dist/` (SRS-569).
-# 6. `artifact-verification`: verify that `dist/` contains at least one `.tar.gz` sdist
-#    and one `.whl` wheel (SRS-550).
+# 6. `artifact-verification`: verify `dist/` via `python -m usereq.archive_check` for exact
+#    versioned wheel/sdist inventory and bundled-resource byte parity (SRS-550, SRS-828, SRS-829).
 # 7. `summary`: print every artifact currently stored in `dist/` plus every removed and
 #    every skipped cleanup path (SRS-551, SRS-570).
 # Every remaining removal target containing git-tracked files is preserved and reported with
@@ -346,25 +346,19 @@ compile_distribution_artifacts() {
 }
 
 ##
-# @brief Stage `artifact-verification`: verify the expected artifact families exist.
-# @details Fails when `dist/` is absent. Otherwise counts the `.tar.gz` sdists and `.whl`
-# wheels directly stored in `dist/` and fails when either family is missing, so a failed or
-# incomplete build is never presented as successful (SRS-550).
-# @return Returns 0 when at least one sdist and one wheel exist; returns 1 otherwise.
-# @satisfies SRS-550
+# @brief Stage `artifact-verification`: verify archive inventory and bundled-resource parity.
+# @details Fails when `dist/` is absent. Otherwise runs `python -m usereq.archive_check`
+# against `dist/` and `${BASE_DIR}` to enforce exact versioned wheel/sdist inventory and
+# SHA-256 byte parity of bundled prompts, templates, and `prompts-version.txt` (SRS-550,
+# SRS-828, SRS-829).
+# @return Returns 0 when archive verification succeeds; returns non-zero otherwise.
+# @satisfies SRS-550, SRS-828, SRS-829
 verify_distribution_artifacts() {
-  local sdist_count
-  local wheel_count
   if [ ! -d "${BASE_DIR}/dist" ]; then
     echo "ERROR: build artifacts missing in dist/ (directory absent)" >&2
     return "${BUILD_ERROR_EXIT_CODE}"
   fi
-  sdist_count="$(find "${BASE_DIR}/dist" -maxdepth 1 -name '*.tar.gz' | wc -l)"
-  wheel_count="$(find "${BASE_DIR}/dist" -maxdepth 1 -name '*.whl' | wc -l)"
-  if [ "${sdist_count}" -lt 1 ] || [ "${wheel_count}" -lt 1 ]; then
-    echo "ERROR: build artifacts missing in dist/ (expected at least one .tar.gz and one .whl)" >&2
-    return "${BUILD_ERROR_EXIT_CODE}"
-  fi
+  uv run --project "${BASE_DIR}" python -m usereq.archive_check --dist-dir "${BASE_DIR}/dist" --source-root "${BASE_DIR}"
 }
 
 ##

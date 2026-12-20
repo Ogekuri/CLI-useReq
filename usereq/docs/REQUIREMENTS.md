@@ -177,11 +177,11 @@ No explicit performance optimizations identified.
 - **SRS-417**: MUST implement the following behavior: The `show` subcommand MUST print exactly one installation-status table titled `Installation Status` covering every enabled provider.
 - **SRS-462**: MUST implement the following behavior: The `show` Providers table MUST print every configurable provider with the `CLI`, `Enabled`, and `Skills Path` columns.
 - **SRS-463**: MUST render each `show` Providers `Skills Path` cell as the home-relative `~/`-prefixed hardcoded provider skills root defined in SRS-382..SRS-386, SRS-486, and SRS-493.
-- **SRS-464**: MUST write `{skills_root}/req-{prompt_name}/SKILL.md` files for every enabled provider during skill installation.
+- **SRS-464**: MUST pre-render all discovered prompts in memory and atomically write non-symlink `{skills_root}/req-{prompt_name}/SKILL.md` files for enabled providers, refusing symlink targets or unmanaged colliding directories.
 - **SRS-465**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-466**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-418**: MUST install or update user-level skills for persisted `"providers"` in `install` and print the installation summary report.
-- **SRS-419**: MUST remove user-level `req-*` skill artifacts for persisted `"providers"` in `uninstall` and prune emptied skills directories.
+- **SRS-418**: MUST atomically install or update user-level managed skills for persisted `"providers"` in `install`, record ownership in `installed-skills.json`, and print the installation summary report.
+- **SRS-419**: MUST remove only cli-usereq-managed `req-*` skill directories for persisted `"providers"` in `uninstall`, preserving user-owned skills, pruning emptied roots, and updating `installed-skills.json`.
 - **SRS-420**: MUST default `auto-install` to enabled; `--disable-auto-install` MUST persist `"auto-install": false` and `--enable-auto-install` MUST persist `"auto-install": true` in `~/.config/cli-usereq/config.json`.
 - **SRS-421**: MUST execute the provider installation flow with persisted providers after `--upgrade` succeeds when `auto-install` is enabled.
 - **SRS-450**: SHOULD print an English stderr warning and skip post-upgrade auto-install when no provider is persisted.
@@ -208,11 +208,11 @@ No explicit performance optimizations identified.
 - **SRS-756**: MUST implement the following behavior: `check` MUST require at least one enabled provider persisted under `"providers"`; otherwise it MUST print an English error and exit with code 4.
 - **SRS-757**: MUST evaluate every packaged prompt and enabled provider pair in prompt-then-provider order against `{skills_root}/req-<prompt_name>/SKILL.md`.
 - **SRS-758**: MUST implement the following behavior: `check` MUST report status `MISSING` for a pair whose `SKILL.md` is not a regular file.
-- **SRS-759**: MUST implement the following behavior: `check` MUST report status `VERSION MISMATCH` when the installed front matter `version` or `compatibility.cli-usereq` value differs from the packaged prompt `version` or the running cli-usereq version.
-- **SRS-760**: MUST implement the following behavior: `check` MUST print exactly one table titled `Skills Check` with columns `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected`, one row per anomaly, or `(none)` when no anomaly exists.
-- **SRS-761**: MUST implement the following behavior: `check` rows MUST render `Type` `Skill`, `Name` `req-<prompt_name>`, `CLI` as the provider name, and `Installed`/`Expected` as `<version> (cli-usereq <version>)` pairs, using `-` for absent values or a missing skill.
+- **SRS-759**: `check` MUST report `VERSION MISMATCH` when installed frontmatter `version` or `cli-usereq` compatibility differs from the packaged prompt version or running CLI version, before content checks.
+- **SRS-760**: `check` MUST print one `Skills Check` table with columns `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected`, listing each `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE`, or `CONTENT MISMATCH` anomaly, or `(none)`.
+- **SRS-761**: `check` rows MUST render `Type` `Skill`, `Name` `req-<prompt_name>`, `CLI` provider name, and `Installed`/`Expected` version pairs or content/template diagnostics, using `-` when absent.
 - **SRS-762**: MUST implement the following behavior: `check` MUST exit with code 0 when no anomaly is reported and with code 1 when at least one anomaly is reported.
-- **SRS-763**: MUST document `check` in CLI inline help, usage synopsis, and subcommand metavar, including its columns, anomaly statuses, and exit codes.
+- **SRS-763**: MUST document `check` in CLI inline help, usage synopsis, and subcommand metavar, including its columns, `MISSING`/`VERSION MISMATCH`/`MISSING TEMPLATE`/`CONTENT MISMATCH` statuses, and exit codes.
 - **SRS-764**: MUST document `check` in `README.md`, including enabled-provider requirement, anomaly table, and exit code 1 on anomalies.
 - **SRS-508**: MUST implement the following behavior: `--upgrade` MUST accept the auxiliary `--force` argument that forces full package download and complete reinstallation.
 - **SRS-509**: MUST implement the following behavior: `--upgrade --force` MUST execute `uv tool install cli-usereq --force --reinstall --refresh` on Linux only; on non-Linux it MUST print this command and MUST NOT execute `uv`.
@@ -324,7 +324,7 @@ No explicit performance optimizations identified.
 - **SRS-456**: MUST reference `actions/checkout@v5` major or later in `.github/workflows/release-pypi.yml`.
 - **SRS-457**: MUST reference `actions/attest-build-provenance@v3`, `softprops/action-gh-release@v3`, and `mikepenz/release-changelog-builder-action@v6` majors or later.
 - **SRS-458**: MUST NOT set `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION` or `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` environment overrides in the workflow.
-- **SRS-572**: MUST implement the following behavior: The release workflow MUST obtain every release asset exclusively from the tagged commit `dist/` directory and MUST NOT execute any build, dependency-sync, test, or pre-release verification stage.
+- **SRS-572**: The release workflow MUST consume release assets exclusively from tagged commit `dist/`, verify archive parity via stdlib-only `src/usereq/archive_check.py` when artifacts exist, and MUST NOT run `uv`, build, pytest, or `prompts-update.sh`.
 
 ### 3.5.1 Package Distribution and Resource Inclusion
 - **SRS-272**: MUST implement the following behavior: The `[tool.setuptools.package-data]` section in `pyproject.toml` MUST enumerate only `resources/guidelines/*`, `resources/prompts/*`, `resources/templates/*`, `resources/prompts-version.txt`, and `resources/static-check-default-config.json`.
@@ -343,7 +343,7 @@ No explicit performance optimizations identified.
 - **SRS-547**: MUST implement the following behavior: `scripts/build.sh` MUST verify that the `uv` command is executable and MUST print an English error and exit with code 1 when it is absent.
 - **SRS-548**: MUST implement the following behavior: `scripts/build.sh` MUST remove from `dist/` every non-git-tracked entry and every git-tracked release artifact whose embedded version differs from the project version, and MUST remove an emptied `dist/` directory.
 - **SRS-549**: MUST implement the following behavior: `scripts/build.sh` MUST build the sdist and wheel into `dist/` via `uv run --project <root> --frozen --with build python -m build --outdir <root>/dist` and MUST exit with a non-zero code when the build fails.
-- **SRS-550**: MUST implement the following behavior: `scripts/build.sh` MUST verify after the build that `dist/` contains at least one `.tar.gz` and one `.whl` file and MUST exit with a non-zero code otherwise.
+- **SRS-550**: `scripts/build.sh` MUST verify `dist/` after building via `python -m usereq.archive_check` for exact versioned wheel/sdist inventory and bundled resource byte parity, exiting non-zero on failure.
 - **SRS-551**: MUST implement the following behavior: `scripts/build.sh` MUST print a summary listing every artifact in `dist/` and MUST exit with code 0 only when every stage succeeds.
 - **SRS-566**: MUST implement the following behavior: `scripts/build.sh` MUST verify that the `git` command is executable and MUST print an English error and exit with code 1 when it is absent.
 - **SRS-567**: MUST implement the following behavior: `scripts/build.sh` MUST remove the `build/` directory and every `src/*.egg-info` directory before the compile stage.
@@ -396,18 +396,18 @@ No explicit performance optimizations identified.
 - **SRS-801**: MUST NOT create, modify, overwrite, rename, or delete any file under `src/usereq/resources/prompts` or `src/usereq/resources/templates` except through manual execution of `scripts/prompts-update.sh`.
 - **SRS-802**: MUST execute `scripts/prompts-update.sh` only manually and MUST NOT invoke it from any build, CI/CD, release, test, or agentic workflow stage.
 - **SRS-375**: `scripts/prompts-update.sh` MUST fully synchronize the upstream `src/prompts` directory of `https://github.com/Ogekuri/CLI-Prompts` into `src/usereq/resources/prompts`, overwriting existing files and removing files absent upstream.
-- **SRS-376**: `scripts/prompts-update.sh` MUST resolve the newest upstream release through the GitHub Releases API, falling back to the newest version-sorted tag reachable from `develop`, then the `develop` head.
+- **SRS-376**: `scripts/prompts-update.sh` MUST resolve the upstream release solely from GitHub `releases/latest` JSON, rejecting non-object, draft, prerelease, missing, or non-canonical `vX.Y.Z` tags with zero fallback to `develop` tags or branch HEAD.
 - **SRS-377**: `scripts/prompts-update.sh` MUST print the resolved release version and the stored version before modifications and MUST proceed automatically without any interactive confirmation input.
 - **SRS-378**: `scripts/prompts-update.sh` MUST report `unknown` for a missing or empty version marker and MUST write the resolved release version to `src/usereq/resources/prompts-version.txt` only after successful synchronization.
-- **SRS-379**: `scripts/prompts-update.sh` MUST clone the upstream `develop` branch into a temporary directory using the `.git` URL first and the plain URL as fallback, and MUST remove temporary directories on every exit path.
-- **SRS-380**: `scripts/prompts-update.sh` MUST preserve upstream file timestamps during synchronization and MUST NOT modify any repository content outside `src/usereq/resources/prompts`, `src/usereq/resources/templates`, and `src/usereq/resources/prompts-version.txt`.
+- **SRS-379**: `scripts/prompts-update.sh` MUST clone upstream into a temporary directory using `.git` then plain URL fallback, verify the resolved release tag exists in the clone, and remove temporary directories on every exit.
+- **SRS-380**: `scripts/prompts-update.sh` MUST preserve upstream timestamps, abort if any of the three target paths is dirty while preserving unrelated edits, and never modify paths outside those three targets.
 - **SRS-496**: `scripts/prompts-update.sh` MUST fully synchronize the upstream `src/templates` directory of `https://github.com/Ogekuri/CLI-Prompts` into `src/usereq/resources/templates`, overwriting existing files and removing files absent upstream.
 - **SRS-599**: `scripts/prompts-update.sh` MUST abort without modifications when the resolved release version compares lower than or equal to the stored version, printing an English diagnostic to stderr.
 - **SRS-600**: `scripts/prompts-update.sh` MUST compare versions as numeric dot-separated component tuples after stripping one leading `v` prefix and MUST proceed when the stored version is `unknown`.
-- **SRS-601**: `scripts/prompts-update.sh` MUST create one git commit on the current branch after successful synchronization, staging only `src/usereq/resources/prompts`, `src/usereq/resources/templates`, and `src/usereq/resources/prompts-version.txt`.
+- **SRS-601**: `scripts/prompts-update.sh` MUST stage only `src/usereq/resources/prompts`, `src/usereq/resources/templates`, and `src/usereq/resources/prompts-version.txt` and create one git commit on the current branch after pre-swap validation and synchronization succeed.
 - **SRS-602**: The SRS-601 commit message MUST state that the bundled prompts were updated from the previous version to the new version and MUST include both version numbers.
 - **SRS-603**: `scripts/prompts-update.sh` MUST print an English notice and exit with code 0 when a successful synchronization produces no commit content.
-- **SRS-604**: `scripts/prompts-update.sh` MUST exit with a non-zero code when commit creation fails while commit content exists after a successful synchronization.
+- **SRS-604**: `scripts/prompts-update.sh` MUST roll back the three target paths and their index state to exact pre-run content and exit non-zero whenever synchronization or commit creation fails.
 
 ### 3.13 Pre-Release Verification Script
 - **SRS-471**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST resolve the repository root from its own filesystem location, MUST execute every stage from that root, and MUST NOT depend on the caller working directory.
@@ -417,7 +417,7 @@ No explicit performance optimizations identified.
 - **SRS-475**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST run `uv sync --frozen` to synchronize the SRS-055 lockfile environment and MUST exit with a non-zero code when synchronization fails.
 - **SRS-476**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST build the sdist and wheel in a script-created temporary directory outside the repository `dist/` directory.
 - **SRS-574**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST execute the canonical frozen-lock build command for the SRS-476 temporary build and MUST exit with a non-zero code when the build fails.
-- **SRS-477**: MUST implement the following behavior: After a successful build, `scripts/pre-release-check.sh` MUST verify that the SRS-476 temporary build directory contains at least one `.tar.gz` and one `.whl` file and MUST exit with a non-zero code otherwise.
+- **SRS-477**: After building, `scripts/pre-release-check.sh` MUST verify the SRS-476 temporary build directory via `python -m usereq.archive_check` for exact versioned wheel/sdist inventory and bundled resource byte parity, exiting non-zero on failure.
 - **SRS-478**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST execute the project `static-check` command with `--prj-base` set to the repository root and MUST exit with a non-zero code when static analysis fails.
 - **SRS-479**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST execute the unit-test suite through `uv run pytest` and MUST exit with a non-zero code when any test fails.
 - **SRS-480**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST stop at the first failing stage, MUST print `Pre-release check failed at stage <stage>.` on failure, and MUST print `Pre-release check passed.` only when every stage succeeds.
@@ -473,7 +473,7 @@ No explicit performance optimizations identified.
 - **SRS-738**: MUST include unit tests in `tests/test_pre_release_check.py` verifying that the `pre-flight-static-check` stage executes before the build stages and that the pipeline fails at that stage when `cli-usereq` is absent from `PATH`.
 - **SRS-735**: MUST include unit tests in `tests/test_cli.py` verifying that audit-table `Static-Check` cells exceeding 120 display characters wrap onto aligned continuation lines and that every physical table line respects the 120-character width limit.
 - **SRS-565**: MUST include unit tests in `tests/test_build_script.py` verifying SRS-548 dist/ cleanup, SRS-566 git availability, SRS-567 and SRS-569 intermediate removal, SRS-568 git-tracked preservation warnings, and SRS-570 summary and exit-code semantics.
-- **SRS-573**: MUST include unit tests in `tests/test_release_workflow.py` verifying SRS-572 optional pre-built `dist/` consumption and absence of build, dependency-sync, test, and pre-release verification stages.
+- **SRS-573**: MUST include unit tests in `tests/test_release_workflow.py` verifying SRS-572 pre-built `dist/` consumption, conditional stdlib `archive_check.py` parity gating before attestation/release/publish, and absence of `uv`, build, test, and `prompts-update.sh` stages.
 - **SRS-583**: MUST include unit tests in `tests/test_files_commands.py` verifying that `summarize` prints the neutral SRS-582 payload without `<system_directive>`, `[CONTEXT_UPDATE]`, or `[AGENT_INSTRUCTIONS]` wrappers and exits 0 when no supported source file exists.
 - **SRS-711**: MUST include unit tests in `tests/test_files_commands.py` verifying that `references` atomically writes captured `summarize` output to contained `REFERENCES.md`, preserves prior content on failure, and prints `success` with exit code 0 on success.
 - **SRS-712**: MUST include unit tests in `tests/test_files_commands.py` verifying neutral SRS-582 output in `references`, unreadable-file fail-closed errors without corrupting `REFERENCES.md`, symlink/containment rejection, and SRS-395 missing `--prj-base` handling.
@@ -487,7 +487,7 @@ No explicit performance optimizations identified.
 - **SRS-747**: MUST include unit tests in `tests/test_cli.py` verifying that the packaged guidelines directory contains `Google_Rust_Style_Guide.md` as a non-hidden regular file enumerated by the `%%GUIDELINES_FILES%%` substitution.
 - **SRS-765**: MUST include unit tests in `tests/test_cli.py` verifying that installed skills carry the prompt `version` entry verbatim and `compatibility.cli-usereq` equal to the running version, with no residual `%%CLIUSEREQVERSION%%` token.
 - **SRS-766**: MUST include unit tests in `tests/test_cli.py` verifying that `check` prints `(none)` with exit code 0 when every skill is present and conforming.
-- **SRS-767**: MUST include unit tests in `tests/test_cli.py` verifying that `check` reports `MISSING` and `VERSION MISMATCH` rows with canonical borders, exit code 1 on anomalies, and exit code 4 without an enabled provider.
+- **SRS-767**: MUST include unit tests in `tests/test_cli.py` verifying `check` reports `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE`, and `CONTENT MISMATCH` rows, exit code 1 on anomalies, and exit code 4 without enabled providers.
 
 ## 5. Static Code Analysis Requirements
 
@@ -715,8 +715,8 @@ No explicit performance optimizations identified.
 - **SRS-808**: MUST provide `srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--include-file PATH]... [--preserve-prefixes | --no-preserve-prefixes] [--json]` performing swap-safe renumbering across SRS, source, test, and included files with transactional byte/mode rollback on failure.
 
 ### 7.3 Installer, Static-Check, and Analysis Enhancements
-- **SRS-809**: MUST prefer frontmatter `description` over `usage` when generating `SKILL.md`, support both mapping and Agent Skills string `compatibility` formats, render clean directory/template tokens without nested backticks or double slashes, and prune obsolete `req-*` skills on `install`.
-- **SRS-810**: MUST support `uninstall --all` to remove `req-*` skill directories across all supported providers, including disabled ones.
+- **SRS-809**: MUST prefer frontmatter `description` over `usage`, support mapping and string `compatibility`, render clean tokens without nested backticks or double slashes, and prune only obsolete managed skills on `install`.
+- **SRS-810**: MUST support `uninstall --all` to remove only cli-usereq-managed `req-*` skill directories across all supported providers, including disabled ones, while preserving user-owned skills.
 - **SRS-811**: MUST prevent top-level `--upgrade`, `--uninstall`, and `--ver`/`--version` flags from hijacking subcommand positional arguments, and MUST skip startup update checks when `USEREQ_NO_UPDATE_CHECK=1` is set.
 - **SRS-812**: MUST escape trailing filesystem target paths with `shlex.quote` whenever `static-check` executes shell-mode configured commands, anchor per-file checkers to `--prj-base`, normalize fixture-only crate failures to exit 0, and support `--changed`, `--since REF`, and `--lang LANG` filters.
 - **SRS-813**: MUST support `--detail full|compact`, `--trace-index`, parent-attached Markdown SRS tables with xref extraction, AST-accurate Python spans/signatures in `SourceAnalyzer`, AST-safe Python compression, and delimiter-clean Doxygen extraction.
@@ -730,3 +730,14 @@ No explicit performance optimizations identified.
 - **SRS-819**: `context --json` MUST include `cli_version`, normalized `prompts_version` from bundled `prompts-version.txt` (fallback `"unknown"`), and `workflow_protocols` (`["1"]`) without mutating disk or bundled resources.
 - **SRS-820**: Offline zero-write `catalog-check --source DIR [--tag TAG] [--json]` (no `--prj-base`) MUST validate 17 canonical prompts and 5 templates as non-symlink files, valid YAML frontmatter, uniform version matching `--tag`, single trailing `%%ARGS%%`, and canonical tokens.
 - **SRS-821**: `catalog-check` MUST dry-render every prompt in memory across all 7 providers verifying `name` `req-<stem>`, zero `%%...%%`, preserved `$ARGUMENTS`/`{{...}}`, and emit `schema_version` `1` JSON with sorted SHA-256 `manifest`, `ok`, `errors`, `warnings` (exit `0`/`1`).
+
+### 7.5 Hardened Skill Installer, Prompts Importer, and Distribution Archive Verification
+- **SRS-822**: `install` and `uninstall` MUST track managed skills per provider in sibling `installed-skills.json` using atomic temp-fsync-replace writes, refusing symlink destinations and never mutating `config.json` or `.usereq.conf`.
+- **SRS-823**: Skill pruning and `uninstall` MUST treat a directory as managed only when recorded in `installed-skills.json` or matching a canonical 17-skill regular non-symlink `SKILL.md` with matching `name` and `cli-usereq` compatibility.
+- **SRS-824**: `install` MUST validate and render every discovered prompt in memory before touching disk, aborting with zero files written on any render, template, symlink, or unmanaged-directory collision failure.
+- **SRS-825**: `check` MUST apply precedence `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE` (verifying prompt-referenced templates as regular non-symlink files), then `CONTENT MISMATCH` (comparing installed `SKILL.md` SHA-256 against rendered expected bytes).
+- **SRS-826**: `scripts/prompts-update.sh` MUST route `log()` messages to `stderr` and run `catalog-check --source <clone>/src --tag <tag> --json` before modifying any repository target path.
+- **SRS-827**: `scripts/prompts-update.sh` MUST back up all three target paths in its temporary directory until commit succeeds and restore exact files, absences, and index state on any failure via `EXIT` trap.
+- **SRS-828**: `src/usereq/archive_check.py` MUST use Python standard library only without relative imports, execute via both `python3 -m usereq.archive_check` and bare `python3 src/usereq/archive_check.py`, and export shared canonical prompt and template file lists.
+- **SRS-829**: `archive_check` MUST accept `--dist-dir DIR --source-root ROOT [--version VER] [--json]`, enforce exactly one matching wheel and sdist, and verify exact inventory and SHA-256 parity for all 17 prompts, 5 templates, and `prompts-version.txt`.
+- **SRS-830**: MUST include unit tests covering hardened skill installation/manifest/unmanaged preservation, isolated synthetic `prompts-update.sh` validation and rollback, and `archive_check` parity and wiring across `pre-release-check.sh`, `build.sh`, and `release-pypi.yml`.

@@ -1,49 +1,20 @@
 #!/usr/bin/env bash
 # @file scripts/prompts-update.sh
 # @brief Updates bundled useReq prompts and document templates from the latest CLI-Prompts release.
-# @details Clones the CLI-Prompts repository (develop branch), resolves the newest
-#     release ref, and performs a full one-way synchronization of the upstream
-#     `src/prompts` directory into the local `src/usereq/resources/prompts`
-#     target and of the upstream `src/templates` directory into the local
-#     `src/usereq/resources/templates` target. Cloning tries anonymous HTTPS
-#     transports first with every
-#     interactive credential prompt disabled and then falls back to the
-#     read-only SSH transport under `ssh BatchMode`; the script embeds no
-#     user profile, token, or personal credential, and the optional
-#     `GITHUB_TOKEN` environment variable, when set, is forwarded only as
-#     a bearer header for the GitHub Releases API request. Full
-#     synchronization overwrites every present file and removes
-#     every file that no longer exists upstream by replacing the target
-#     directory with a freshly staged copy. Upstream file access and
-#     modification timestamps are preserved through `cp -p`. Before any
-#     modification, the updater prints the resolved latest CLI-Prompts release
-#     version and the stored version read from
-#     `src/usereq/resources/prompts-version.txt` (missing or empty files
-#     report `unknown`), then proceeds automatically without any interactive
-#     confirmation input only when the resolved version compares strictly
-#     greater than the stored version as numeric dot-separated component
-#     tuples after stripping one leading `v` prefix (a stored `unknown` always
-#     proceeds) and aborts without modifications with one English `stderr`
-#     diagnostic when the resolved version is lower than or equal to the
-#     stored version. On success, the resolved
-#     version is written into `src/usereq/resources/prompts-version.txt` and
-#     one commit is created on the current branch containing exactly the
-#     synchronized prompts directory, templates directory, and version marker
-#     file; the commit subject follows the canonical repository format
-#     `change(prompts): Update bundled prompts from <previous_version> to
-#     <new_version> [useReq]` and the commit message states that the bundled
-#     prompts were updated from the previous version to the new version
-#     including both version numbers. When the synchronization produces no commit content the updater
-#     prints an English notice and exits `0`; commit failures with commit
-#     content terminate the updater with exit code `1`.
-#     Runtime is dominated by one git clone plus one ref checkout and
-#     per-file copies. Side effects include temporary-directory creation,
-#     git subprocesses, one optional GitHub Releases API request,
-#     replacement of the bundled prompts target directory, replacement of the
-#     bundled document templates target directory, overwrite of the one
-#     version marker file, index staging, and one git commit object. No other
-#     repository content is modified.
-# @satisfies SRS-375, SRS-376, SRS-377, SRS-378, SRS-379, SRS-380, SRS-496, SRS-599, SRS-600, SRS-601, SRS-602, SRS-603, SRS-604
+# @details Verifies that the three repository target paths are clean (preserving unrelated
+#     edits), clones the CLI-Prompts repository into a temporary directory, resolves the
+#     latest canonical release exclusively from GitHub `releases/latest` JSON (rejecting
+#     non-object, draft, prerelease, missing, non-canonical, or unresolvable tags with zero
+#     fallback to `develop` tags or branch HEAD), checks version ordering via
+#     `should_proceed_update`, checks out the resolved release tag, validates the upstream
+#     catalog pre-swap via `catalog-check --source <clone>/src --tag <tag> --json`, backs up
+#     the three target paths in `WORK_DIR`, performs timestamp-preserving synchronization,
+#     writes `src/usereq/resources/prompts-version.txt`, and creates one path-limited commit
+#     with canonical subject `change(prompts): Update bundled prompts from <previous_version>
+#     to <new_version> [useReq]`. Any failure after backup rolls back the three target paths
+#     and their git index state to exact pre-run content via the `EXIT` trap. All diagnostic
+#     logs route to `stderr` so stdout stays clean for command substitutions.
+# @satisfies SRS-375, SRS-376, SRS-377, SRS-378, SRS-379, SRS-380, SRS-496, SRS-599, SRS-600, SRS-601, SRS-602, SRS-603, SRS-604, SRS-800, SRS-801, SRS-802, SRS-826, SRS-827
 
 set -euo pipefail
 
@@ -89,22 +60,30 @@ TEMPLATES_TARGET_REL="src/usereq/resources/templates"
 
 WORK_DIR=""
 STAGING_DIR=""
+BACKUP_ROOT=""
+SWAP_ACTIVE=0
+COMMIT_SUCCEEDED=0
+PROMPTS_EXISTED=0
+TEMPLATES_EXISTED=0
+VERSION_EXISTED=0
 
-## @brief Writes one progress message to stdout.
+## @brief Writes one progress message to stderr.
 ## @details Emits the supplied message fragments joined by single spaces followed
-##     by one newline. Runtime is O(n) in message length. Side effect: writes to
-##     `stdout`.
+##     by one newline to `stderr` so stdout remains strictly reserved for machine
+##     values returned via command substitution. Runtime is O(n) in message length.
+##     Side effect: writes to `stderr`.
 ## @param[in] ... {string} Progress message fragments.
 ## @return {void} No return value.
+## @satisfies SRS-826
 log() {
-  printf '%s\n' "$*"
+  printf '%s\n' "$*" >&2
 }
 
 ## @brief Aborts the updater with one deterministic diagnostic.
 ## @details Writes the supplied diagnostic prefixed with `ERROR: ` to `stderr`
 ##     and terminates the process with exit code `1`. Runtime is O(n) in message
 ##     length. Side effects include `stderr` output and process exit; the `EXIT`
-##     trap still removes updater temporary directories.
+##     trap rolls back uncommitted target swaps and removes temporary directories.
 ## @param[in] message {string} Failure diagnostic.
 ## @return {never} Never returns.
 fail() {
@@ -112,19 +91,60 @@ fail() {
   exit 1
 }
 
-## @brief Removes updater temporary directories.
-## @details Deletes the cloned upstream working tree and any pending staging
-##     directory registered in `WORK_DIR` plus `STAGING_DIR`. Invoked through the
-##     `EXIT` trap on every exit path. Runtime is O(1) plus filesystem removal
-##     cost. Side effects include directory removal.
+## @brief Restores the three target paths and their index entries from `BACKUP_ROOT`.
+## @details Resets git index entries strictly for `${PROMPTS_TARGET_REL}`,
+##     `${TEMPLATES_TARGET_REL}`, and `${PROMPTS_VERSION_REL}` without touching any
+##     unrelated staged or unstaged edits, removes partially written targets, and
+##     restores exact pre-run files or absence from `${BACKUP_ROOT}`. Runtime is O(N)
+##     in backed-up file bytes. Side effects: mutates only the three target paths and
+##     their index entries.
 ## @return {void} No return value.
-## @satisfies SRS-379
+## @satisfies SRS-380, SRS-604, SRS-827
+rollback_targets() {
+  local target_specs=(
+    "${PROMPTS_TARGET_REL}"
+    "${TEMPLATES_TARGET_REL}"
+    "${PROMPTS_VERSION_REL}"
+  )
+  log "Rolling back bundled prompts targets and git index state..."
+  git -C "${REPO_ROOT}" reset -q HEAD -- "${target_specs[@]}" >/dev/null 2>&1 || true
+
+  rm -rf -- "${REPO_ROOT:?}/${PROMPTS_TARGET_REL}" || true
+  if [ "${PROMPTS_EXISTED}" -eq 1 ] && [ -e "${BACKUP_ROOT}/prompts" ]; then
+    mkdir -p "$(dirname "${REPO_ROOT}/${PROMPTS_TARGET_REL}")" || true
+    cp -a "${BACKUP_ROOT}/prompts" "${REPO_ROOT}/${PROMPTS_TARGET_REL}" || true
+  fi
+
+  rm -rf -- "${REPO_ROOT:?}/${TEMPLATES_TARGET_REL}" || true
+  if [ "${TEMPLATES_EXISTED}" -eq 1 ] && [ -e "${BACKUP_ROOT}/templates" ]; then
+    mkdir -p "$(dirname "${REPO_ROOT}/${TEMPLATES_TARGET_REL}")" || true
+    cp -a "${BACKUP_ROOT}/templates" "${REPO_ROOT}/${TEMPLATES_TARGET_REL}" || true
+  fi
+
+  rm -f -- "${REPO_ROOT}/${PROMPTS_VERSION_REL}" || true
+  if [ "${VERSION_EXISTED}" -eq 1 ] && [ -e "${BACKUP_ROOT}/prompts-version.txt" ]; then
+    mkdir -p "$(dirname "${REPO_ROOT}/${PROMPTS_VERSION_REL}")" || true
+    cp -a "${BACKUP_ROOT}/prompts-version.txt" "${REPO_ROOT}/${PROMPTS_VERSION_REL}" || true
+  fi
+}
+
+## @brief Performs transactional rollback on failure and removes temporary directories.
+## @details Invoked through the `EXIT` trap on every exit path. When a target swap
+##     started (`SWAP_ACTIVE=1`) and commit creation did not complete
+##     (`COMMIT_SUCCEEDED=0`), delegates to `rollback_targets` before removing
+##     `STAGING_DIR` and `WORK_DIR`. Runtime is O(1) plus rollback and removal cost.
+##     Side effects include optional target rollback and temp-directory removal.
+## @return {void} No return value.
+## @satisfies SRS-379, SRS-604, SRS-827
 cleanup() {
+  if [ "${SWAP_ACTIVE}" -eq 1 ] && [ "${COMMIT_SUCCEEDED}" -ne 1 ]; then
+    rollback_targets
+  fi
   if [ -n "${STAGING_DIR}" ]; then
-    rm -rf "${STAGING_DIR}"
+    rm -rf "${STAGING_DIR}" || true
   fi
   if [ -n "${WORK_DIR}" ]; then
-    rm -rf "${WORK_DIR}"
+    rm -rf "${WORK_DIR}" || true
   fi
 }
 
@@ -142,16 +162,73 @@ require_tool() {
 ## @details Runs `git "$@"` with `GIT_TERMINAL_PROMPT=0` and
 ##     `GIT_ASKPASS=/bin/true` so any credential challenge terminates
 ##     immediately with an empty answer instead of blocking on terminal or
-##     askpass input; credential helpers configured on the host remain
-##     active. Runtime equals the wrapped git command. Side effects are
+##     askpass input. Runtime equals the wrapped git command. Side effects are
 ##     limited to the wrapped git invocation.
 ## @param[in] ... {string} Git command and arguments.
 ## @return {integer} Exit status of the wrapped git command.
-## @note The updater never depends on a specific user profile, token, or
-##     interactive credential entry.
 ## @satisfies SRS-379
 git_no_prompts() {
   GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true git "$@"
+}
+
+## @brief Verifies the three target paths have no dirty working-tree, index, or untracked state.
+## @details Inspects `git status --porcelain --untracked-files=all` restricted strictly
+##     to `${PROMPTS_TARGET_REL}`, `${TEMPLATES_TARGET_REL}`, and `${PROMPTS_VERSION_REL}`.
+##     Unrelated modified, staged, or untracked files outside those three paths are
+##     ignored and preserved untouched. Runtime is O(T) over target files. Side effects:
+##     read-only git status probe.
+## @return {void} No return value.
+## @throws Exits through `fail(...)` when any of the three target paths is dirty.
+## @satisfies SRS-380
+verify_targets_clean() {
+  local target_specs=(
+    "${PROMPTS_TARGET_REL}"
+    "${TEMPLATES_TARGET_REL}"
+    "${PROMPTS_VERSION_REL}"
+  )
+  local dirty_status
+  dirty_status="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- "${target_specs[@]}")" \
+    || fail "Unable to inspect git status for bundled prompts target paths."
+  if [ -n "${dirty_status}" ]; then
+    fail "Target paths are not clean in git status; commit or revert changes under ${PROMPTS_TARGET_REL}, ${TEMPLATES_TARGET_REL}, and ${PROMPTS_VERSION_REL} before updating."
+  fi
+}
+
+## @brief Captures exact backups of the three target paths inside `WORK_DIR` before swapping.
+## @details Records whether each target path existed prior to the swap and copies every
+##     existing target into `${WORK_DIR}/backup` preserving attributes. Marks
+##     `SWAP_ACTIVE=1` so the `EXIT` trap rolls back automatically on any subsequent
+##     failure before `commit_update` succeeds. Runtime is O(N) over target bytes.
+##     Side effects: creates backup files under `WORK_DIR` and mutates backup globals.
+## @return {void} No return value.
+## @throws Exits through `fail(...)` if backup creation fails.
+## @satisfies SRS-604, SRS-827
+backup_targets() {
+  BACKUP_ROOT="${WORK_DIR}/backup"
+  mkdir -p "${BACKUP_ROOT}" || fail "Unable to create backup directory in ${WORK_DIR}."
+
+  PROMPTS_EXISTED=0
+  TEMPLATES_EXISTED=0
+  VERSION_EXISTED=0
+
+  if [ -e "${REPO_ROOT}/${PROMPTS_TARGET_REL}" ]; then
+    PROMPTS_EXISTED=1
+    cp -a "${REPO_ROOT}/${PROMPTS_TARGET_REL}" "${BACKUP_ROOT}/prompts" \
+      || fail "Unable to back up ${PROMPTS_TARGET_REL}."
+  fi
+  if [ -e "${REPO_ROOT}/${TEMPLATES_TARGET_REL}" ]; then
+    TEMPLATES_EXISTED=1
+    cp -a "${REPO_ROOT}/${TEMPLATES_TARGET_REL}" "${BACKUP_ROOT}/templates" \
+      || fail "Unable to back up ${TEMPLATES_TARGET_REL}."
+  fi
+  if [ -e "${REPO_ROOT}/${PROMPTS_VERSION_REL}" ]; then
+    VERSION_EXISTED=1
+    cp -a "${REPO_ROOT}/${PROMPTS_VERSION_REL}" "${BACKUP_ROOT}/prompts-version.txt" \
+      || fail "Unable to back up ${PROMPTS_VERSION_REL}."
+  fi
+
+  SWAP_ACTIVE=1
+  COMMIT_SUCCEEDED=0
 }
 
 ## @brief Reads one stored CLI-Prompts version marker file.
@@ -176,11 +253,10 @@ read_version_file() {
 }
 
 ## @brief Derives the release version from one resolved upstream synchronization ref.
-## @details Strips the `refs/tags/` prefix from a release-tag ref and the
-##     `refs/heads/` prefix from a branch-head ref so the printed version and
-##     the stored version marker share one deterministic release identity.
+## @details Strips the `refs/tags/` prefix from a release-tag ref so the printed
+##     version and the stored version marker share one deterministic release identity.
 ##     Runtime is O(n) in ref length. No external state is mutated.
-## @param[in] release_ref {string} Resolved `refs/tags/<tag>` or `refs/heads/<branch>` ref.
+## @param[in] release_ref {string} Resolved `refs/tags/<tag>` ref.
 ## @return {string} Release version on `stdout`.
 ## @satisfies SRS-376
 resolve_release_version() {
@@ -189,9 +265,6 @@ resolve_release_version() {
     refs/tags/*)
       printf '%s\n' "${release_ref#refs/tags/}"
       ;;
-    refs/heads/*)
-      printf '%s\n' "${release_ref#refs/heads/}"
-      ;;
     *)
       printf '%s\n' "${release_ref}"
       ;;
@@ -199,15 +272,14 @@ resolve_release_version() {
 }
 
 ## @brief Decides whether the updater proceeds with the synchronization.
-## @details Prints the resolved latest CLI-Prompts release version plus the stored
+## @details Logs the resolved latest CLI-Prompts release version plus the stored
 ##     version, strips one leading `v` prefix from both values, and compares them
 ##     as numeric dot-separated component tuples through `sort -V`; returns
 ##     success when the stored version is `unknown` or when the resolved
 ##     version is strictly greater than the stored version, and returns
 ##     failure when the resolved version is lower than or equal to the stored
 ##     version so callers abort without modifications. No interactive input is
-##     read. Runtime is O(1).
-##     Side effects are limited to `stdout` writes.
+##     read. Runtime is O(1). Side effects are limited to `stderr` writes.
 ## @param[in] latest_version {string} Resolved upstream release version.
 ## @param[in] stored_version {string} Stored version of `${PROMPTS_VERSION_REL}`.
 ## @return {integer} `0` when the update must proceed; `1` when it must abort.
@@ -229,6 +301,49 @@ should_proceed_update() {
   [ "${lowest_tuple}" != "${latest_tuple}" ]
 }
 
+## @brief Validates the checked-out upstream catalog via `catalog-check` before swapping targets.
+## @details Executes `catalog-check --source <source_dir> --tag <release_version> --json`
+##     strictly read-only against the cloned upstream `src/` directory, verifying both a
+##     zero exit status and `"ok": true` in the emitted JSON report. Aborts before any
+##     repository target is modified on failure. Runtime is dominated by catalog dry-rendering.
+##     Side effects: read-only subprocess invocation.
+## @param[in] source_dir {string} Absolute path to `<clone>/src`.
+## @param[in] release_version {string} Resolved canonical release tag (e.g. `v0.42.0`).
+## @return {void} No return value.
+## @throws Exits through `fail(...)` when catalog validation fails.
+## @satisfies SRS-601, SRS-826
+validate_upstream_catalog() {
+  local source_dir="$1"
+  local release_version="$2"
+  local report_json=""
+  local check_status=0
+
+  if command -v uv >/dev/null 2>&1 && [ -f "${REPO_ROOT}/pyproject.toml" ]; then
+    report_json="$(USEREQ_NO_UPDATE_CHECK=1 uv run --project "${REPO_ROOT}" python -m usereq.cli catalog-check --source "${source_dir}" --tag "${release_version}" --json)" || check_status=$?
+  else
+    report_json="$(USEREQ_NO_UPDATE_CHECK=1 PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}" python3 -m usereq.cli catalog-check --source "${source_dir}" --tag "${release_version}" --json)" || check_status=$?
+  fi
+
+  if [ "${check_status}" -ne 0 ]; then
+    if [ -n "${report_json}" ]; then
+      printf '%s\n' "${report_json}" >&2
+    fi
+    fail "Upstream catalog validation failed for tag ${release_version}; repository targets were not modified."
+  fi
+
+  if ! printf '%s' "${report_json}" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+sys.exit(0 if isinstance(data, dict) and data.get("ok") is True else 1)
+'; then
+    fail "Upstream catalog validation returned an invalid or failing JSON report for tag ${release_version}."
+  fi
+  log "Pre-swap catalog-check passed for tag ${release_version}."
+}
+
 ## @brief Creates the bundled-prompts update commit on the current branch.
 ## @details Stages exactly `${PROMPTS_TARGET_REL}`, `${TEMPLATES_TARGET_REL}`, and
 ##     `${PROMPTS_VERSION_REL}` through `git add -A --` executed with
@@ -244,7 +359,7 @@ should_proceed_update() {
 ##     including both version numbers. The path-limited commit keeps any pre-existing staged
 ##     unrelated content outside the created commit. Runtime is dominated by
 ##     git index and object-database operations. Side effects include index
-##     staging, one git commit object, and `stdout` progress output.
+##     staging, one git commit object, and `stderr` progress output.
 ## @param[in] previous_version {string} Stored version before the synchronization.
 ## @param[in] new_version {string} Resolved version written by the synchronization.
 ## @return {void} No return value.
@@ -274,22 +389,19 @@ commit_update() {
   log "Created commit updating bundled prompts from ${previous_version} to ${new_version}."
 }
 
-## @brief Clones the upstream CLI-Prompts develop branch into one target directory.
+## @brief Clones the upstream CLI-Prompts repository into one target directory.
 ## @details Attempts a quiet, no-checkout clone of `${PROMPTS_BRANCH}` from
 ##     `${PROMPTS_REPO_URL_PRIMARY}` with every interactive credential prompt
 ##     disabled, removes the partial destination on failure, retries once with
 ##     `${PROMPTS_REPO_URL_FALLBACK}`, then once more with the read-only SSH
 ##     transport `${PROMPTS_REPO_URL_SSH}` under `ssh BatchMode` with
-##     `accept-new` host keys so registered machine keys authenticate
-##     without any prompt. Prints the resolved
-##     upstream URL on `stdout` so callers can capture provenance. Runtime is
-##     dominated by git subprocess execution. Side effects include
-##     destination-directory creation and removal.
+##     `accept-new` host keys. Prints the resolved upstream URL on `stdout` while
+##     sending retry logs to `stderr`. Runtime is dominated by git subprocess
+##     execution. Side effects include destination-directory creation and removal.
 ## @param[in] destination {string} Target directory path for the clone.
 ## @return {string} Resolved upstream repository URL on stdout.
-## @throws Exits through `fail(...)` when all three transports are
-##     unavailable without interactive credentials.
-## @satisfies SRS-379
+## @throws Exits through `fail(...)` when all three transports are unavailable.
+## @satisfies SRS-379, SRS-826
 clone_upstream() {
   local destination="$1"
   rm -rf "${destination}"
@@ -313,62 +425,91 @@ clone_upstream() {
   fail "Unable to clone CLI-Prompts from ${PROMPTS_REPO_URL_PRIMARY}, ${PROMPTS_REPO_URL_FALLBACK}, or ${PROMPTS_REPO_URL_SSH} without interactive credentials."
 }
 
-## @brief Resolves the upstream synchronization ref for the cloned repository.
-## @details Prefers the newest tag reported by the GitHub Releases API when
-##     `curl` is available and that tag exists in the local clone (forwarding
-##     the optional `GITHUB_TOKEN` environment variable as a bearer header
-##     when set); otherwise
-##     selects the newest version-sorted tag reachable from `${PROMPTS_BRANCH}`;
-##     otherwise falls back to the `${PROMPTS_BRANCH}` head. Prints the resolved
-##     ref name on `stdout`. Runtime is dominated by one optional HTTPS request
-##     plus git ref enumeration. No external state is mutated.
+## @brief Resolves the upstream release ref strictly from GitHub `releases/latest` JSON.
+## @details Queries `${PROMPTS_RELEASE_API_URL}` via `curl` (forwarding optional
+##     `GITHUB_TOKEN` as bearer header), parses the JSON payload via `python3 -c`,
+##     rejects non-object payloads, `draft: true`, `prerelease: true`, missing tags,
+##     and tags not matching `^v[0-9]+\.[0-9]+\.[0-9]+$`, and verifies the tag exists
+##     in the local clone (`refs/tags/<tag>`). Performs zero fallback to `develop`
+##     tags or branch HEAD. Prints `refs/tags/<tag>` on `stdout`. Runtime is dominated
+##     by one HTTPS request plus one git ref probe. No external state is mutated.
 ## @param[in] repository {string} Cloned upstream repository path.
-## @return {string} Resolved `refs/tags/<tag>` or `refs/heads/develop` ref on stdout.
-## @satisfies SRS-376
+## @return {string} Resolved `refs/tags/<tag>` ref on stdout.
+## @throws Exits through `fail(...)` on network, JSON, policy, or tag-resolution failure.
+## @satisfies SRS-376, SRS-379
 resolve_release_ref() {
   local repository="$1"
+  local release_json=""
   local release_tag=""
   local curl_auth_args=()
+
+  require_tool curl
+  require_tool python3
 
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     curl_auth_args=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
   fi
 
-  if command -v curl >/dev/null 2>&1; then
-    release_tag="$(curl -fsSL --max-time 20 "${curl_auth_args[@]}" "${PROMPTS_RELEASE_API_URL}" 2>/dev/null \
-      | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-      | head -n 1 || true)"
+  if ! release_json="$(curl -fsSL --max-time 20 "${curl_auth_args[@]}" "${PROMPTS_RELEASE_API_URL}")"; then
+    fail "Unable to fetch latest release metadata from ${PROMPTS_RELEASE_API_URL}."
   fi
 
-  if [ -n "${release_tag}" ] \
-    && git -C "${repository}" rev-parse --verify --quiet "refs/tags/${release_tag}" >/dev/null 2>&1; then
-    printf 'refs/tags/%s\n' "${release_tag}"
-    return 0
+  if ! release_tag="$(printf '%s' "${release_json}" | python3 -c '
+import json
+import re
+import sys
+
+raw = sys.stdin.read()
+try:
+    data = json.loads(raw)
+except Exception as exc:
+    sys.stderr.write(f"Invalid JSON from releases/latest: {exc}\n")
+    sys.exit(1)
+
+if not isinstance(data, dict):
+    sys.stderr.write("GitHub releases/latest payload must be a JSON object.\n")
+    sys.exit(1)
+
+draft = data.get("draft", False)
+if not isinstance(draft, bool) or draft:
+    sys.stderr.write("GitHub releases/latest returned a draft release.\n")
+    sys.exit(1)
+
+prerelease = data.get("prerelease", False)
+if not isinstance(prerelease, bool) or prerelease:
+    sys.stderr.write("GitHub releases/latest returned a prerelease.\n")
+    sys.exit(1)
+
+tag_name = data.get("tag_name")
+if not isinstance(tag_name, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag_name):
+    sys.stderr.write(f"GitHub releases/latest tag_name is missing or non-canonical: {tag_name!r}\n")
+    sys.exit(1)
+
+sys.stdout.write(tag_name + "\n")
+')"; then
+    fail "Invalid or disallowed release metadata from ${PROMPTS_RELEASE_API_URL}."
   fi
 
-  release_tag="$(git -C "${repository}" tag --sort=-v:refname --merged "${PROMPTS_BRANCH}" 2>/dev/null | head -n 1 || true)"
-  if [ -n "${release_tag}" ]; then
-    printf 'refs/tags/%s\n' "${release_tag}"
-    return 0
+  if ! git -C "${repository}" rev-parse --verify --quiet "refs/tags/${release_tag}" >/dev/null 2>&1; then
+    fail "Resolved release tag '${release_tag}' is absent in cloned upstream repository."
   fi
 
-  log "No CLI-Prompts release resolvable, falling back to the ${PROMPTS_BRANCH} head."
-  printf 'refs/heads/%s\n' "${PROMPTS_BRANCH}"
+  printf 'refs/tags/%s\n' "${release_tag}"
 }
 
 ## @brief Fully synchronizes one upstream directory into one target directory.
 ## @details Stages every upstream file below `source_dir` into a fresh sibling
 ##     staging directory using timestamp-preserving copies, then replaces
-##     `target_dir` with the staged tree through a backup-and-swap sequence so
-##     files removed upstream disappear and existing files are overwritten.
-##     Runtime is dominated by per-file copy cost. Side effects include staging
-##     plus backup directory creation and removal, target-directory replacement,
-##     and one progress line on `stdout`.
+##     `target_dir` with the staged tree so files removed upstream disappear and
+##     existing files are overwritten. Full pre-swap backups remain preserved in
+##     `${BACKUP_ROOT}` until `commit_update` succeeds. Runtime is dominated by
+##     per-file copy cost. Side effects include staging directory creation,
+##     target-directory replacement, and one progress line on `stderr`.
 ## @param[in] source_dir {string} Absolute upstream source directory path.
 ## @param[in] target_dir {string} Absolute bundled target directory path.
 ## @return {void} No return value.
 ## @throws Exits through `fail(...)` when `source_dir` is not a directory.
-## @satisfies SRS-375, SRS-380, SRS-496
+## @satisfies SRS-375, SRS-380, SRS-496, SRS-827
 sync_directory() {
   local source_dir="$1"
   local target_dir="$2"
@@ -390,50 +531,40 @@ sync_directory() {
     copied=$((copied + 1))
   done < <(cd "${source_dir}" && find . -type f -print0)
 
-  local backup_dir="${target_dir}.backup.$$"
-  rm -rf "${backup_dir}"
-  if [ -d "${target_dir}" ]; then
-    mv "${target_dir}" "${backup_dir}"
-  fi
+  rm -rf "${target_dir}"
   mv "${STAGING_DIR}" "${target_dir}"
   STAGING_DIR=""
-  rm -rf "${backup_dir}"
 
   log "Synchronized ${copied} file(s) into ${target_dir#"${REPO_ROOT}"/}"
 }
 
 ## @brief Executes one full bundled-prompts update run.
-## @details Validates required tools, reads the stored CLI-Prompts version marker,
-##     allocates the temporary upstream working tree, clones the CLI-Prompts
-##     develop branch, resolves the newest release ref plus its release version,
-##     prints the resolved plus stored versions and proceeds automatically
-##     without interactive confirmation only when the resolved version compares
-##     strictly greater than the stored version (aborting otherwise), checks
-##     out the resolved release ref, synchronizes the
-##     upstream `${PROMPTS_SOURCE_REL}` directory into `${PROMPTS_TARGET_REL}`,
-##     synchronizes the upstream `${TEMPLATES_SOURCE_REL}` directory into
-##     `${TEMPLATES_TARGET_REL}`, writes the resolved version into the version
-##     marker file, and creates the update commit through `commit_update(...)`.
-##     Runtime is dominated by the upstream clone plus the directory
-##     synchronizations. Side effects include temporary-directory
-##     creation and removal, git subprocesses, one optional GitHub Releases API
-##     request, replacement of the bundled prompts and document-templates
-##     target directories, overwrite of the version marker file, index staging,
-##     and one git commit object.
+## @details Validates required tools and target cleanliness, reads the stored
+##     CLI-Prompts version marker, clones upstream into a temporary directory,
+##     resolves the canonical release tag strictly from `releases/latest` JSON,
+##     applies the version comparison gate, checks out the release tag, runs the
+##     pre-swap `catalog-check` gate, backs up the three target paths, performs
+##     timestamp-preserving synchronization and version-marker update, and creates
+##     one path-limited commit. Any failure after backup rolls back automatically
+##     through the `EXIT` trap. Runtime is dominated by clone, catalog validation,
+##     and file synchronization. Side effects are strictly confined to the three
+##     target paths and one git commit.
 ## @return {void} No return value.
-## @throws Exits through `fail(...)` when any required tool, clone, checkout,
-##     synchronization, or commit-creation step fails.
-## @satisfies SRS-375, SRS-376, SRS-377, SRS-378, SRS-379, SRS-380, SRS-496, SRS-599, SRS-600, SRS-601, SRS-602, SRS-603, SRS-604
+## @throws Exits through `fail(...)` on any prerequisite, network, validation,
+##     synchronization, or commit failure.
+## @satisfies SRS-375, SRS-376, SRS-377, SRS-378, SRS-379, SRS-380, SRS-496, SRS-599, SRS-600, SRS-601, SRS-602, SRS-603, SRS-604, SRS-826, SRS-827
 main() {
   require_tool git
   require_tool find
   require_tool mkdir
   require_tool cp
+  require_tool curl
+  require_tool python3
+
+  verify_targets_clean
 
   local prompts_version
   prompts_version="$(read_version_file "${REPO_ROOT}/${PROMPTS_VERSION_REL}")"
-
-  mkdir -p "${TARGET_ROOT}"
 
   WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prompts-update.XXXXXX")" \
     || fail "Unable to create the temporary working directory."
@@ -458,15 +589,23 @@ main() {
     || fail "Unable to check out ${release_ref}."
   log "Synchronizing from ref: ${release_ref}"
 
+  validate_upstream_catalog "${repository}/src" "${release_version}"
+
+  mkdir -p "${TARGET_ROOT}"
+  backup_targets
+
   sync_directory "${repository}/${PROMPTS_SOURCE_REL}" "${REPO_ROOT}/${PROMPTS_TARGET_REL}"
   sync_directory "${repository}/${TEMPLATES_SOURCE_REL}" "${REPO_ROOT}/${TEMPLATES_TARGET_REL}"
 
   printf '%s\n' "${release_version}" > "${REPO_ROOT}/${PROMPTS_VERSION_REL}"
 
   commit_update "${prompts_version}" "${release_version}"
+  COMMIT_SUCCEEDED=1
 
   log "Bundled prompts and document templates updated to ${release_version}."
 }
 
-trap cleanup EXIT
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  trap cleanup EXIT
+  main "$@"
+fi

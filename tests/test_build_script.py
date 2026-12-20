@@ -389,3 +389,69 @@ def test_build_requires_git_command(tmp_path: Path) -> None:
     assert result.returncode == 1, result.stdout + result.stderr  # nosec B101
     assert "ERROR: git command not found in PATH" in result.stderr  # nosec B101
     assert "[build] stage compile" not in result.stdout  # nosec B101
+
+
+@pytest.mark.parametrize(
+    ("archive_check_fails",),
+    [(False,), (True,)],
+    ids=["archive-ok", "archive-fail"],
+)
+def test_build_wires_archive_check_in_artifact_verification_stage(
+    tmp_path: Path, archive_check_fails: bool,
+) -> None:
+    """@brief Verify build.sh invokes usereq.archive_check in stage artifact-verification.
+    @details Logs uv calls and injects a failure for `usereq.archive_check` when requested;
+    asserts `--dist-dir <repo>/dist --source-root <repo>` is passed and failure aborts at
+    stage `artifact-verification` before stage `summary`.
+    @param tmp_path {Path} Pytest-owned disposable filesystem root.
+    @param archive_check_fails {bool} Inject exit code 1 for `usereq.archive_check` when true.
+    @return {None} Function return value.
+    @satisfies SRS-550, SRS-551, SRS-828, SRS-829, SRS-830
+    """
+    repository = _create_repository(tmp_path)
+    binary_dir = tmp_path / "bin"
+    binary_dir.mkdir()
+    uv_log = tmp_path / "uv-build-calls.log"
+    uv = binary_dir / "uv"
+    uv.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{uv_log}"\n'
+        'case "$*" in\n'
+        '  *" -m build "*)\n'
+        "    mkdir -p dist build/lib src/cli_usereq.egg-info\n"
+        "    touch dist/cli_usereq-0.82.0.tar.gz dist/cli_usereq-0.82.0-py3-none-any.whl\n"
+        "    exit 0 ;;\n"
+        '  *" -m usereq.archive_check "*)\n'
+        '    exit "$FAKE_ARCHIVE_CHECK_STATUS" ;;\n'
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    _create_fake_rm(tmp_path, binary_dir, inject_rm_failure=False)
+
+    env = _environment(tmp_path, str(binary_dir) + os.pathsep + os.defpath)
+    env["FAKE_ARCHIVE_CHECK_STATUS"] = "1" if archive_check_fails else "0"
+    result = subprocess.run(  # nosec B603 B607
+        ["bash", str(repository / "scripts" / "build.sh")],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    logged = uv_log.read_text(encoding="utf-8")
+    archive_lines = [
+        line for line in logged.splitlines() if "-m usereq.archive_check" in line
+    ]
+    assert len(archive_lines) == 1, logged  # nosec B101
+    assert f"--dist-dir {repository}/dist" in archive_lines[0]  # nosec B101
+    assert f"--source-root {repository}" in archive_lines[0]  # nosec B101
+    if archive_check_fails:
+        assert result.returncode == 1  # nosec B101
+        assert "Release build failed at stage artifact-verification." in result.stderr  # nosec B101
+        assert "[build] stage summary" not in result.stdout  # nosec B101
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr  # nosec B101
+        assert "[build] stage summary" in result.stdout  # nosec B101

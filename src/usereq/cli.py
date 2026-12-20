@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -27,7 +28,7 @@ import tomllib
 import urllib.error
 import urllib.request
 from argparse import Namespace
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -36,6 +37,7 @@ from typing import Any
 import yaml
 
 from . import config_cli
+from .archive_check import CANONICAL_SKILL_NAMES
 from .config_schema import (
     CONFIG_KEYS,
     DEFAULT_AUTO_INSTALL,
@@ -99,6 +101,15 @@ GLOBAL_CONFIG_APP_DIRNAME = "cli-usereq"
 GLOBAL_CONFIG_FILENAME = "config.json"
 """! @brief Canonical user-global configuration JSON filename holding `providers` and `auto-install` (SRS-288, SRS-387)."""
 
+INSTALLED_SKILLS_MANIFEST_FILENAME = "installed-skills.json"
+"""! @brief Sibling JSON manifest filename tracking cli-usereq-managed skills per provider (SRS-822)."""
+
+INSTALLED_SKILLS_MANIFEST_SCHEMA_VERSION = 1
+"""! @brief Schema version stored inside `installed-skills.json` (SRS-822)."""
+
+_TEMPLATE_REF_RE = re.compile(r"%%TEMPLATE_PATH%%/([A-Za-z0-9_.\-]+\.md)")
+"""! @brief Pattern matching packaged template filenames referenced by prompt documents (SRS-825)."""
+
 
 def home_dir() -> Path:
     """!
@@ -126,6 +137,18 @@ def get_global_config_path() -> Path:
         / GLOBAL_CONFIG_APP_DIRNAME
         / GLOBAL_CONFIG_FILENAME
     )
+
+
+def get_installed_skills_manifest_path() -> Path:
+    """!
+    @brief Resolve the sibling managed-skills manifest file path under user configuration.
+    @details Composes `<global_config_dir>/installed-skills.json` beside `config.json`
+    so managed skill ownership tracking never mutates `config.json` or `.usereq.conf`
+    (SRS-418, SRS-419, SRS-822). Complexity: O(1). Side effects: none.
+    @return {Path} Absolute path of `installed-skills.json`.
+    @satisfies SRS-418, SRS-419, SRS-822
+    """
+    return get_global_config_path().parent / INSTALLED_SKILLS_MANIFEST_FILENAME
 
 
 def get_project_config_path(project_base: Path) -> Path:
@@ -1079,7 +1102,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    # check (SRS-755..SRS-763): reports missing and non-conforming installed skills
+    # check (SRS-755..SRS-763, SRS-825): reports missing and non-conforming installed skills
     # against the packaged prompts and the running cli-usereq version; no base argument.
     sub = subparsers.add_parser(
         "check",
@@ -1088,8 +1111,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Check the skills of the configured providers against the packaged "
             "prompts and the running cli-usereq version; prints one Skills Check "
             "table with Type, Name, CLI, Status, Installed, and Expected columns "
-            "listing MISSING and VERSION MISMATCH skills (or (none)); exits 1 when "
-            "at least one anomaly is reported."
+            "listing MISSING, VERSION MISMATCH, MISSING TEMPLATE, and CONTENT "
+            "MISMATCH skills (or (none)); exits 1 when at least one anomaly is "
+            "reported."
         ),
     )
 
@@ -3380,6 +3404,291 @@ def write_text_file(dst: Path, text: str) -> None:
     dst.write_text(text, encoding="utf-8")
 
 
+def _write_text_atomic(dst: Path, text: str) -> None:
+    """!
+    @brief Atomically write UTF-8 text via same-directory temp file, fsync, and replace.
+    @details Refuses symbolic-link destination files, symbolic-link parent directories,
+    and existing directory targets before creating a sibling temporary file, writing
+    UTF-8 bytes, flushing and calling `os.fsync(...)`, and atomically replacing `dst`
+    with `os.replace(...)`. Cleans up the temp file on any failure (SRS-464, SRS-822).
+    Complexity: O(N) in text bytes. Side effects: atomic filesystem write.
+    @param dst {Path} Target file path to write atomically.
+    @param text {str} UTF-8 text payload to persist.
+    @return {None} Function return value.
+    @throws {ReqError} Raised with exit code 1 when destination is a symlink, directory, or I/O fails.
+    @satisfies SRS-464, SRS-822
+    """
+    if dst.is_symlink():
+        raise ReqError(f"Error: refusing to write through symbolic link: {dst}", 1)
+    if dst.parent.is_symlink():
+        raise ReqError(
+            f"Error: refusing to write inside symbolic link directory: {dst.parent}", 1
+        )
+    if dst.exists() and dst.is_dir():
+        raise ReqError(f"Error: refusing to overwrite directory as file: {dst}", 1)
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=dst.parent,
+            prefix=f".{dst.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, dst)
+        tmp_path = None
+    except OSError as exc:
+        raise ReqError(f"Error: failed to write file atomically at {dst}: {exc}", 1) from exc
+    finally:
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink()
+
+
+def _read_installed_skills_manifest() -> dict[str, list[str]]:
+    """!
+    @brief Load per-provider managed skill names from `installed-skills.json`.
+    @details Refuses symbolic-link manifest paths. Returns an empty mapping when the
+    manifest file does not yet exist; otherwise validates the JSON object and its
+    `providers` map and returns sorted unique skill directory names per provider
+    (SRS-418, SRS-419, SRS-822). Complexity: O(S) over recorded skills. Side effects:
+    read-only filesystem access.
+    @return {dict[str, list[str]]} Mapping from provider name to sorted managed skill names.
+    @throws {ReqError} Raised with exit code 1 on symlink manifest or invalid JSON structure.
+    @satisfies SRS-418, SRS-419, SRS-822
+    """
+    manifest_path = get_installed_skills_manifest_path()
+    if manifest_path.is_symlink():
+        raise ReqError(
+            f"Error: refusing to read symbolic link manifest: {manifest_path}", 1
+        )
+    if not manifest_path.exists():
+        return {}
+    if not manifest_path.is_file():
+        raise ReqError(
+            f"Error: installed-skills manifest is not a regular file: {manifest_path}", 1
+        )
+    try:
+        raw_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ReqError(
+            f"Error: invalid installed-skills manifest at {manifest_path}: {exc}", 1
+        ) from exc
+    if not isinstance(raw_data, dict):
+        raise ReqError(
+            f"Error: installed-skills manifest at {manifest_path} must be a JSON object",
+            1,
+        )
+    providers_raw = raw_data.get("providers", {})
+    if not isinstance(providers_raw, dict):
+        raise ReqError(
+            f"Error: installed-skills manifest 'providers' must be an object at {manifest_path}",
+            1,
+        )
+    normalized: dict[str, list[str]] = {}
+    for provider_name, skill_list in providers_raw.items():
+        if not isinstance(provider_name, str) or not isinstance(skill_list, list):
+            raise ReqError(
+                f"Error: malformed provider entry in installed-skills manifest at {manifest_path}",
+                1,
+            )
+        skills: list[str] = []
+        for item in skill_list:
+            if not isinstance(item, str) or not item.startswith("req-"):
+                raise ReqError(
+                    f"Error: invalid skill name in installed-skills manifest at {manifest_path}",
+                    1,
+                )
+            skills.append(item)
+        if skills:
+            normalized[provider_name] = sorted(set(skills))
+    return normalized
+
+
+def _write_installed_skills_manifest(
+    providers_map: Mapping[str, Sequence[str]],
+) -> None:
+    """!
+    @brief Atomically persist per-provider managed skill names to `installed-skills.json`.
+    @details Refuses symlink targets and writes sorted schema-v1 JSON via
+    `_write_text_atomic(...)` without touching `config.json` or `.usereq.conf`
+    (SRS-418, SRS-419, SRS-822). Complexity: O(S log S). Side effects: atomic write to
+    `installed-skills.json`.
+    @param providers_map {Mapping[str, Sequence[str]]} Provider-to-managed-skills mapping.
+    @return {None} Function return value.
+    @throws {ReqError} Raised on symlink destination or atomic write failure.
+    @satisfies SRS-418, SRS-419, SRS-822
+    """
+    manifest_path = get_installed_skills_manifest_path()
+    cleaned = {
+        provider_name: sorted(set(skill_names))
+        for provider_name, skill_names in sorted(providers_map.items())
+        if skill_names
+    }
+    payload = {
+        "schema_version": INSTALLED_SKILLS_MANIFEST_SCHEMA_VERSION,
+        "providers": cleaned,
+    }
+    _write_text_atomic(manifest_path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+
+
+def _extract_referenced_templates(prompt_text: str) -> list[str]:
+    """!
+    @brief Extract sorted unique packaged template filenames referenced by a prompt.
+    @details Scans raw prompt text for `%%TEMPLATE_PATH%%/<name>.md` references used
+    by pre-install validation and `check` `MISSING TEMPLATE` verification (SRS-824,
+    SRS-825). Complexity: O(N) in prompt length. Side effects: none.
+    @param prompt_text {str} Raw UTF-8 prompt file text.
+    @return {list[str]} Sorted unique template filenames referenced by the prompt.
+    @satisfies SRS-824, SRS-825
+    """
+    return sorted(set(_TEMPLATE_REF_RE.findall(prompt_text)))
+
+
+def _build_skill_replacements() -> dict[str, str]:
+    """!
+    @brief Build the deterministic install-time token substitution map for skill rendering.
+    @details Resolves home-relative lexical guidelines/templates paths and schema default
+    project directory tokens via `load_config(None)` without following symlinks or reading
+    any project config (SRS-359..SRS-362, SRS-402, SRS-403, SRS-498, SRS-500..SRS-506,
+    SRS-809). Complexity: O(G log G) over guideline files. Side effects: read-only probes.
+    @return {dict[str, str]} Token-to-value replacement dictionary.
+    @satisfies SRS-359, SRS-360, SRS-361, SRS-362, SRS-402, SRS-403, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-809
+    """
+    guidelines_file_list = generate_guidelines_file_list()
+    guidelines_path_value = format_home_relative_path(guidelines_dir()).rstrip("/")
+    templates_path_value = format_home_relative_path(templates_dir()).rstrip("/")
+    directory_config = load_config(None)
+    doc_path_value = str(directory_config["docs-dir"])
+    src_paths_value = ", ".join(
+        f"{src_entry}/" for src_entry in directory_config["src-dir"]
+    )
+    test_path_value = f"{directory_config['tests-dir']}/"
+    return {
+        "%%GUIDELINES_FILES%%": guidelines_file_list,
+        "%%GUIDELINES_PATH%%": guidelines_path_value,
+        "%%TEMPLATE_PATH%%": templates_path_value,
+        "%%DOC_PATH%%": doc_path_value,
+        "%%SRC_PATHS%%": src_paths_value,
+        "%%TEST_PATH%%": test_path_value,
+        "%%ARGS%%": "$ARGUMENTS",
+    }
+
+
+def _render_skill_document(
+    prompt_name: str,
+    raw_prompt_text: str,
+    cli_version: str,
+    replacements: Mapping[str, str],
+) -> str:
+    """!
+    @brief Render one packaged prompt into its canonical `SKILL.md` UTF-8 text in memory.
+    @details Substitutes `%%CLIUSEREQVERSION%%` prior to frontmatter extraction (SRS-751),
+    validates that leading YAML frontmatter parses to a mapping, emits `name: req-<stem>`
+    and escaped single-line `description` (preferring `description` over `usage`, SRS-809),
+    copies `version`, `compatibility`, and `metadata` entries verbatim (SRS-752..SRS-754),
+    and applies `replacements` to the body. Shared by `run()` and `check` content parity
+    verification (SRS-464, SRS-824, SRS-825). Complexity: O(N) in prompt bytes. Side effects:
+    none (pure in-memory rendering).
+    @param prompt_name {str} Prompt stem name (e.g. `analyze`).
+    @param raw_prompt_text {str} Raw UTF-8 prompt file contents.
+    @param cli_version {str} Running cli-usereq version string.
+    @param replacements {Mapping[str, str]} Body token substitution mapping.
+    @return {str} Rendered `SKILL.md` document ending with a newline.
+    @throws {ReqError} Raised when frontmatter delimiters are missing or YAML is invalid.
+    @satisfies SRS-464, SRS-751, SRS-752, SRS-753, SRS-754, SRS-809, SRS-824, SRS-825
+    """
+    content = apply_replacements(
+        raw_prompt_text,
+        {CLI_USEREQ_VERSION_PLACEHOLDER: cli_version},
+    )
+    frontmatter, prompt_body = extract_frontmatter(content)
+    try:
+        parsed_fm = yaml.safe_load(frontmatter)
+    except yaml.YAMLError as exc:
+        raise ReqError(
+            f"Error: invalid YAML frontmatter in prompt '{prompt_name}.md': {exc}", 7
+        ) from exc
+    if not isinstance(parsed_fm, dict):
+        raise ReqError(
+            f"Error: frontmatter in prompt '{prompt_name}.md' must be a YAML mapping",
+            7,
+        )
+    prompt_body = prompt_body if prompt_body.endswith("\n") else prompt_body + "\n"
+    skill_desc_yaml = yaml_double_quote_escape(extract_skill_description(frontmatter))
+    skill_body = apply_replacements(prompt_body, replacements)
+    if not skill_body.endswith("\n"):
+        skill_body += "\n"
+    skill_frontmatter_lines = [
+        "---",
+        f"name: req-{prompt_name}",
+        f'description: "{skill_desc_yaml}"',
+    ]
+    for entry_key in ("version", "compatibility", "metadata"):
+        entry_block = extract_frontmatter_entry(frontmatter, entry_key)
+        if entry_block:
+            skill_frontmatter_lines.extend(entry_block.splitlines())
+    skill_frontmatter_lines.append("---")
+    return "\n".join(skill_frontmatter_lines) + "\n\n" + skill_body
+
+
+def _is_managed_skill_dir(
+    skill_dir: Path,
+    provider: str,
+    manifest_providers: Mapping[str, Sequence[str]],
+) -> bool:
+    """!
+    @brief Determine whether a skill directory is owned and managed by `cli-usereq`.
+    @details Returns True iff `skill_dir` is a non-symlink `req-*` directory that is either
+    (1) explicitly recorded for `provider` in `installed-skills.json`, or (2) a legacy
+    canonical skill directory whose name belongs to the 17-skill catalog
+    (`CANONICAL_SKILL_NAMES`), containing a regular non-symlink `SKILL.md` whose YAML
+    frontmatter declares `name == skill_dir.name` and a `compatibility` entry referencing
+    `cli-usereq` (SRS-419, SRS-809, SRS-810, SRS-823). User-owned directories such as
+    `req-local` return False and are never pruned or deleted. Complexity: O(L) over
+    frontmatter lines. Side effects: read-only filesystem probe.
+    @param skill_dir {Path} Candidate skill directory under a provider skills root.
+    @param provider {str} Provider identifier.
+    @param manifest_providers {Mapping[str, Sequence[str]]} Parsed `installed-skills.json` providers map.
+    @return {bool} True when `skill_dir` is managed by `cli-usereq`; False otherwise.
+    @satisfies SRS-419, SRS-809, SRS-810, SRS-823
+    """
+    if not skill_dir.name.startswith("req-"):
+        return False
+    if skill_dir.is_symlink() or not skill_dir.is_dir():
+        return False
+    if skill_dir.name in manifest_providers.get(provider, ()):
+        return True
+    if skill_dir.name not in CANONICAL_SKILL_NAMES:
+        return False
+    skill_file = skill_dir / "SKILL.md"
+    if skill_file.is_symlink() or not skill_file.is_file():
+        return False
+    try:
+        content = skill_file.read_text(encoding="utf-8")
+        frontmatter, _ = extract_frontmatter(content)
+        data = yaml.safe_load(frontmatter)
+    except (OSError, UnicodeDecodeError, ReqError, yaml.YAMLError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    if str(data.get("name", "")).strip() != skill_dir.name:
+        return False
+    compatibility = data.get("compatibility")
+    if isinstance(compatibility, str):
+        return "cli-usereq" in compatibility
+    if isinstance(compatibility, dict):
+        return "cli-usereq" in compatibility
+    return False
+
+
 def copy_with_replacements(
     src: Path, dst: Path, replacements: Mapping[str, str]
 ) -> None:
@@ -3657,38 +3966,43 @@ def prune_empty_dirs(root: Path) -> None:
 
 def remove_generated_resources(*, all_providers: bool = False) -> None:
     """!
-    @brief Removes `req-*` skill artifacts generated by the tool from user-level provider directories.
-    @details Loads the persisted `providers` array from the user-global configuration file (or
-    iterates all known providers when `all_providers=True`), resolves each provider user-level
-    skills root via :func:`provider_skills_root`, and deletes only `req-*` skill directories
-    and files. Empty user-level skills roots are pruned afterwards; unrelated user content is
-    never touched (SRS-381, SRS-419).
-    @param all_providers {bool} When True, removes `req-*` artifacts across all supported providers.
+    @brief Removes only cli-usereq-managed `req-*` skill directories from user-level provider roots.
+    @details Loads persisted `providers` (or iterates all supported providers when
+    `all_providers=True`) and `installed-skills.json`, removes ONLY directories classified as
+    managed by :func:`_is_managed_skill_dir` (preserving user-owned skills such as `req-local`
+    and never deleting symbolic links), prunes empty non-symlink provider skill roots, and
+    atomically updates `installed-skills.json` (SRS-381, SRS-419, SRS-810, SRS-822, SRS-823).
+    @param all_providers {bool} When True, removes managed skills across all supported providers.
     @return {None} Function return value.
-    @throws {ReqError} Raised if a persisted provider name is invalid.
-    @satisfies SRS-381, SRS-419
+    @throws {ReqError} Raised if a persisted provider name or manifest is invalid.
+    @satisfies SRS-381, SRS-419, SRS-810, SRS-822, SRS-823
     """
+    manifest_path = get_installed_skills_manifest_path()
+    manifest_existed = manifest_path.exists()
+    manifest_providers = _read_installed_skills_manifest()
+
     if all_providers:
         target_providers = sorted(VALID_PROVIDERS)
     else:
         providers = load_persisted_providers()
         configs = resolve_provider_configs(providers)
         target_providers = [p for p, enabled in configs.items() if enabled]
+
     for provider in target_providers:
         root = provider_skills_root(provider)
-        if not root.is_dir():
-            continue
-        for path in sorted(root.iterdir()):
-            if not path.name.startswith("req-"):
-                continue
-            if path.is_dir():
-                shutil.rmtree(path)
-            elif path.is_file():
-                path.unlink()
+        if not root.is_symlink() and root.is_dir():
+            for path in sorted(root.iterdir()):
+                if _is_managed_skill_dir(path, provider, manifest_providers):
+                    shutil.rmtree(path)
+        manifest_providers.pop(provider, None)
+
     for provider in target_providers:
         root = provider_skills_root(provider)
-        if root.is_dir():
+        if not root.is_symlink() and root.is_dir():
             prune_empty_dirs(root)
+
+    if manifest_existed or manifest_providers:
+        _write_installed_skills_manifest(manifest_providers)
 
 
 def _render_simple_table(headers: list[str], rows: list[list[str]]) -> str:
@@ -3856,44 +4170,72 @@ def collect_skill_check_anomalies(
 ) -> list[list[str]]:
     """!
     @brief Build the `check` anomaly rows of every packaged prompt and enabled provider pair.
-    @details Resolves the expected prompt `version` of each packaged prompt from
-    `resources/prompts/<prompt_name>.md` (an unreadable prompt resolves to an empty expected
-    version), then evaluates every pair in prompt-name then provider-name order (SRS-757)
-    against `{skills_root}/req-<prompt_name>/SKILL.md` under user HOME: a pair whose
-    `SKILL.md` is not a regular file yields a `MISSING` row whose `Installed` cell is `-`
-    (SRS-758); a pair whose installed `version` or `compatibility.cli-usereq` differs from
-    the expected prompt version or `cli_version` yields a `VERSION MISMATCH` row (SRS-759);
-    a conforming pair yields no row. Every row renders the `Type`, `Name`, `CLI`, `Status`,
-    `Installed`, and `Expected` cells per SRS-761.
-    Complexity: O(P * V) filesystem probes over P packaged prompts and V enabled providers.
-    Side effects: read-only filesystem probes under HOME; no write.
+    @details Resolves the expected prompt `version`, referenced template filenames, and
+    expected rendered `SKILL.md` SHA-256 digest of each packaged prompt from
+    `resources/prompts/<prompt_name>.md`, then evaluates every pair in prompt-name then
+    provider-name order (SRS-757) with strict anomaly precedence:
+    1. `MISSING`: `SKILL.md` is missing, non-regular, or a symlink (SRS-758).
+    2. `VERSION MISMATCH`: installed `version` or `cli-usereq` compatibility differs from
+       expected prompt version or `cli_version` (SRS-759).
+    3. `MISSING TEMPLATE`: any prompt-referenced template under `templates_dir()` is absent,
+       non-regular, or a symlink (SRS-825).
+    4. `CONTENT MISMATCH`: installed `SKILL.md` SHA-256 differs from expected rendered bytes
+       produced by `_render_skill_document(...)` (SRS-825).
+    Every row renders the 6 columns `Type`, `Name`, `CLI`, `Status`, `Installed`, and
+    `Expected` (SRS-760, SRS-761). Complexity: O(P * V) over P prompts and V providers.
+    Side effects: read-only filesystem probes; no write.
     @param prompt_names {list[str]} Sorted packaged prompt stem names.
     @param enabled_providers {list[str]} Sorted enabled provider names.
     @param cli_version {str} Running cli-usereq version resolved by `load_package_version()`.
-    @return {list[list[str]]} Anomaly rows in evaluation order; empty when every skill is
-    present and conforming.
-    @see read_skill_version_pair, format_skill_version_pair, provider_skills_root
-    @satisfies SRS-381, SRS-757, SRS-758, SRS-759, SRS-761
+    @return {list[list[str]]} Anomaly rows in evaluation order; empty when conforming.
+    @see read_skill_version_pair, format_skill_version_pair, _render_skill_document
+    @satisfies SRS-381, SRS-757, SRS-758, SRS-759, SRS-761, SRS-825
     """
+    skill_replacements = _build_skill_replacements()
     expected_versions: dict[str, str] = {}
+    expected_templates: dict[str, list[str]] = {}
+    expected_hashes: dict[str, str | None] = {}
+
     for prompt_name in prompt_names:
         prompt_file = RESOURCE_ROOT / "prompts" / f"{prompt_name}.md"
         try:
-            frontmatter, _ = extract_frontmatter(
-                prompt_file.read_text(encoding="utf-8")
-            )
-        except (OSError, ReqError):
+            raw_text = prompt_file.read_text(encoding="utf-8")
+            frontmatter, _ = extract_frontmatter(raw_text)
+        except (OSError, UnicodeDecodeError, ReqError):
+            raw_text = ""
             frontmatter = ""
         expected_versions[prompt_name] = read_skill_version_pair(frontmatter)[0]
+        expected_templates[prompt_name] = _extract_referenced_templates(raw_text)
+        if raw_text:
+            try:
+                rendered_text = _render_skill_document(
+                    prompt_name, raw_text, cli_version, skill_replacements
+                )
+                expected_hashes[prompt_name] = hashlib.sha256(
+                    rendered_text.encode("utf-8")
+                ).hexdigest()
+            except ReqError:
+                expected_hashes[prompt_name] = None
+        else:
+            expected_hashes[prompt_name] = None
 
+    tpl_root = templates_dir()
     rows: list[list[str]] = []
     for prompt_name in prompt_names:
         expected_prompt_version = expected_versions[prompt_name]
         expected_cell = format_skill_version_pair(expected_prompt_version, cli_version)
+        missing_templates = [
+            tpl_name
+            for tpl_name in expected_templates[prompt_name]
+            if (tpl_root / tpl_name).is_symlink() or not (tpl_root / tpl_name).is_file()
+        ]
+        expected_sha = expected_hashes[prompt_name]
+
         for provider_name in enabled_providers:
             skill_name = f"req-{prompt_name}"
-            skill_file = provider_skills_root(provider_name) / skill_name / "SKILL.md"
-            if not skill_file.is_file():
+            skill_dir = provider_skills_root(provider_name) / skill_name
+            skill_file = skill_dir / "SKILL.md"
+            if skill_dir.is_symlink() or skill_file.is_symlink() or not skill_file.is_file():
                 rows.append(
                     ["Skill", skill_name, provider_name, "MISSING", "-", expected_cell]
                 )
@@ -3910,6 +4252,36 @@ def collect_skill_check_anomalies(
                         expected_cell,
                     ]
                 )
+                continue
+            if missing_templates:
+                rows.append(
+                    [
+                        "Skill",
+                        skill_name,
+                        provider_name,
+                        "MISSING TEMPLATE",
+                        "-",
+                        ", ".join(missing_templates),
+                    ]
+                )
+                continue
+            if expected_sha is not None:
+                try:
+                    installed_sha = hashlib.sha256(skill_file.read_bytes()).hexdigest()
+                except OSError:
+                    installed_sha = ""
+                if installed_sha != expected_sha:
+                    installed_digest = f"sha256:{installed_sha[:12]}" if installed_sha else "-"
+                    rows.append(
+                        [
+                            "Skill",
+                            skill_name,
+                            provider_name,
+                            "CONTENT MISMATCH",
+                            installed_digest,
+                            f"sha256:{expected_sha[:12]}",
+                        ]
+                    )
     return rows
 
 
@@ -3939,7 +4311,7 @@ def run_check(args: Namespace) -> int:
     @throws {ReqError} If no provider is enabled (exit code 4) or the package version is
     undeterminable (exit code 6).
     @see collect_skill_check_anomalies, _render_simple_table
-    @satisfies SRS-381, SRS-636, SRS-637, SRS-755, SRS-756, SRS-757, SRS-758, SRS-759, SRS-760, SRS-761, SRS-762
+    @satisfies SRS-381, SRS-636, SRS-637, SRS-755, SRS-756, SRS-757, SRS-758, SRS-759, SRS-760, SRS-761, SRS-762, SRS-825
     """
     _ = args
     provider_configs = resolve_provider_configs(load_persisted_providers())
@@ -4351,7 +4723,7 @@ def run(args: Namespace) -> None:
     @param args {Namespace} Parsed CLI namespace.
     @return {None} Function return value.
     @throws {ReqError} If no provider is enabled (code 4) or packaged prompts are missing (code 9).
-    @satisfies SRS-035, SRS-064, SRS-279, SRS-354, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754
+    @satisfies SRS-035, SRS-064, SRS-279, SRS-354, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754, SRS-809, SRS-822, SRS-823, SRS-824
     """
     global VERBOSE, DEBUG
     VERBOSE = getattr(args, "verbose", False)
@@ -4377,42 +4749,115 @@ def run(args: Namespace) -> None:
             4,
         )
 
-    # Resolve the packaged-resource substitution values (SRS-360, SRS-402, SRS-403, SRS-498).
-    # Strip trailing slashes from directory tokens so `%%TEMPLATE_PATH%%/file.md` renders
-    # without double slashes (`//`).
-    guidelines_file_list = generate_guidelines_file_list()
-    guidelines_path_value = format_home_relative_path(guidelines_dir()).rstrip("/")
-    templates_path_value = format_home_relative_path(templates_dir()).rstrip("/")
-
-    dlog(f"GUIDELINES_DIR={guidelines_path_value}")
-    dlog(f"GUIDELINES_FILE_LIST={guidelines_file_list}")
-    dlog(f"TEMPLATE_PATH={templates_path_value}")
-
-    # Resolve directory substitution values from schema defaults (SRS-359, SRS-361, SRS-362,
-    # SRS-500..SRS-502, SRS-506); omit inner backticks so `{{PRJ_BASE}}/%%SRC_PATHS%%`
-    # renders valid Markdown without broken nested backticks.
-    directory_config = load_config(None)
-    doc_path_value = str(directory_config["docs-dir"])
-    src_paths_value = ", ".join(
-        f"{src_entry}/" for src_entry in directory_config["src-dir"]
-    )
-    test_path_value = f"{directory_config['tests-dir']}/"
-
-    dlog(f"DOC_PATH={doc_path_value}")
-    dlog(f"SRC_PATHS={src_paths_value}")
-    dlog(f"TEST_PATH={test_path_value}")
+    # Resolve the packaged-resource and directory substitution values (SRS-359..SRS-362,
+    # SRS-402, SRS-403, SRS-498, SRS-500..SRS-506, SRS-809).
+    skill_replacements = _build_skill_replacements()
+    dlog(f"GUIDELINES_DIR={skill_replacements['%%GUIDELINES_PATH%%']}")
+    dlog(f"GUIDELINES_FILE_LIST={skill_replacements['%%GUIDELINES_FILES%%']}")
+    dlog(f"TEMPLATE_PATH={skill_replacements['%%TEMPLATE_PATH%%']}")
+    dlog(f"DOC_PATH={skill_replacements['%%DOC_PATH%%']}")
+    dlog(f"SRC_PATHS={skill_replacements['%%SRC_PATHS%%']}")
+    dlog(f"TEST_PATH={skill_replacements['%%TEST_PATH%%']}")
 
     # Resolve the running cli-usereq version for the %%CLIUSEREQVERSION%% substitution
     # (SRS-751).
     cli_version = load_package_version()
     dlog(f"CLIUSEREQVERSION={cli_version}")
 
-    # Resolve user-level skills roots under user HOME (SRS-381..SRS-386, SRS-354,
-    # SRS-486, SRS-493); never touch project or git-repository directories.
+    prompts_dir = RESOURCE_ROOT / "prompts"
+    if not prompts_dir.is_dir():
+        raise ReqError(
+            f"Error: prompts directory not found at {prompts_dir} (RESOURCE_ROOT/prompts required)",
+            9,
+        )
+
+    # Read existing ownership manifest before any disk mutation (SRS-822).
+    manifest_path = get_installed_skills_manifest_path()
+    if manifest_path.is_symlink():
+        raise ReqError(
+            f"Error: refusing to write through symbolic link manifest: {manifest_path}", 1
+        )
+    if manifest_path.parent.is_symlink():
+        raise ReqError(
+            f"Error: refusing to write manifest inside symbolic link directory: {manifest_path.parent}",
+            1,
+        )
+    manifest_providers = _read_installed_skills_manifest()
+
+    # Phase 1: pre-render and validate ALL discovered prompts strictly in memory before
+    # creating or modifying any skill directory or file on disk (SRS-464, SRS-824).
+    tpl_root = templates_dir()
+    rendered_skills: list[tuple[str, str]] = []
+    for prompt_path in sorted(prompts_dir.glob("*.md")):
+        prompt_name = prompt_path.stem
+        try:
+            raw_prompt_text = prompt_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ReqError(
+                f"Error: failed to read prompt '{prompt_path}': {exc}", 9
+            ) from exc
+        for tpl_name in _extract_referenced_templates(raw_prompt_text):
+            tpl_path = tpl_root / tpl_name
+            if tpl_path.is_symlink() or not tpl_path.is_file():
+                raise ReqError(
+                    f"Error: required template '{tpl_name}' referenced by '{prompt_path.name}' "
+                    f"is missing or a symbolic link at {tpl_path}",
+                    9,
+                )
+        skill_text = _render_skill_document(
+            prompt_name, raw_prompt_text, cli_version, skill_replacements
+        )
+        rendered_skills.append((prompt_name, skill_text))
+
+    # Phase 2: resolve and validate ALL destination paths before touching disk, refusing
+    # symlinks and pre-existing unmanaged colliding directories (SRS-464, SRS-823, SRS-824).
     skills_roots: dict[str, Path] = {
         provider_name: provider_skills_root(provider_name)
         for provider_name in enabled_providers
     }
+    for provider_name, skills_root in skills_roots.items():
+        if skills_root.is_symlink():
+            raise ReqError(
+                f"Error: refusing to install skills into symbolic link root: {skills_root}",
+                1,
+            )
+        if skills_root.exists() and not skills_root.is_dir():
+            raise ReqError(
+                f"Error: skills root is not a directory: {skills_root}", 1
+            )
+        for prompt_name, _ in rendered_skills:
+            skill_dir = skills_root / f"req-{prompt_name}"
+            skill_file = skill_dir / "SKILL.md"
+            if skill_dir.is_symlink():
+                raise ReqError(
+                    f"Error: refusing to write through symbolic link directory: {skill_dir}",
+                    1,
+                )
+            if skill_dir.exists():
+                if not skill_dir.is_dir():
+                    raise ReqError(
+                        f"Error: skill destination exists and is not a directory: {skill_dir}",
+                        1,
+                    )
+                if skill_file.is_symlink():
+                    raise ReqError(
+                        f"Error: refusing to write through symbolic link file: {skill_file}",
+                        1,
+                    )
+                if skill_file.exists() and not skill_file.is_file():
+                    raise ReqError(
+                        f"Error: skill file destination is not a regular file: {skill_file}",
+                        1,
+                    )
+                if not _is_managed_skill_dir(skill_dir, provider_name, manifest_providers):
+                    raise ReqError(
+                        f"Error: refusing to overwrite unmanaged skill directory: {skill_dir}",
+                        1,
+                    )
+
+    # Phase 3: atomically materialize skills, prune only obsolete managed skills, and
+    # atomically update installed-skills.json without mutating config.json or .usereq.conf
+    # (SRS-418, SRS-464, SRS-809, SRS-822, SRS-823).
     for skills_root in skills_roots.values():
         skills_root.mkdir(parents=True, exist_ok=True)
     if VERBOSE:
@@ -4421,77 +4866,42 @@ def run(args: Namespace) -> None:
             f"{home_dir()}"
         )
 
-    prompts_dir = RESOURCE_ROOT / "prompts"
-    if not prompts_dir.is_dir():
-        raise ReqError(
-            f"Error: prompts directory not found at {prompts_dir} (RESOURCE_ROOT/prompts required)",
-            9,
-        )
     skills_installed: dict[str, set[str]] = {
         provider_name: set() for provider_name in enabled_providers
     }
-    for prompt_path in sorted(prompts_dir.glob("*.md")):
-        prompt_name = prompt_path.stem
-        # SRS-751: every %%CLIUSEREQVERSION%% occurrence of the prompt document is
-        # substituted before front matter extraction.
-        content = apply_replacements(
-            prompt_path.read_text(encoding="utf-8"),
-            {CLI_USEREQ_VERSION_PLACEHOLDER: cli_version},
-        )
-        frontmatter, prompt_body = extract_frontmatter(content)
-        prompt_body = prompt_body if prompt_body.endswith("\n") else prompt_body + "\n"
-
-        # Skills are the only generated artifact: every enabled provider receives
-        # req-<prompt_name>/SKILL.md under its hardcoded user-level skills root
-        # (SRS-095, SRS-368, SRS-381, SRS-464, SRS-498, SRS-500, SRS-501, SRS-502).
-        skill_replacements = {
-            "%%GUIDELINES_FILES%%": guidelines_file_list,
-            "%%GUIDELINES_PATH%%": guidelines_path_value,
-            "%%TEMPLATE_PATH%%": templates_path_value,
-            "%%DOC_PATH%%": doc_path_value,
-            "%%SRC_PATHS%%": src_paths_value,
-            "%%TEST_PATH%%": test_path_value,
-            "%%ARGS%%": "$ARGUMENTS",
-        }
-        skill_desc_yaml = yaml_double_quote_escape(
-            extract_skill_description(frontmatter)
-        )
-        skill_body = apply_replacements(prompt_body, skill_replacements)
-        if not skill_body.endswith("\n"):
-            skill_body += "\n"
-        # SRS-752..SRS-754: copy top-level version, compatibility, and optional metadata
-        # entries verbatim (after SRS-751 substitution) immediately after name and description.
-        skill_frontmatter_lines = [
-            "---",
-            f"name: req-{prompt_name}",
-            f'description: "{skill_desc_yaml}"',
-        ]
-        for entry_key in ("version", "compatibility", "metadata"):
-            entry_block = extract_frontmatter_entry(frontmatter, entry_key)
-            if entry_block:
-                skill_frontmatter_lines.extend(entry_block.splitlines())
-        skill_frontmatter_lines.append("---")
-        skill_text = "\n".join(skill_frontmatter_lines) + "\n\n" + skill_body
+    for prompt_name, skill_text in rendered_skills:
         for provider_name in enabled_providers:
             skill_dir = skills_roots[provider_name] / f"req-{prompt_name}"
             skill_dir.mkdir(parents=True, exist_ok=True)
             skill_file = skill_dir / "SKILL.md"
-            write_text_file(skill_file, skill_text)
+            _write_text_atomic(skill_file, skill_text)
             if VERBOSE:
                 log(f"COPIED: {skill_file}")
             skills_installed[provider_name].add(prompt_name)
 
-    # Prune obsolete req-* skills no longer present in the packaged prompt catalog.
-    expected_skill_dirs = {f"req-{p.stem}" for p in prompts_dir.glob("*.md")}
+    expected_skill_dirs = {f"req-{prompt_name}" for prompt_name, _ in rendered_skills}
     for provider_name in enabled_providers:
         root = skills_roots[provider_name]
         if not root.is_dir():
             continue
         for entry in sorted(root.iterdir()):
-            if entry.is_dir() and entry.name.startswith("req-") and entry.name not in expected_skill_dirs:
+            if entry.name not in expected_skill_dirs and _is_managed_skill_dir(
+                entry, provider_name, manifest_providers
+            ):
                 shutil.rmtree(entry)
                 if VERBOSE:
                     log(f"PRUNED: {entry}")
+
+    updated_manifest = dict(manifest_providers)
+    for provider_name in enabled_providers:
+        installed_names = sorted(
+            f"req-{prompt_name}" for prompt_name in skills_installed[provider_name]
+        )
+        if installed_names:
+            updated_manifest[provider_name] = installed_names
+        else:
+            updated_manifest.pop(provider_name, None)
+    _write_installed_skills_manifest(updated_manifest)
 
     # Final success notification: printed only when the command completed all
     # intended filesystem modifications without raising an exception.

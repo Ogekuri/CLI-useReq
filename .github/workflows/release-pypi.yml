@@ -64,6 +64,15 @@ jobs:
             echo "No pre-built distributions found in dist/; continuing without release assets."
           fi
 
+      - name: Verify pre-built distribution parity
+        if: steps.detect_dist.outputs.has_artifacts == 'true'
+        run: |
+          args=(--dist-dir dist --source-root .)
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [[ "${GITHUB_REF_NAME:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            args+=(--version "${GITHUB_REF_NAME#v}")
+          fi
+          python3 src/usereq/archive_check.py "${args[@]}"
+
       - name: Attest build provenance
         if: steps.detect_dist.outputs.has_artifacts == 'true'
         uses: actions/attest-build-provenance@v3 # node24 composite runtime
