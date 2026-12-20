@@ -21,33 +21,36 @@ from pathlib import Path
 from typing import Any
 
 from .config_schema import normalize_relative_dir
-from .doxygen_parser import parse_doxygen_comment
-from .generate_markdown import EXT_LANG_MAP, detect_language
-from .source_analyzer import (
-    ElementType,
-    SourceAnalyzer,
-    _collect_element_doxygen_fields,
+from .generate_markdown import (
+    EXT_LANG_MAP,
+    detect_language,
+    extract_comment_spans,
+    extract_satisfies_by_owner,
+    find_satisfies_value_spans,
 )
+from .source_analyzer import SourceAnalyzer
 
 _REQ_BULLET_RE = re.compile(
     r"^\s*[-*]\s+\*\*([A-Z]{2,10}(?:-[A-Z]{2,10})*)-(\d{1,6})\*\*\s*:\s*(.*)$"
 )
-_REQ_ID_TOKEN_RE = re.compile(r"(?<![A-Z0-9-])([A-Z]{2,10}(?:-[A-Z]{2,10})*)-(\d{1,6})\b")
+_REQ_ID_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])([A-Z]{2,10}(?:-[A-Z]{2,10})*)-(\d{1,6})(?![A-Za-z0-9_-])"
+)
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _RFC2119_RE = re.compile(r"\b(MUST NOT|SHOULD NOT|MUST|SHOULD|MAY)\b")
 _SHALL_RE = re.compile(r"\bshall\b", re.IGNORECASE)
 _QUOTED_SHALL_RE = re.compile(r"""(['"])\s*shall\s*\1""", re.IGNORECASE)
 _INLINE_CODE_RE = re.compile(r"`[^`]*`")
 _PLACEHOLDER_RE = re.compile(
-    r"<(?:single-sentence[^>]*|requirement-id|reproducible procedure|todo[^>]*|tbd|fill[^>]*)>"
+    r"\{\{[^{}]+\}\}"
+    r"|<(?:"
+    r"[a-z][a-z0-9_-]*(?:\s+[^>]+)+"
+    r"|requirement-id|todo[^>]*|tbd|fill[^>]*|placeholder[^>]*|xxx"
+    r")>"
     r"|Requirement description of ",
     re.IGNORECASE,
 )
-_TOMBSTONE_RE = re.compile(
-    r"\[(?:DEPRECATED|REMOVED)\]|removed legacy behavior and keep it unsupported",
-    re.IGNORECASE,
-)
-_SATISFIES_LINE_RE = re.compile(r"(?:@|\\)satisfies\b([^\n]*)", re.IGNORECASE)
+_FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 
 _LANG_TO_GUIDELINE_FILE: dict[str, str] = {
     "c": "Google_C++_Style_Guide.md",
@@ -130,14 +133,42 @@ class SrsDocument:
 def _classify_status(text: str) -> str:
     """!
     @brief Determine lifecycle status of a requirement bullet from its text.
+    @details Strips inline backticked code spans before checking `[REMOVED]`,
+      `[DEPRECATED]`, or legacy removal prose so requirements mentioning literal
+      lifecycle tags in backticks remain active (SRS-805, SRS-806).
     @param text Requirement body text after `ID:`.
     @return One of `"removed"`, `"deprecated"`, or `"active"`.
     """
-    if "[REMOVED]" in text.upper() or "removed legacy behavior and keep it unsupported" in text.lower():
+    stripped = _INLINE_CODE_RE.sub("", text)
+    if (
+        "[REMOVED]" in stripped.upper()
+        or "removed legacy behavior and keep it unsupported" in stripped.lower()
+    ):
         return "removed"
-    if "[DEPRECATED]" in text.upper():
+    if "[DEPRECATED]" in stripped.upper():
         return "deprecated"
     return "active"
+
+
+def _update_fence_state(
+    stripped: str, active_fence: tuple[str, int] | None
+) -> tuple[bool, tuple[str, int] | None]:
+    """!
+    @brief Track Markdown backtick/tilde code fence opening and closing lines.
+    @param stripped Whitespace-stripped current line.
+    @param active_fence Active `(fence_char, fence_len)` tuple, or None when outside fences.
+    @return Tuple `(is_fence_line, next_active_fence)`.
+    """
+    match = _FENCE_RE.match(stripped)
+    if not match:
+        return False, active_fence
+    marker = match.group(1)
+    char, length = marker[0], len(marker)
+    if active_fence is None:
+        return True, (char, length)
+    if char == active_fence[0] and length >= active_fence[1] and stripped[length:].strip() == "":
+        return True, None
+    return False, active_fence
 
 
 def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
@@ -157,7 +188,7 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
     all_body_xrefs: list[tuple[int, str]] = []
 
     in_frontmatter = has_frontmatter
-    in_code_fence = False
+    active_fence: tuple[str, int] | None = None
     in_html_comment = False
     current_section = "(root)"
     active_section_idx: int | None = None
@@ -170,12 +201,12 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
                 in_frontmatter = False
             continue
 
-        if stripped.startswith(("```", "~~~")):
-            in_code_fence = not in_code_fence
+        is_fence_line, active_fence = _update_fence_state(stripped, active_fence)
+        if is_fence_line:
             if active_section_idx is not None:
                 sections[active_section_idx].has_non_comment_body = True
             continue
-        if in_code_fence:
+        if active_fence is not None:
             continue
 
         if in_html_comment:
@@ -223,7 +254,8 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
             num_str = req_match.group(2)
             body = req_match.group(3).strip()
             req_id = f"{prefix}-{num_str}"
-            rfc_match = _RFC2119_RE.search(body)
+            body_no_code = _INLINE_CODE_RE.sub("", body)
+            rfc_match = _RFC2119_RE.search(body_no_code)
             status = _classify_status(body)
             xrefs: list[str] = []
             for xref_prefix, xref_num in _REQ_ID_TOKEN_RE.findall(body):
@@ -522,11 +554,15 @@ def _extract_satisfies_from_files(
 ) -> dict[str, list[str]]:
     """!
     @brief Extract requirement-ID -> symbol/file location pointers from source or test files.
-    @details Combines SourceAnalyzer Doxygen extraction (`@satisfies` on symbols and file headers) with a line-level `@satisfies` fallback scan so files with unusual comment formatting or test docstrings are never missed.
+    @details Extracts `@satisfies` / `\\satisfies` references exclusively from real comments
+      and Python docstrings (module/class/function/PEP-258 attribute docstrings) via
+      `extract_satisfies_by_owner`, skipping string literals and enforcing whole-ID token
+      boundaries (SRS-806, SRS-813).
     @param files Absolute paths to scan.
     @param project_base Project root for relative pointer formatting.
-    @param allowed_prefixes Optional prefix whitelist (e.g. `{"SRS"}`) to avoid non-SRS tokens.
+    @param allowed_prefixes Optional prefix whitelist (default None: keep all prefixes so unknown-prefix orphans surface in dangling_satisfies).
     @return Mapping `REQ-ID -> ordered unique list of "<rel_path>:<symbol> (L<line>)" pointers`.
+    @satisfies SRS-806, SRS-813
     """
     analyzer = SourceAnalyzer()
     resolved_base = project_base.resolve()
@@ -546,53 +582,30 @@ def _extract_satisfies_from_files(
             continue
         rel_path = Path(os.path.relpath(fpath, resolved_base)).as_posix()
         try:
+            with fpath.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+                raw_text = fh.read()
+        except OSError:
+            continue
+        try:
             elements = analyzer.analyze(str(fpath), lang)
-            analyzer.enrich(elements, lang, filepath=str(fpath))
         except Exception:  # noqa: BLE001
             elements = []
 
-        # Track IDs found via structured symbol analysis per file
+        file_entries, symbol_entries = extract_satisfies_by_owner(
+            raw_text, lang, elements
+        )
         symbol_ids_in_file: set[str] = set()
-        for elem in elements:
-            if elem.element_type in (
-                ElementType.COMMENT_SINGLE,
-                ElementType.COMMENT_MULTI,
-                ElementType.IMPORT,
-                ElementType.DECORATOR,
-            ):
-                continue
-            dox = _collect_element_doxygen_fields(elem)
-            for sat in dox.get("satisfies", []):
-                for pfx, num in _REQ_ID_TOKEN_RE.findall(sat):
-                    req_id = f"{pfx}-{num}"
-                    symbol_ids_in_file.add(req_id)
-                    _record(req_id, f"{rel_path}:{elem.name} (L{elem.line_start})")
+        for (sym_name, sym_line), req_ids in symbol_entries.items():
+            pointer = f"{rel_path}:{sym_name} (L{sym_line})"
+            for req_id in req_ids:
+                symbol_ids_in_file.add(req_id)
+                _record(req_id, pointer)
 
-        # Line-level `@satisfies` fallback (captures file-level headers and any comments not bound to a symbol)
-        try:
-            raw_text = fpath.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for lineno, line in enumerate(raw_text.splitlines(), start=1):
-            sat_match = _SATISFIES_LINE_RE.search(line)
-            if not sat_match:
-                continue
-            for pfx, num in _REQ_ID_TOKEN_RE.findall(sat_match.group(1)):
-                req_id = f"{pfx}-{num}"
+        for lineno, req_ids in file_entries:
+            pointer = f"{rel_path}:L{lineno}"
+            for req_id in req_ids:
                 if req_id not in symbol_ids_in_file:
-                    _record(req_id, f"{rel_path}:L{lineno}")
-
-        # Check multi-line Doxygen comment blocks containing `@satisfies` spanning lines
-        for elem in elements:
-            if elem.element_type in (ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI):
-                raw_comment = elem.comment_source or elem.extract
-                if "@satisfies" in raw_comment or "\\satisfies" in raw_comment:
-                    parsed = parse_doxygen_comment(raw_comment)
-                    for sat in parsed.get("satisfies", []):
-                        for pfx, num in _REQ_ID_TOKEN_RE.findall(sat):
-                            req_id = f"{pfx}-{num}"
-                            if req_id not in symbol_ids_in_file:
-                                _record(req_id, f"{rel_path}:L{elem.line_start}")
+                    _record(req_id, pointer)
 
     return mapping
 
@@ -615,7 +628,6 @@ def build_traceability_matrix(
     srs_path = (project_base / docs_dir / "REQUIREMENTS.md").resolve()
     doc = parse_srs_document(srs_path)
     defined_map = {req.req_id: req for req in doc.requirements}
-    defined_prefixes = {req.prefix for req in doc.requirements} or None
 
     src_files = _walk_supported_files(project_base, src_dirs, exclude_fixtures=True)
     test_files = (
@@ -624,12 +636,8 @@ def build_traceability_matrix(
         else []
     )
 
-    src_map = _extract_satisfies_from_files(
-        src_files, project_base, allowed_prefixes=defined_prefixes
-    )
-    test_map = _extract_satisfies_from_files(
-        test_files, project_base, allowed_prefixes=defined_prefixes
-    )
+    src_map = _extract_satisfies_from_files(src_files, project_base)
+    test_map = _extract_satisfies_from_files(test_files, project_base)
 
     rows: list[dict[str, Any]] = []
     uncovered_in_src: list[str] = []
@@ -803,6 +811,24 @@ def diff_srs_against_git(
     git_root = Path(git_root_proc.stdout.strip()).resolve()
     rel_srs = srs_path.relative_to(git_root).as_posix()
 
+    verify_proc = subprocess.run(  # nosec B603 B607
+        [
+            "git",
+            "-C",
+            str(git_root),
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            f"{base_ref}^{{commit}}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    if verify_proc.returncode != 0:
+        raise ValueError(f"Invalid or nonexistent git base ref: {base_ref!r}")
+
     show_proc = subprocess.run(  # nosec B603 B607
         ["git", "-C", str(git_root), "show", f"{base_ref}:{rel_srs}"],
         capture_output=True,
@@ -828,15 +854,24 @@ def diff_srs_against_git(
 
     trace = build_traceability_matrix(project_base, docs_dir, src_dirs, tests_dir)
     trace_by_id = {row["id"]: row for row in trace["requirements"]}
+    dangling_by_id = {row["id"]: row for row in trace["dangling_satisfies"]}
 
     impacted_src_files: set[str] = set()
     impacted_test_files: set[str] = set()
     changed_details: list[dict[str, Any]] = []
     for kind, id_list in (("added", added), ("modified", modified), ("removed", removed)):
         for rid in id_list:
-            trow = trace_by_id.get(rid, {})
-            src_syms = trow.get("src_symbols", [])
-            test_syms = trow.get("test_symbols", [])
+            if rid in trace_by_id:
+                trow = trace_by_id[rid]
+                src_syms = trow.get("src_symbols", [])
+                test_syms = trow.get("test_symbols", [])
+            elif rid in dangling_by_id:
+                drow = dangling_by_id[rid]
+                src_syms = drow.get("src_locations", [])
+                test_syms = drow.get("test_locations", [])
+            else:
+                src_syms = []
+                test_syms = []
             for ptr in src_syms:
                 impacted_src_files.add(ptr.split(":", 1)[0])
             for ptr in test_syms:
@@ -889,7 +924,8 @@ def renumber_srs(
     @satisfies SRS-808
     """
     srs_path = (project_base / docs_dir / "REQUIREMENTS.md").resolve()
-    raw_text = srs_path.read_text(encoding="utf-8", errors="replace")
+    with srs_path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+        raw_text = fh.read()
     doc = parse_srs_text(raw_text, path=srs_path)
 
     seen_ids: set[str] = set()
@@ -945,13 +981,29 @@ def renumber_srs(
     updated_files: list[str] = []
 
     if apply and changed_mapping:
-        # Simultaneous replacement prevents swap collisions (e.g. SRS-002 -> SRS-003 & SRS-003 -> SRS-004).
+        # Simultaneous replacement with whole-ID token boundaries prevents swap collisions
+        # and avoids matching IDs embedded inside longer hyphenated/underscored identifiers.
         pattern = re.compile(
-            r"\b(" + "|".join(re.escape(k) for k in sorted(changed_mapping, key=len, reverse=True)) + r")\b"
+            r"(?<![A-Za-z0-9_-])("
+            + "|".join(re.escape(k) for k in sorted(changed_mapping, key=len, reverse=True))
+            + r")(?![A-Za-z0-9_-])"
         )
-        new_srs_text = pattern.sub(lambda m: changed_mapping[m.group(1)], raw_text)
+        srs_lines_out: list[str] = []
+        active_fence: tuple[str, int] | None = None
+        for raw_line in raw_text.splitlines(keepends=True):
+            is_fence_line, active_fence = _update_fence_state(
+                raw_line.strip(), active_fence
+            )
+            if is_fence_line or active_fence is not None:
+                srs_lines_out.append(raw_line)
+            else:
+                srs_lines_out.append(
+                    pattern.sub(lambda m: changed_mapping[m.group(1)], raw_line)
+                )
+        new_srs_text = "".join(srs_lines_out)
         if new_srs_text != raw_text:
-            srs_path.write_text(new_srs_text, encoding="utf-8")
+            with srs_path.open("w", encoding="utf-8", newline="") as fh:
+                fh.write(new_srs_text)
             updated_files.append(Path(os.path.relpath(srs_path, project_base.resolve())).as_posix())
 
         if update_code:
@@ -959,24 +1011,41 @@ def renumber_srs(
             if tests_dir:
                 targets.extend(_walk_supported_files(project_base, [tests_dir], exclude_fixtures=True))
             for fpath in sorted(set(targets)):
+                lang = detect_language(str(fpath))
+                if not lang:
+                    continue
                 try:
-                    content = fpath.read_text(encoding="utf-8")
+                    with fpath.open("r", encoding="utf-8", newline="") as fh:
+                        content = fh.read()
                 except (OSError, UnicodeDecodeError):
                     continue
                 if "@satisfies" not in content and "\\satisfies" not in content:
                     continue
-                lines_out: list[str] = []
+                replace_spans: list[tuple[int, int]] = []
+                for comment_span in extract_comment_spans(content, lang):
+                    replace_spans.extend(find_satisfies_value_spans(comment_span))
+                if not replace_spans:
+                    continue
+                replace_spans.sort()
+                chunks: list[str] = []
+                cursor = 0
                 file_changed = False
-                for line in content.splitlines(keepends=True):
-                    if "@satisfies" in line or "\\satisfies" in line:
-                        replaced = pattern.sub(lambda m: changed_mapping[m.group(1)], line)
-                        if replaced != line:
-                            file_changed = True
-                        lines_out.append(replaced)
-                    else:
-                        lines_out.append(line)
+                for v_start, v_end in replace_spans:
+                    if v_start < cursor:
+                        continue
+                    chunks.append(content[cursor:v_start])
+                    original_slice = content[v_start:v_end]
+                    replaced_slice = pattern.sub(
+                        lambda m: changed_mapping[m.group(1)], original_slice
+                    )
+                    if replaced_slice != original_slice:
+                        file_changed = True
+                    chunks.append(replaced_slice)
+                    cursor = v_end
+                chunks.append(content[cursor:])
                 if file_changed:
-                    fpath.write_text("".join(lines_out), encoding="utf-8")
+                    with fpath.open("w", encoding="utf-8", newline="") as fh:
+                        fh.write("".join(chunks))
                     updated_files.append(
                         Path(os.path.relpath(fpath, project_base.resolve())).as_posix()
                     )

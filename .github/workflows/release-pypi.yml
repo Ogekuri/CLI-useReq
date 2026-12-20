@@ -27,12 +27,17 @@ jobs:
         id: check
         run: |
           git fetch origin master
-          if git branch -r --contains ${GITHUB_SHA} | grep -q "origin/master"; then
+          status=0
+          git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/master || status=$?
+          if [ "$status" -eq 0 ]; then
             echo "✅ Tag ${{ github.ref }} is on master branch. Release will be created and published to PyPI."
             echo "is_master=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$status" -eq 1 ]; then
             echo "🚀 Tag ${{ github.ref }} is not on master branch. Release will be created without PyPI publication."
             echo "is_master=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "❌ Failed to verify whether ${GITHUB_SHA} is an ancestor of refs/remotes/origin/master (exit code ${status})." >&2
+            exit "$status"
           fi
 
   # 2. Attest and publish the optional pre-built distributions of the tagged commit (master and develop tags)

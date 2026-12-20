@@ -2467,6 +2467,71 @@ class TestCargoCrateLevelDispatch(unittest.TestCase):
             "ok line",
         )
 
+    def test_filter_crate_evidence_preserves_sibling_fixture_prefix_paths(self) -> None:
+        """!
+        @brief SRS-257/SRS-792/SRS-812 fixture evidence filtering uses path-segment boundaries
+          so sibling paths like `tests/fixtures_live/test.rs` are preserved and fail with rc=1.
+        @satisfies SRS-257, SRS-792, SRS-812
+        """
+        sibling_line = "tests/fixtures_live/test.rs:10: error: real sibling failure"
+        fixture_line = "tests/fixtures/bad.rs:1: error: excluded fixture noise"
+        dot_rel_fixture = "./tests/fixtures/bad2.rs:2: warning: dot-relative noise"
+        abs_sibling = (
+            f"{(self.tmp / 'tests' / 'fixtures_live' / 'test.rs').as_posix()}:10: error"
+        )
+        abs_fixture = (
+            f"{(self.tmp / 'tests' / 'fixtures' / 'bad.rs').as_posix()}:1: error"
+        )
+
+        filtered = filter_crate_evidence_lines(
+            f"{sibling_line}\n{fixture_line}\n{dot_rel_fixture}\n{abs_sibling}\n{abs_fixture}",
+            ["tests/fixtures"],
+            self.tmp,
+        )
+        self.assertEqual(filtered, f"{sibling_line}\n{abs_sibling}")
+
+        # Sibling-only crate failure MUST preserve evidence and keep rc=1
+        sibling_proc = MagicMock()
+        sibling_proc.returncode = 1
+        sibling_proc.stdout = f"{sibling_line}\n"
+        sibling_proc.stderr = ""
+        with (
+            patch("shutil.which", return_value="/usr/bin/cargo"),
+            patch("usereq.static_check.subprocess.run", return_value=sibling_proc),
+            patch("sys.stdout", new_callable=StringIO) as mock_out,
+        ):
+            checker = StaticCheckCommand(
+                cmd="cargo",
+                inputs=[],
+                extra_args=["clippy"],
+                project_base=self.tmp,
+                report_commands=True,
+            )
+            rc_sibling = checker.run_crate(exclude_dirs=["tests/fixtures"])
+        self.assertEqual(rc_sibling, 1)
+        self.assertIn(sibling_line, mock_out.getvalue())
+
+        # Fixture-only crate failure MUST strip evidence and normalize rc=0
+        fixture_proc = MagicMock()
+        fixture_proc.returncode = 1
+        fixture_proc.stdout = f"{fixture_line}\n"
+        fixture_proc.stderr = ""
+        with (
+            patch("shutil.which", return_value="/usr/bin/cargo"),
+            patch("usereq.static_check.subprocess.run", return_value=fixture_proc),
+            patch("sys.stdout", new_callable=StringIO) as mock_out_fix,
+        ):
+            checker_fix = StaticCheckCommand(
+                cmd="cargo",
+                inputs=[],
+                extra_args=["clippy"],
+                project_base=self.tmp,
+                report_commands=True,
+            )
+            rc_fixture = checker_fix.run_crate(exclude_dirs=["tests/fixtures"])
+        self.assertEqual(rc_fixture, 0)
+        self.assertNotIn("excluded fixture noise", mock_out_fix.getvalue())
+
     def test_pipe_operator_argv_executes_through_os_shell(self) -> None:
         """!
         @brief SRS-713/SRS-785 pipe-operator argv of a scan-by-crate entry executes through

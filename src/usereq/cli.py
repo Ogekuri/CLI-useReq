@@ -1316,7 +1316,7 @@ def _installed_tool_uses_registry_source() -> bool:
     return True
 
 
-def run_upgrade(use_github: bool = False, force: bool = False) -> None:
+def run_upgrade(use_github: bool = False, force: bool = False) -> bool:
     """!
     @brief Executes the upgrade using uv from the PyPI index or the latest GitHub release tag.
         @param use_github {bool} When True, install the latest tagged GitHub release instead of
@@ -1346,11 +1346,11 @@ def run_upgrade(use_github: bool = False, force: bool = False) -> None:
     `--from git+https://github.com/Ogekuri/CLI-useReq.git@<TAG>` regardless of the branch
     holding that tag (SRS-440, SRS-452, SRS-510); the git source spec re-resolves the
     requested tag on every invocation, so no additional upgrade option is needed. Executes
-    the command only on Linux; on non-Linux platforms prints the manual command and skips uv
-    execution.
+    the command only on Linux; on non-Linux platforms prints the manual command, skips uv
+    execution, and returns False.
     @throws {ReqError} When the SRS-451 GitHub tag resolution fails (exit code 1, SRS-453) or
     when the uv process fails.
-    @return {None} Function return value.
+    @return {bool} True when Linux `uv` upgrade completed successfully; False when skipped on non-Linux.
     @note Tag resolution and the installed-source probe precede the platform gate so the
     non-Linux manual command embeds the resolved tag and the effective source switch
     (SRS-452).
@@ -1380,7 +1380,7 @@ def run_upgrade(use_github: bool = False, force: bool = False) -> None:
             "Warning: --upgrade automatic execution is supported only on Linux "
             f"(detected: {detected_system}). Run manually: {' '.join(command)}"
         )
-        return
+        return False
     try:
         result = subprocess.run(command, check=False)  # nosec B603
     except FileNotFoundError as exc:
@@ -1390,6 +1390,7 @@ def run_upgrade(use_github: bool = False, force: bool = False) -> None:
             f"Error: auto-upgrade failed (code {result.returncode})",
             result.returncode,
         )
+    return True
 
 
 def run_uninstall() -> None:
@@ -3994,13 +3995,18 @@ def run_audit(args: Namespace) -> None:
 
 def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None:
     """!
-    @brief Run the provider installation flow after a successful `--upgrade`.
+    @brief Spawn the newly upgraded `cli-usereq install` subprocess after a successful `--upgrade`.
     @param argv_list {list[str]} Raw CLI argument vector of the `--upgrade` invocation.
     @return {None} Function return value.
-    @details Executes the `install` flow with persisted providers when `auto-install` is
-      enabled (SRS-420, SRS-421) regardless of `--prj-base` presence; prints an English
-      stderr warning and skips when no provider is enabled (SRS-450). Complexity: O(P * V)
-      when triggered. Side effects: installs user-level skills or prints a stderr warning.
+    @throws {ReqError} When neither `cli-usereq` nor `req` is found in PATH or the subprocess exits non-zero.
+    @details Spawns the newly upgraded `cli-usereq` (or fallback `req`) executable with
+      `install` (forwarding `--verbose` and `--debug` before `install` when present in
+      `argv_list`, and setting `USEREQ_NO_UPDATE_CHECK=1`) when `auto-install` is enabled
+      (SRS-420, SRS-421) regardless of `--prj-base` presence so the freshly upgraded
+      package resources are installed instead of the stale in-process installation; prints
+      an English stderr warning and skips when no provider is enabled (SRS-450).
+      Complexity: O(P * V) in the spawned process. Side effects: spawns subprocess to install
+      user-level skills or prints a stderr warning.
     @satisfies SRS-420, SRS-421, SRS-450
     """
     if not load_auto_install_enabled():
@@ -4011,11 +4017,32 @@ def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None:
             file=sys.stderr,
         )
         return
+    executable = shutil.which(TOOL_PROGRAM_NAME) or shutil.which("req")
+    if not executable:
+        raise ReqError(
+            f"Error: '{TOOL_PROGRAM_NAME}' command not found in PATH for post-upgrade auto-install",
+            12,
+        )
+    command = [executable]
+    if "--verbose" in argv_list:
+        command.append("--verbose")
+    if "--debug" in argv_list:
+        command.append("--debug")
+    command.append("install")
+    env = os.environ.copy()
+    env["USEREQ_NO_UPDATE_CHECK"] = "1"
     try:
-        args = parse_args(argv_list)
-    except SystemExit:
-        return
-    run_install(args)
+        result = subprocess.run(command, env=env, check=False)  # nosec B603
+    except FileNotFoundError as exc:
+        raise ReqError(
+            f"Error: '{TOOL_PROGRAM_NAME}' command not found in PATH for post-upgrade auto-install",
+            12,
+        ) from exc
+    if result.returncode != 0:
+        raise ReqError(
+            f"Error: post-upgrade auto-install failed (code {result.returncode})",
+            result.returncode,
+        )
 
 
 def run_set_directories(args: Namespace) -> None:
@@ -6436,11 +6463,12 @@ def main(argv: list[str] | None = None) -> int:
             run_uninstall()
             return 0
         if "--upgrade" in top_level_flags:
-            run_upgrade(
+            upgraded = run_upgrade(
                 use_github=("--develop" in top_level_flags or "--dev" in top_level_flags),
                 force=("--force" in top_level_flags),
             )
-            _maybe_auto_install_after_upgrade(argv_list)
+            if upgraded:
+                _maybe_auto_install_after_upgrade(argv_list)
             return 0
         if maybe_print_version(top_level_flags, pypi_latest=pypi_latest_from_check):
             return 0

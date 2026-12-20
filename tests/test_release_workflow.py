@@ -22,7 +22,10 @@ transitional Node20 opt-out overrides (SRS-458).
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess  # nosec B404
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -219,8 +222,11 @@ class TestReleaseWorkflowBranchGating(unittest.TestCase):
         self.assertIn("Create GitHub Release and upload assets", release_steps)
 
     def test_check_branch_job_reports_is_master_output(self) -> None:
-        """@brief check-branch must publish the is_master output for downstream gating.
+        """@brief check-branch must publish is_master via git merge-base --is-ancestor.
+        @details Verifies exact ref checking against refs/remotes/origin/master with
+          explicit handling for exit codes 0, 1, and unexpected git errors (SRS-434).
         @return {None} No return value.
+        @satisfies SRS-434, SRS-438
         """
 
         workflow = _load_workflow()
@@ -229,7 +235,108 @@ class TestReleaseWorkflowBranchGating(unittest.TestCase):
         run_step = next(
             step for step in check_branch["steps"] if "run" in step
         )
-        self.assertIn("git branch -r --contains", run_step["run"])
+        run_script = run_step["run"]
+        self.assertIn(
+            'git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/master',
+            run_script,
+        )
+        self.assertNotIn("git branch -r --contains", run_script)
+
+    def test_check_branch_script_rejects_master_backup_and_propagates_errors(
+        self,
+    ) -> None:
+        """@brief Execute the check-branch shell script against local git repos to verify SRS-434 gating.
+        @details Confirms:
+          - commit on origin/master -> exit 0 and `is_master=true`
+          - commit only on origin/master-backup (prefix collision) -> exit 0 and `is_master=false`
+          - invalid GITHUB_SHA -> non-zero exit code propagated with stderr diagnostic
+        @return {None} No return value.
+        @satisfies SRS-434, SRS-438
+        """
+
+        workflow = _load_workflow()
+        check_branch = workflow["jobs"]["check-branch"]
+        run_step = next(
+            step for step in check_branch["steps"] if "run" in step
+        )
+        # Replace GitHub expression interpolation with a shell-safe literal ref for bash execution
+        script = run_step["run"].replace("${{ github.ref }}", "refs/tags/v1.0.0")
+
+        with tempfile.TemporaryDirectory(prefix="usereq-wf-check-") as tmp:
+            root = Path(tmp)
+            origin = root / "origin.git"
+            work = root / "work"
+            subprocess.run(  # nosec B603 B607
+                ["git", "init", "--bare", "-b", "master", str(origin)],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(  # nosec B603 B607
+                ["git", "clone", str(origin), str(work)],
+                check=True,
+                capture_output=True,
+            )
+            for cfg in (
+                ["git", "config", "user.email", "test@example.com"],
+                ["git", "config", "user.name", "Test"],
+            ):
+                subprocess.run(cfg, cwd=work, check=True, capture_output=True)  # nosec B603 B607
+
+            # Commit on master
+            (work / "file.txt").write_text("master\n", encoding="utf-8")
+            subprocess.run(["git", "add", "file.txt"], cwd=work, check=True, capture_output=True)  # nosec B603 B607
+            subprocess.run(["git", "commit", "-m", "master commit"], cwd=work, check=True, capture_output=True)  # nosec B603 B607
+            subprocess.run(["git", "push", "-u", "origin", "master"], cwd=work, check=True, capture_output=True)  # nosec B603 B607
+            master_sha = subprocess.run(  # nosec B603 B607
+                ["git", "rev-parse", "HEAD"],
+                cwd=work,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+            # Divergent commit on master-backup (must NOT match origin/master)
+            subprocess.run(["git", "checkout", "-b", "master-backup"], cwd=work, check=True, capture_output=True)  # nosec B603 B607
+            (work / "backup.txt").write_text("backup\n", encoding="utf-8")
+            subprocess.run(["git", "add", "backup.txt"], cwd=work, check=True, capture_output=True)  # nosec B603 B607
+            subprocess.run(["git", "commit", "-m", "backup commit"], cwd=work, check=True, capture_output=True)  # nosec B603 B607
+            subprocess.run(["git", "push", "-u", "origin", "master-backup"], cwd=work, check=True, capture_output=True)  # nosec B603 B607
+            backup_sha = subprocess.run(  # nosec B603 B607
+                ["git", "rev-parse", "HEAD"],
+                cwd=work,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+            def _run_step(sha: str) -> tuple[subprocess.CompletedProcess[str], str]:
+                gh_out = root / "gh_output.txt"
+                gh_out.write_text("", encoding="utf-8")
+                env = os.environ.copy()
+                env["GITHUB_SHA"] = sha
+                env["GITHUB_OUTPUT"] = str(gh_out)
+                proc = subprocess.run(  # nosec B603 B607
+                    ["bash", "-eo", "pipefail", "-c", script],
+                    cwd=work,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                return proc, gh_out.read_text(encoding="utf-8")
+
+            proc_master, out_master = _run_step(master_sha)
+            self.assertEqual(proc_master.returncode, 0, proc_master.stderr)
+            self.assertIn("is_master=true", out_master)
+
+            proc_backup, out_backup = _run_step(backup_sha)
+            self.assertEqual(proc_backup.returncode, 0, proc_backup.stderr)
+            self.assertIn("is_master=false", out_backup)
+
+            proc_bad, out_bad = _run_step("0000000000000000000000000000000000000000")
+            self.assertNotEqual(proc_bad.returncode, 0)
+            self.assertNotIn("is_master=", out_bad)
+            self.assertTrue(proc_bad.stderr.strip())
 
     def test_publish_pypi_job_gated_on_master_output(self) -> None:
         """@brief publish-pypi must execute only when is_master is true.

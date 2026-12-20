@@ -552,3 +552,209 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         help_text = cli.build_parser().format_help()
         for subcmd in ("context", "init", "srs-lint", "trace", "srs-diff", "impact", "srs-renumber"):
             assert subcmd in help_text  # nosec B101
+
+    def test_srs_lint_strips_inline_code_for_status_and_rfc2119(self, tmp_path: Path) -> None:
+        """! @brief Verify inline code spans do not trigger tombstone status or satisfy RFC 2119.
+        @satisfies SRS-805, SRS-806
+        """
+        srs = tmp_path / "REQUIREMENTS.md"
+        srs.write_text(
+            "# Rules\n\n"
+            "## 1. Core\n"
+            "- **REQ-158**: MUST document `[REMOVED]` and `[DEPRECATED]` lifecycle tags.\n"
+            "- **REQ-159**: Mentions `MUST` only inside backticks without a real keyword.\n",
+            encoding="utf-8",
+        )
+        report = lint_srs_document(srs)
+        assert report["stats"]["active_requirements"] == 2  # nosec B101
+        assert report["stats"]["deprecated_or_removed"] == 0  # nosec B101
+        rfc_errors = [e for e in report["errors"] if e["code"] == "SRS_MISSING_RFC2119"]
+        assert [e["id"] for e in rfc_errors] == ["REQ-159"]  # nosec B101
+
+    def test_srs_lint_flags_all_13_requirements_template_placeholders(self, tmp_path: Path) -> None:
+        """! @brief Verify all 13 Requirements_Template.md placeholders and {{...}} are flagged while backticked `<path>` passes.
+        @satisfies SRS-805
+        """
+        tpl_path = cli.templates_dir() / "Requirements_Template.md"
+        tpl_report = lint_srs_document(tpl_path)
+        placeholder_errors = [
+            e for e in tpl_report["errors"] if e["code"] == "SRS_UNFILLED_PLACEHOLDER"
+        ]
+        assert len(placeholder_errors) == 13  # nosec B101
+
+        custom = tmp_path / "REQUIREMENTS.md"
+        custom.write_text(
+            "# Demo\n\n"
+            "## 1. Core\n"
+            "- **REQ-001**: MUST accept `--prj-base <path>` in backticks cleanly.\n"
+            "- **REQ-002**: MUST replace {{project name}} before release.\n",
+            encoding="utf-8",
+        )
+        custom_report = lint_srs_document(custom)
+        custom_placeholders = [
+            e["id"] for e in custom_report["errors"] if e["code"] == "SRS_UNFILLED_PLACEHOLDER"
+        ]
+        assert custom_placeholders == ["REQ-002"]  # nosec B101
+
+    def test_trace_and_generate_markdown_ignore_string_literals_and_flag_unknown_prefixes(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief Verify comment/docstring-only `@satisfies` extraction, PEP-258 docstrings, whole-ID boundaries, and unknown-prefix orphans.
+        @satisfies SRS-806, SRS-813
+        """
+        proj = tmp_path / "trace-clean"
+        (proj / "usereq" / "docs").mkdir(parents=True)
+        (proj / "src").mkdir(parents=True)
+        (proj / "tests").mkdir(parents=True)
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
+            "# Trace Test\n\n"
+            "## 1. Core\n"
+            "- **REQ-001**: MUST provide primary behavior.\n"
+            "- **REQ-002**: MUST provide secondary behavior.\n"
+            "- **REQ-003**: MUST provide Rust behavior.\n",
+            encoding="utf-8",
+        )
+        (proj / "src" / "mod.py").write_text(
+            'CONST_VAL: str = "x"\n'
+            '"""! @brief Constant. @satisfies REQ-001 """\n\n'
+            "def real_fn() -> str:\n"
+            '    """! @brief Real fn. @satisfies REQ-002, XYZ-043 """\n'
+            '    sample = """\n'
+            "    @satisfies REQ-777\n"
+            '    """\n'
+            "    return sample\n",
+            encoding="utf-8",
+        )
+        (proj / "src" / "lib.rs").write_text(
+            'pub const FAKE: &str = "// @satisfies REQ-888";\n'
+            "/// @brief Rust fn.\n"
+            "/// @satisfies REQ-003\n"
+            "pub fn run() {}\n",
+            encoding="utf-8",
+        )
+        (proj / "tests" / "test_mod.py").write_text(
+            "def test_parser() -> None:\n"
+            '    """! @brief No real satisfies here. """\n'
+            '    comment = """\n'
+            "    @satisfies REQ-001\n"
+            "    @satisfies BAD-999\n"
+            '    """\n'
+            "    assert comment\n",
+            encoding="utf-8",
+        )
+        _init_git_repo(proj)
+
+        trace = build_traceability_matrix(proj, "usereq/docs", ["src"], "tests")
+        assert trace["stats"]["covered_in_src"] == 3  # nosec B101
+        assert trace["stats"]["covered_in_tests"] == 0  # nosec B101
+        assert [d["id"] for d in trace["dangling_satisfies"]] == ["XYZ-043"]  # nosec B101
+
+        md = generate_markdown(
+            [str(proj / "src" / "mod.py"), str(proj / "src" / "lib.rs"), str(proj / "tests" / "test_mod.py")],
+            output_base=proj,
+            detail="compact",
+            include_traceability_index=True,
+        )
+        assert "REQ-777" not in md  # nosec B101
+        assert "REQ-888" not in md  # nosec B101
+        assert "BAD-999" not in md  # nosec B101
+        assert "**REQ-001**" in md  # nosec B101
+        assert "**REQ-002**" in md  # nosec B101
+        assert "**REQ-003**" in md  # nosec B101
+
+    def test_srs_diff_rejects_nonexistent_base_ref_and_tracks_removed_symbols(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief Verify srs-diff rejects invalid base_ref and maps removed IDs to dangling code/test symbols.
+        @satisfies SRS-807
+        """
+        proj = _make_sample_srs_project(tmp_path)
+        with pytest.raises(ValueError, match="base ref|git"):
+            diff_srs_against_git(
+                proj, "custom-docs", ["app"], "spec", base_ref="nonexistent-ref-xyz"
+            )
+
+        # Remove REQ-010 (which is referenced by both app/calc.py and spec/test_calc.py)
+        (proj / "custom-docs" / "REQUIREMENTS.md").write_text(
+            "# Sample Requirements\n\n"
+            "## 1. Functions\n"
+            "- **REQ-002**: MUST validate inputs.\n"
+            "- **REQ-040**: MUST return zero for empty input lists.\n",
+            encoding="utf-8",
+        )
+        diff = diff_srs_against_git(proj, "custom-docs", ["app"], "spec", base_ref="HEAD")
+        assert "REQ-010" in diff["removed"]  # nosec B101
+        assert "app/calc.py" in diff["impacted_src_files"]  # nosec B101
+        assert "spec/test_calc.py" in diff["impacted_test_files"]  # nosec B101
+        removed_entry = next(c for c in diff["changes"] if c["id"] == "REQ-010")
+        assert any("app/calc.py" in s for s in removed_entry["src_symbols"])  # nosec B101
+        assert any("spec/test_calc.py" in s for s in removed_entry["test_symbols"])  # nosec B101
+
+    def test_srs_renumber_whole_id_boundaries_fences_comments_and_crlf(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief Verify srs-renumber preserves fences, whole-ID boundaries, string literals, non-satisfies comments, and CRLF.
+        @satisfies SRS-808
+        """
+        proj = tmp_path / "renum-edge"
+        (proj / "usereq" / "docs").mkdir(parents=True)
+        (proj / "src").mkdir(parents=True)
+        (proj / "tests").mkdir(parents=True)
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        srs_path = proj / "usereq" / "docs" / "REQUIREMENTS.md"
+        srs_crlf = (
+            "# Renum Test\r\n\r\n"
+            "## 1. Core\r\n"
+            "- **REQ-010**: MUST keep AKA-REQ-010 and REQ-010-EXT untouched.\r\n"
+            "- **REQ-002**: MUST reference REQ-010.\r\n\r\n"
+            "```markdown\r\n"
+            "Example REQ-010 inside backtick fence.\r\n"
+            "```\r\n\r\n"
+            "~~~\r\n"
+            "Example REQ-010 inside tilde fence.\r\n"
+            "~~~\r\n"
+        )
+        with srs_path.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(srs_crlf)
+
+        src_path = proj / "src" / "mod.py"
+        src_crlf = (
+            "def work() -> str:\r\n"
+            '    """!\r\n'
+            "    @brief Mentions REQ-010 in brief.\r\n"
+            "    @satisfies REQ-010,\r\n"
+            "        REQ-002, AKA-REQ-010, REQ-010-EXT\r\n"
+            "    @return REQ-010 string.\r\n"
+            '    """\r\n'
+            '    literal = "@satisfies REQ-010"\r\n'
+            "    return literal\r\n"
+        )
+        with src_path.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(src_crlf)
+
+        _init_git_repo(proj)
+        res = renumber_srs(proj, "usereq/docs", ["src"], "tests", apply=True, update_code=True)
+        assert res["mapping"] == {"REQ-010": "REQ-001", "REQ-002": "REQ-002"}  # nosec B101
+
+        with srs_path.open("r", encoding="utf-8", newline="") as fh:
+            srs_after = fh.read()
+        assert "\r\n" in srs_after and "\r\n" == srs_after.splitlines(keepends=True)[0][-2:]  # nosec B101
+        assert "- **REQ-001**: MUST keep AKA-REQ-010 and REQ-010-EXT untouched." in srs_after  # nosec B101
+        assert "- **REQ-002**: MUST reference REQ-001." in srs_after  # nosec B101
+        assert "Example REQ-010 inside backtick fence." in srs_after  # nosec B101
+        assert "Example REQ-010 inside tilde fence." in srs_after  # nosec B101
+
+        with src_path.open("r", encoding="utf-8", newline="") as fh:
+            src_after = fh.read()
+        assert "\r\n" in src_after  # nosec B101
+        assert "@brief Mentions REQ-010 in brief." in src_after  # nosec B101
+        assert "@satisfies REQ-001,\r\n        REQ-002, AKA-REQ-010, REQ-010-EXT" in src_after  # nosec B101
+        assert "@return REQ-010 string." in src_after  # nosec B101
+        assert 'literal = "@satisfies REQ-010"' in src_after  # nosec B101

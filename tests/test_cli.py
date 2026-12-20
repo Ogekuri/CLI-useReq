@@ -2383,12 +2383,16 @@ class TestUpgradeUninstall(unittest.TestCase):
     """SRS-343/SRS-344: uv upgrade and uninstall command composition."""
 
     def test_upgrade_on_non_linux_prints_manual_command(self) -> None:
+        """! @brief Non-Linux --upgrade prints manual command and returns False without executing uv.
+        @satisfies SRS-343, SRS-423
+        """
         with (
             patch("usereq.cli._installed_tool_uses_registry_source", return_value=True),
             patch("usereq.cli.platform.system", return_value="Windows"),
             patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
         ):
-            cli.run_upgrade()
+            upgraded = cli.run_upgrade()
+        self.assertFalse(upgraded)
         self.assertIn("uv tool install", mock_stdout.getvalue())
 
     def test_uninstall_on_non_linux_prints_manual_command(self) -> None:
@@ -2400,13 +2404,17 @@ class TestUpgradeUninstall(unittest.TestCase):
         self.assertIn("uv tool uninstall", mock_stdout.getvalue())
 
     def test_upgrade_on_linux_executes_uv_install(self) -> None:
+        """! @brief Linux --upgrade executes uv tool install and returns True.
+        @satisfies SRS-343, SRS-423
+        """
         with (
             patch("usereq.cli._installed_tool_uses_registry_source", return_value=True),
             patch("usereq.cli.platform.system", return_value="Linux"),
             patch("usereq.cli.subprocess.run") as mock_run,
         ):
             mock_run.return_value.returncode = 0
-            cli.run_upgrade()
+            upgraded = cli.run_upgrade()
+        self.assertTrue(upgraded)
         mock_run.assert_called_once()
         command = mock_run.call_args[0][0]
         self.assertEqual(
@@ -2422,7 +2430,8 @@ class TestUpgradeUninstall(unittest.TestCase):
             patch("usereq.cli.subprocess.run") as mock_run,
         ):
             mock_run.return_value.returncode = 0
-            cli.run_upgrade(use_github=True)
+            upgraded = cli.run_upgrade(use_github=True)
+        self.assertTrue(upgraded)
         mock_run.assert_called_once()
         command = mock_run.call_args[0][0]
         self.assertEqual(
@@ -2745,54 +2754,123 @@ class TestAutoInstallLifecycle(HomeIsolatedTestCase):
         )
 
     def test_upgrade_auto_install_runs_install(self) -> None:
-        """SRS-421: successful --upgrade with auto-install triggers the install flow."""
+        """! @brief SRS-421/SRS-423: successful Linux --upgrade with auto-install spawns upgraded cli-usereq install subprocess.
+        @satisfies SRS-421, SRS-423
+        """
         self.run_cli(["--enable", "pi"])
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
-            patch("usereq.cli.run_upgrade"),
-            patch("usereq.cli.run_install") as mock_install,
+            patch("usereq.cli.run_upgrade", return_value=True),
+            patch("usereq.cli.shutil.which", return_value="/usr/local/bin/cli-usereq"),
+            patch("usereq.cli.subprocess.run") as mock_subproc,
         ):
+            mock_subproc.return_value.returncode = 0
             rc = cli.main(["--upgrade", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
-        mock_install.assert_called_once()
+        mock_subproc.assert_called_once()
+        self.assertEqual(mock_subproc.call_args[0][0], ["/usr/local/bin/cli-usereq", "install"])
+        self.assertEqual(
+            mock_subproc.call_args.kwargs["env"].get("USEREQ_NO_UPDATE_CHECK"), "1"
+        )
 
     def test_upgrade_auto_install_runs_without_prj_base(self) -> None:
-        """SRS-421: successful --upgrade triggers auto-install without --prj-base."""
+        """! @brief SRS-421/SRS-423: successful --upgrade spawns auto-install subprocess without --prj-base and forwards verbosity flags.
+        @satisfies SRS-421, SRS-423
+        """
         self.run_cli(["--enable", "pi"])
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
-            patch("usereq.cli.run_upgrade"),
-            patch("usereq.cli.run_install") as mock_install,
+            patch("usereq.cli.run_upgrade", return_value=True),
+            patch("usereq.cli.shutil.which", side_effect=[None, "/usr/local/bin/req"]),
+            patch("usereq.cli.subprocess.run") as mock_subproc,
             patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            mock_subproc.return_value.returncode = 0
+            rc = cli.main(["--upgrade", "--verbose", "--debug"])
+        self.assertEqual(rc, 0)
+        mock_subproc.assert_called_once()
+        self.assertEqual(
+            mock_subproc.call_args[0][0],
+            ["/usr/local/bin/req", "--verbose", "--debug", "install"],
+        )
+        self.assertEqual(
+            mock_subproc.call_args.kwargs["env"].get("USEREQ_NO_UPDATE_CHECK"), "1"
+        )
+
+    def test_upgrade_non_linux_skips_auto_install(self) -> None:
+        """! @brief SRS-343/SRS-421/SRS-423: non-Linux --upgrade returns False and skips post-upgrade auto-install.
+        @satisfies SRS-343, SRS-421, SRS-423
+        """
+        self.run_cli(["--enable", "pi"])
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli._installed_tool_uses_registry_source", return_value=True),
+            patch("usereq.cli.platform.system", return_value="Darwin"),
+            patch("usereq.cli.subprocess.run") as mock_subproc,
+            patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
         ):
             rc = cli.main(["--upgrade"])
         self.assertEqual(rc, 0)
-        mock_install.assert_called_once()
+        self.assertIn("Run manually:", mock_stdout.getvalue())
+        mock_subproc.assert_not_called()
 
     def test_upgrade_auto_install_disabled_skips_install(self) -> None:
-        """SRS-420/SRS-421: disabled auto-install skips the install flow."""
+        """! @brief SRS-420/SRS-421/SRS-423: disabled auto-install skips the install subprocess.
+        @satisfies SRS-420, SRS-421, SRS-423
+        """
         self.run_cli(["--enable", "pi", "--disable-auto-install"])
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
-            patch("usereq.cli.run_upgrade"),
-            patch("usereq.cli.run_install") as mock_install,
+            patch("usereq.cli.run_upgrade", return_value=True),
+            patch("usereq.cli.subprocess.run") as mock_subproc,
         ):
             rc = cli.main(["--upgrade", "--prj-base", str(self.TEST_DIR)])
         self.assertEqual(rc, 0)
-        mock_install.assert_not_called()
+        mock_subproc.assert_not_called()
 
     def test_upgrade_auto_install_warns_and_skips_without_providers(self) -> None:
-        """SRS-450: auto-install after --upgrade warns on stderr and skips when no provider is enabled."""
+        """! @brief SRS-450/SRS-423: auto-install after --upgrade warns on stderr and skips when no provider is enabled.
+        @satisfies SRS-423, SRS-450
+        """
         with (
             patch("usereq.cli.maybe_notify_newer_version", autospec=True),
-            patch("usereq.cli.run_upgrade"),
-            patch("usereq.cli.run_install") as mock_install,
+            patch("usereq.cli.run_upgrade", return_value=True),
+            patch("usereq.cli.subprocess.run") as mock_subproc,
             patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
         ):
             rc = cli.main(["--upgrade"])
         self.assertEqual(rc, 0)
-        mock_install.assert_not_called()
+        mock_subproc.assert_not_called()
         self.assertIn("skipping auto-install after upgrade", mock_stderr.getvalue())
+
+    def test_upgrade_auto_install_errors_when_executable_missing_or_nonzero(
+        self,
+    ) -> None:
+        """! @brief SRS-421/SRS-423: missing CLI executable or non-zero install exit raises ReqError.
+        @satisfies SRS-421, SRS-423
+        """
+        self.run_cli(["--enable", "pi"])
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli.run_upgrade", return_value=True),
+            patch("usereq.cli.shutil.which", return_value=None),
+            patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
+        ):
+            rc_missing = cli.main(["--upgrade"])
+        self.assertEqual(rc_missing, 12)
+        self.assertIn("not found in PATH", mock_stderr.getvalue())
+
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli.run_upgrade", return_value=True),
+            patch("usereq.cli.shutil.which", return_value="/usr/local/bin/cli-usereq"),
+            patch("usereq.cli.subprocess.run") as mock_subproc,
+            patch("sys.stderr", new_callable=io.StringIO) as mock_stderr_fail,
+        ):
+            mock_subproc.return_value.returncode = 7
+            rc_fail = cli.main(["--upgrade"])
+        self.assertEqual(rc_fail, 7)
+        self.assertIn("post-upgrade auto-install failed", mock_stderr_fail.getvalue())
 
 
 class TestShowInstallUninstallCommands(HomeIsolatedTestCase):

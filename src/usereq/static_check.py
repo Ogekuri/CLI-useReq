@@ -339,21 +339,23 @@ def filter_crate_evidence_lines(
 ) -> str:
     """!
     @brief Filter captured crate-level checker output lines referencing excluded fixtures.
-    @details Builds slash-normalized absolute and project-relative forms of every excluded
-      fixture root and drops captured stdout+stderr lines containing any such token so
-      fixture diagnostics never pollute crate-level reports (`cargo`, `dotnet`), which lack
-      native directory-exclusion flags (SRS-792). Complexity: O(l * r) in line and root
-      counts. Side effects: none.
+    @details Builds slash-normalized absolute and project-relative path-segment boundary
+      matchers for every excluded fixture root and drops captured stdout+stderr lines
+      matching any excluded root so fixture diagnostics never pollute crate-level reports
+      (`cargo`, `dotnet`), while sibling paths sharing a string prefix (e.g.
+      `tests/fixtures_live/test.rs`) are preserved (SRS-792, SRS-812). Complexity:
+      O(l * r) in line and root counts. Side effects: none.
     @param evidence {str} Captured checker stdout plus stderr text.
     @param excluded_dirs {Sequence[str]} Excluded fixture roots (absolute or project-relative).
     @param project_base {Optional[Path]} Absolute project base used to resolve relative roots.
     @return {str} Filtered evidence text with trailing whitespace stripped.
-    @satisfies SRS-792
+    @satisfies SRS-792, SRS-812
     """
     if not evidence or not excluded_dirs:
         return evidence
     base = project_base.resolve() if project_base is not None else Path.cwd().resolve()
-    tokens: list[str] = []
+    patterns: list[re.Pattern[str]] = []
+    seen_exprs: set[str] = set()
     for raw_root in excluded_dirs:
         cleaned = raw_root.strip()
         if not cleaned:
@@ -364,22 +366,35 @@ def filter_crate_evidence_lines(
             if root_path.is_absolute()
             else (base / root_path).resolve()
         )
-        candidates = [abs_root.as_posix()]
+        abs_posix = abs_root.as_posix().rstrip("/")
+        if abs_posix:
+            abs_expr = (
+                r"(?<![A-Za-z0-9_./-])"
+                + re.escape(abs_posix)
+                + r"(?=/|$|[^A-Za-z0-9_.-])"
+            )
+            if abs_expr not in seen_exprs:
+                seen_exprs.add(abs_expr)
+                patterns.append(re.compile(abs_expr))
         try:
-            rel = abs_root.relative_to(base).as_posix()
-            if rel and rel != ".":
-                candidates.append(rel)
+            rel_posix = abs_root.relative_to(base).as_posix().strip("/")
+            if rel_posix and rel_posix != ".":
+                rel_expr = (
+                    r"(?<![A-Za-z0-9_./-])(?:\./)?"
+                    + re.escape(rel_posix)
+                    + r"(?=/|$|[^A-Za-z0-9_.-])"
+                )
+                if rel_expr not in seen_exprs:
+                    seen_exprs.add(rel_expr)
+                    patterns.append(re.compile(rel_expr))
         except ValueError:
             pass
-        for token in candidates:
-            if token and token not in tokens:
-                tokens.append(token)
-    if not tokens:
+    if not patterns:
         return evidence
     kept = [
         line
         for line in evidence.split("\n")
-        if not any(token in line.replace("\\", "/") for token in tokens)
+        if not any(pat.search(line.replace("\\", "/")) for pat in patterns)
     ]
     return "\n".join(kept).rstrip()
 
