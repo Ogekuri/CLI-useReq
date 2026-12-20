@@ -675,22 +675,22 @@ No explicit performance optimizations identified.
 
 ### 6.4 Git Worktree Name Command
 - **SRS-318**: MUST support `git-wt-name` as a bare subcommand that requires the mandatory `--git-base` argument.
-- **SRS-319**: MUST implement the following behavior: The `git-wt-name` command MUST print exactly `useReq-<PROJECT_NAME>-<ORIGINAL_BRANCH>-<EXECUTION_ID>` where `<PROJECT_NAME>` is the basename of the runtime-resolved git repository root, `<ORIGINAL_BRANCH>` is the current git branch name with characters incompatible with Linux or Windows paths replaced by `-`, and `<EXECUTION_ID>` is the current timestamp formatted as `YYYYMMDDHHmmss`.
+- **SRS-319**: `git-wt-name` MUST print `useReq-<PROJECT_NAME>-<ORIGINAL_BRANCH>-<YYYYMMDDHHmmss>-<6HEX>` using the git root basename, path-sanitized branch, and collision-probed 6-hex suffix unique across local branches, sibling paths, and git worktrees.
 
 ### 6.5 Git Worktree Create Command
-- **SRS-320**: MUST support `git-wt-create WT_NAME` as a bare subcommand that requires the mandatory `--git-base` and `--prj-base` arguments; `WT_NAME` is mandatory.
-- **SRS-321**: MUST implement the following behavior: The `git-wt-create` command MUST validate that `WT_NAME` contains only characters compatible with both Linux and Windows directory names; if invalid, it MUST print `ERROR: Invalid worktree/branch name: <WT_NAME>.\n` and exit with non-zero code.
-- **SRS-322**: MUST implement the following behavior: The `git-wt-create` command MUST execute `git worktree add "<parent-path>/<WT_NAME>" -b <WT_NAME>` from within the runtime-resolved git repository root.
-- **SRS-331**: MUST implement the following behavior: The `git-wt-create` command MUST NOT change the current directory on success or failure; if post-create operations fail, it MUST rollback created worktree and branch and exit with non-zero code.
-- **SRS-335**: MUST copy `--prj-base/.venv` into the created worktree preserving its relative path when the source exists and the destination is absent; an absent source `.venv` MUST skip the copy without error.
-- **SRS-664**: MUST copy `--prj-base/node_modules` into the created worktree preserving its relative path when the source exists and the destination is absent; an absent source `node_modules` MUST skip the copy without error.
+- **SRS-320**: MUST support `git-wt-create WT_NAME [--json]` requiring mandatory `--git-base`, `--prj-base`, and `WT_NAME`, and MUST reject `--prj-base` outside resolved `--git-base` before creating any worktree.
+- **SRS-321**: `git-wt-create` MUST validate `WT_NAME` rejecting empty, `.`, `..`, internal `..`, leading `-`, trailing `.`, and cross-platform invalid path characters, printing `ERROR: Invalid worktree/branch name: <WT_NAME>.\n` and exiting non-zero on failure.
+- **SRS-322**: `git-wt-create` MUST verify `refs/heads/<WT_NAME>`, target path, and worktree entry are absent before `git worktree add "<parent-path>/<WT_NAME>" -b <WT_NAME>`, emitting `schema_version` 1 JSON on `--json` without changing text mode.
+- **SRS-331**: `git-wt-create` MUST NOT change cwd; on failure, rollback MUST remove only objects created by that invocation, MUST NOT delete the branch if worktree removal fails, and MUST exit non-zero.
+- **SRS-335**: MUST copy contained `--prj-base/.venv` into the created worktree at the same relative path when the source exists and destination is absent, skipping without error when absent without any fallback outside `--git-base`.
+- **SRS-664**: MUST copy contained `--prj-base/node_modules` into the created worktree at the same relative path when the source exists and destination is absent, skipping without error when absent without any fallback outside `--git-base`.
 - **SRS-460**: MUST document in the `git-wt-create` inline help that `--prj-base` is mandatory and supplies the `.venv` and `node_modules` sources copied into the created worktree.
 
 ### 6.6 Git Worktree Delete Command
-- **SRS-326**: MUST support `git-wt-delete WT_NAME` as a bare subcommand that requires the mandatory `--git-base` argument; `WT_NAME` is mandatory.
-- **SRS-327**: MUST implement the following behavior: The `git-wt-delete` command MUST validate only exact targets for `WT_NAME`: branch ref `refs/heads/<WT_NAME>` and worktree path `"<parent-path>/<WT_NAME>"`; substring or partial-name matches MUST NOT be accepted.
-- **SRS-328**: MUST implement the following behavior: The `git-wt-delete` command MUST force-remove only the exact target worktree and exact target branch using git commands, remaining robust when the target worktree contains pending/uncommitted changes.
-- **SRS-332**: MUST implement the following behavior: The `git-wt-delete` command MUST NOT execute explicit file-system deletions of worktree content paths (for example `.req`, `.claude`, `.codex`), and MUST rely only on `git worktree remove` and `git branch -D`.
+- **SRS-326**: MUST support `git-wt-delete WT_NAME` requiring mandatory `--git-base` and `WT_NAME`, and MUST validate `WT_NAME` with the same path/ref safety rules as SRS-321 before any git worktree or branch inspection.
+- **SRS-327**: `git-wt-delete` MUST match only exact branch `refs/heads/<WT_NAME>` and exact path `"<main-parent>/<WT_NAME>"` parsed from porcelain worktree records, refuse deleting main worktree, require matching checked-out branch, and fail closed on git errors.
+- **SRS-328**: `git-wt-delete` MUST force-remove only the exact validated target worktree and exact branch via git commands even with uncommitted changes, and MUST NOT execute `git branch -D` if `git worktree remove` fails.
+- **SRS-332**: `git-wt-delete` MUST NOT execute direct filesystem deletions of worktree paths, relying exclusively on `git worktree remove` and `git branch -D` after verifying branch existence via `git show-ref` without swallowing errors.
 
 ### 6.7 Git Repository Path Commands
 - **SRS-333**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -709,18 +709,18 @@ No explicit performance optimizations identified.
 - **SRS-804**: MUST provide `init --prj-base PRJ_BASE [--docs-dir D] [--src-dir S...] [--tests-dir T] [--force] [--json]` validating SRS-392 containment, creating `.usereq.conf` when absent, respecting existing `docs-dir` without `--force`, and seeding `REQUIREMENTS.md`.
 
 ### 7.2 SRS Linting, Traceability, Diff/Impact, and Renumbering
-- **SRS-805**: MUST provide an `srs-lint --prj-base PRJ_BASE [--max-words N] [--json]` subcommand that validates `REQUIREMENTS.md` for H1 title, unique IDs, RFC 2119 keywords, banned `shall`, unfilled placeholders, broken cross-references, word count, ID order, and empty sections.
-- **SRS-806**: MUST provide a `trace --prj-base PRJ_BASE [--summary] [--json]` subcommand that maps `REQUIREMENTS.md` IDs to `@satisfies` tags across `src-dir` and `tests-dir`, reporting uncovered IDs, dangling `@satisfies`, and tombstoned references.
-- **SRS-807**: MUST provide `srs-diff --prj-base PRJ_BASE [--base REF] [--json]` and `impact --prj-base PRJ_BASE REQ_ID... [--json]` subcommands that map added, modified, removed, or queried requirement IDs to impacted source and test symbols.
-- **SRS-808**: MUST provide an `srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--preserve-prefixes | --no-preserve-prefixes] [--json]` subcommand that performs deterministic swap-safe ID renumbering and optional `@satisfies` synchronization across source and test files.
+- **SRS-805**: MUST provide `srs-lint --prj-base PRJ_BASE [--max-words N] [--json]` validating H1 title, unique IDs, RFC 2119, banned `shall`, bullet/table placeholders, `{{TODO}}`, zero-active-requirement errors (keeping `[UNIMPLEMENTED]` active), xrefs, word count, order, and empty sections.
+- **SRS-806**: MUST provide `trace --prj-base PRJ_BASE [--summary] [--include-file PATH]... [--json]` mapping `REQUIREMENTS.md` IDs to `@satisfies` across `src-dir`, `tests-dir`, and contained `--include-file` files, reporting coverage, dangling, tombstoned, and included-file results.
+- **SRS-807**: MUST provide `srs-diff --prj-base PRJ_BASE [--base REF] [--include-file PATH]... [--json]` and `impact --prj-base PRJ_BASE REQ_ID... [--include-file PATH]... [--json]` detecting bullet and attached-table edits and mapping impacted source, test, and included-file symbols.
+- **SRS-808**: MUST provide `srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--include-file PATH]... [--preserve-prefixes | --no-preserve-prefixes] [--json]` performing swap-safe renumbering across SRS, source, test, and included files with transactional byte/mode rollback on failure.
 
 ### 7.3 Installer, Static-Check, and Analysis Enhancements
 - **SRS-809**: MUST prefer frontmatter `description` over `usage` when generating `SKILL.md`, support both mapping and Agent Skills string `compatibility` formats, render clean directory/template tokens without nested backticks or double slashes, and prune obsolete `req-*` skills on `install`.
 - **SRS-810**: MUST support `uninstall --all` to remove `req-*` skill directories across all supported providers, including disabled ones.
 - **SRS-811**: MUST prevent top-level `--upgrade`, `--uninstall`, and `--ver`/`--version` flags from hijacking subcommand positional arguments, and MUST skip startup update checks when `USEREQ_NO_UPDATE_CHECK=1` is set.
 - **SRS-812**: MUST escape trailing filesystem target paths with `shlex.quote` whenever `static-check` executes shell-mode configured commands, anchor per-file checkers to `--prj-base`, normalize fixture-only crate failures to exit 0, and support `--changed`, `--since REF`, and `--lang LANG` filters.
-- **SRS-813**: MUST support `summarize` and `references` options `--detail full|compact` and `--trace-index` (reverse `SRS -> Symbols` table), AST-accurate Python spans and multiline signatures in `SourceAnalyzer`, AST-safe Python compression in `compress.py`, and word-boundary/delimiter-clean Doxygen extraction in `doxygen_parser.py`.
-- **SRS-814**: MUST resolve main worktree root in `git-wt-delete`, preserve non-dangling symlinks in `git-wt-create`, handle detached HEAD in `git-wt-name`, use direct `git` in `git-check`, and enforce SRS-181 strict Git versus non-Git enumeration via shared `project_files` helpers.
+- **SRS-813**: MUST support `--detail full|compact`, `--trace-index`, parent-attached Markdown SRS tables with xref extraction, AST-accurate Python spans/signatures in `SourceAnalyzer`, AST-safe Python compression, and delimiter-clean Doxygen extraction.
+- **SRS-814**: MUST resolve main worktree via parsed porcelain records without swallowing errors in `git-wt-delete`, preserve non-dangling symlinks in `git-wt-create`, handle detached HEAD in `git-wt-name`, use direct `git` in `git-check`, and enforce SRS-181 enumeration.
 
 ### 7.4 Structured Static-Check, Workflow State, and Catalog Verification
 - **SRS-815**: `static-check --json` and `files-static-check --json` MUST emit one `schema_version` `1` JSON payload (`command`, `status`, `prj_base`, `filters`, `candidate_file_count`, `selected_file_count`, `executed_checker_count`, `languages`, `reasons`, `raw_exit_code`, `effective_exit_code`) on stdout without changing text mode.

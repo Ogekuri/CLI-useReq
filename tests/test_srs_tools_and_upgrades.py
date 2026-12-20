@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import ast
+import io
 import json
 import os
 import shlex
@@ -31,6 +32,7 @@ from usereq.srs_tools import (
     diff_srs_against_git,
     init_project,
     lint_srs_document,
+    parse_srs_text,
     renumber_srs,
 )
 from usereq.static_check import StaticCheckCommand
@@ -929,3 +931,374 @@ class TestProjectFilesContainmentAndStrictGitScan:
                 cli.templates_dir(),
                 cli.guidelines_dir(),
             )
+
+
+class TestUC6TablesLintIncludeFileAndTransactionalRollback:
+    """! @brief Unit tests for U-C6: parent-attached SRS tables, {{TODO}} & empty-SRS lint, --include-file, and transactional rollback.
+    @satisfies SRS-392, SRS-805, SRS-806, SRS-807, SRS-808, SRS-813
+    """
+
+    def test_parent_attached_tables_parse_xref_diff_and_lint(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief Verify attached pipe-table parsing, xref extraction (ignoring inline code), word-count isolation, table placeholder lint, and srs-diff detection.
+        @satisfies SRS-805, SRS-807, SRS-813
+        """
+        proj = tmp_path / "table-proj"
+        (proj / "usereq" / "docs").mkdir(parents=True)
+        (proj / "src").mkdir(parents=True)
+        (proj / "tests").mkdir(parents=True)
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        (proj / "src" / "codes.py").write_text(
+            'def exit_code() -> int:\n    """! @brief Exit code. @satisfies REQ-001 """\n    return 0\n',
+            encoding="utf-8",
+        )
+        srs_path = proj / "usereq" / "docs" / "REQUIREMENTS.md"
+        srs_path.write_text(
+            "# Table SRS\n\n"
+            "## 1. Exit Codes\n"
+            "- **REQ-001**: MUST return documented exit codes.\n\n"
+            "| Code | Meaning | Ref |\n"
+            "|------|---------|-----|\n"
+            "| 0 | Success | REQ-002 |\n"
+            "| 1 | Failure | `REQ-999` |\n"
+            "\n"
+            "- **REQ-002**: MUST emit structured diagnostics.\n",
+            encoding="utf-8",
+        )
+        _init_git_repo(proj)
+
+        doc = parse_srs_text(srs_path.read_text(encoding="utf-8"), path=srs_path)
+        req1 = doc.requirements[0]
+        assert len(req1.table_lines) == 4  # nosec B101
+        assert req1.word_count == 5  # nosec B101
+        assert req1.rfc_keyword == "MUST"  # nosec B101
+        assert req1.status == "active"  # nosec B101
+        # Table xref extracts REQ-002 outside backticks and ignores backticked `REQ-999`
+        assert req1.cross_refs == ["REQ-002"]  # nosec B101
+        assert "| 0 | Success | REQ-002 |" in req1.full_text  # nosec B101
+
+        # Clean lint (no broken xref for backticked REQ-999)
+        clean_lint = lint_srs_document(srs_path)
+        assert clean_lint["ok"] is True  # nosec B101
+
+        # Edit a table cell only -> srs-diff MUST surface REQ-001 as modified
+        srs_path.write_text(
+            "# Table SRS\n\n"
+            "## 1. Exit Codes\n"
+            "- **REQ-001**: MUST return documented exit codes.\n\n"
+            "| Code | Meaning | Ref |\n"
+            "|------|---------|-----|\n"
+            "| 0 | Clean exit | REQ-002 |\n"
+            "| 1 | Failure | `REQ-999` |\n"
+            "\n"
+            "- **REQ-002**: MUST emit structured diagnostics.\n",
+            encoding="utf-8",
+        )
+        diff = diff_srs_against_git(proj, "usereq/docs", ["src"], "tests", base_ref="HEAD")
+        assert diff["modified"] == ["REQ-001"]  # nosec B101
+        assert "src/codes.py" in diff["impacted_src_files"]  # nosec B101
+
+        # Unfilled placeholder inside an attached table cell -> SRS_UNFILLED_PLACEHOLDER
+        srs_path.write_text(
+            "# Table SRS\n\n"
+            "## 1. Exit Codes\n"
+            "- **REQ-001**: MUST return documented exit codes.\n"
+            "| Code | Meaning |\n"
+            "|------|---------|\n"
+            "| 2 | {{TODO: describe exit 2}} |\n",
+            encoding="utf-8",
+        )
+        bad_lint = lint_srs_document(srs_path)
+        ph_errors = [e for e in bad_lint["errors"] if e["code"] == "SRS_UNFILLED_PLACEHOLDER"]
+        assert len(ph_errors) == 1  # nosec B101
+        assert ph_errors[0]["id"] == "REQ-001"  # nosec B101
+
+    def test_srs_lint_flags_todo_placeholders_empty_srs_and_keeps_unimplemented_active(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief Verify {{TODO:...}} detection outside code/fences/comments, SRS_NO_ACTIVE_REQUIREMENTS on empty/heading-only SRS, and [UNIMPLEMENTED] active status.
+        @satisfies SRS-805
+        """
+        # 1. {{TODO: ...}} in prose is flagged; inline code, fenced block, and HTML comment are ignored
+        todo_srs = tmp_path / "TODO_SRS.md"
+        todo_srs.write_text(
+            "# Todo Test\n\n"
+            "## 1. Scope\n"
+            "Pending editorial note {{TODO: clarify scope}}.\n"
+            "Allowed inline `{{TODO: ignored}}` and <!-- {{TODO: comment}} -->.\n"
+            "```markdown\n"
+            "{{TODO: fenced}}\n"
+            "```\n"
+            "- **REQ-001**: [UNIMPLEMENTED] MUST keep unimplemented requirements active.\n",
+            encoding="utf-8",
+        )
+        report = lint_srs_document(todo_srs)
+        assert report["stats"]["active_requirements"] == 1  # nosec B101
+        assert report["stats"]["deprecated_or_removed"] == 0  # nosec B101
+        ph_errors = [e for e in report["errors"] if e["code"] == "SRS_UNFILLED_PLACEHOLDER"]
+        assert len(ph_errors) == 1  # nosec B101
+        assert ph_errors[0]["line"] == 4  # nosec B101
+
+        # 2. Empty / heading-only SRS emits SRS_NO_ACTIVE_REQUIREMENTS
+        empty_srs = tmp_path / "EMPTY_SRS.md"
+        empty_srs.write_text("# Empty SRS\n\n## 1. Overview\nJust prose.\n", encoding="utf-8")
+        empty_report = lint_srs_document(empty_srs)
+        assert empty_report["ok"] is False  # nosec B101
+        assert any(
+            e["code"] == "SRS_NO_ACTIVE_REQUIREMENTS" for e in empty_report["errors"]
+        )  # nosec B101
+
+        # 3. Template still yields exact 13 SRS_UNFILLED_PLACEHOLDER errors
+        tpl_report = lint_srs_document(cli.templates_dir() / "Requirements_Template.md")
+        tpl_ph = [e for e in tpl_report["errors"] if e["code"] == "SRS_UNFILLED_PLACEHOLDER"]
+        assert len(tpl_ph) == 13  # nosec B101
+
+    def test_include_file_across_trace_impact_diff_renumber_containment_and_no_sibling_scan(
+        self, tmp_path: Path
+    ) -> None:
+        """! @brief Verify repeatable --include-file across trace/impact/srs-diff/srs-renumber, containment rejection, and no sibling auto-scan.
+        @satisfies SRS-392, SRS-806, SRS-807, SRS-808
+        """
+        proj = tmp_path / "inc-proj"
+        (proj / "usereq" / "docs").mkdir(parents=True)
+        (proj / "src").mkdir(parents=True)
+        (proj / "tests").mkdir(parents=True)
+        (proj / "scripts").mkdir(parents=True)
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
+            "# Include Test\n\n"
+            "## 1. Core\n"
+            "- **REQ-010**: MUST run shell bootstrap script.\n"
+            "- **REQ-002**: MUST run Python core.\n"
+            "- **REQ-099**: [REMOVED] MUST remain retired.\n",
+            encoding="utf-8",
+        )
+        (proj / "src" / "core.py").write_text(
+            'def core() -> int:\n    """! @brief Core. @satisfies REQ-002 """\n    return 1\n',
+            encoding="utf-8",
+        )
+        (proj / "scripts" / "deploy.sh").write_text(
+            "#!/usr/bin/env bash\n"
+            "# @brief Deploy helper.\n"
+            "# @satisfies REQ-010, REQ-099, REQ-777\n"
+            "deploy_run() {\n"
+            "  echo ok\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        # Sibling file MUST NOT be auto-scanned when only scripts/deploy.sh is included
+        (proj / "scripts" / "sibling.sh").write_text(
+            "#!/usr/bin/env bash\n"
+            "# @satisfies REQ-888\n"
+            "sibling_run() { echo sibling; }\n",
+            encoding="utf-8",
+        )
+        _init_git_repo(proj)
+
+        # Trace via CLI with --include-file --json
+        with (
+            patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}),
+            patch("sys.stdout", new_callable=io.StringIO) as out_trace,
+        ):
+            rc_trace = cli.main(
+                [
+                    "trace",
+                    "--prj-base",
+                    str(proj),
+                    "--include-file",
+                    "scripts/deploy.sh",
+                    "--json",
+                ]
+            )
+        assert rc_trace == 0  # nosec B101
+        trace_data = json.loads(out_trace.getvalue())
+        assert trace_data["included_files"] == ["scripts/deploy.sh"]  # nosec B101
+        assert trace_data["stats"]["scanned_included_files"] == 1  # nosec B101
+        assert trace_data["stats"]["covered_in_src"] == 2  # nosec B101
+        req10_row = next(r for r in trace_data["requirements"] if r["id"] == "REQ-010")
+        assert any("scripts/deploy.sh" in s for s in req10_row["included_symbols"])  # nosec B101
+        assert [t["id"] for t in trace_data["tombstoned_in_code"]] == ["REQ-099"]  # nosec B101
+        dangling_ids = [d["id"] for d in trace_data["dangling_satisfies"]]
+        assert "REQ-777" in dangling_ids  # nosec B101
+        # Sibling file must not be auto-scanned
+        assert "REQ-888" not in dangling_ids  # nosec B101
+
+        # Impact via CLI with --include-file --json
+        with (
+            patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}),
+            patch("sys.stdout", new_callable=io.StringIO) as out_impact,
+        ):
+            rc_impact = cli.main(
+                [
+                    "impact",
+                    "REQ-010",
+                    "--prj-base",
+                    str(proj),
+                    "--include-file",
+                    "scripts/deploy.sh",
+                    "--json",
+                ]
+            )
+        assert rc_impact == 0  # nosec B101
+        impact_data = json.loads(out_impact.getvalue())
+        assert impact_data["impacted_included_files"] == ["scripts/deploy.sh"]  # nosec B101
+        assert any(
+            "scripts/deploy.sh" in s for s in impact_data["items"][0]["included_symbols"]
+        )  # nosec B101
+
+        # srs-diff via CLI after editing REQ-010
+        (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
+            "# Include Test\n\n"
+            "## 1. Core\n"
+            "- **REQ-010**: MUST run hardened shell bootstrap script.\n"
+            "- **REQ-002**: MUST run Python core.\n"
+            "- **REQ-099**: [REMOVED] MUST remain retired.\n",
+            encoding="utf-8",
+        )
+        with (
+            patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}),
+            patch("sys.stdout", new_callable=io.StringIO) as out_diff,
+        ):
+            rc_diff = cli.main(
+                [
+                    "srs-diff",
+                    "--prj-base",
+                    str(proj),
+                    "--include-file",
+                    "scripts/deploy.sh",
+                    "--json",
+                ]
+            )
+        assert rc_diff == 0  # nosec B101
+        diff_data = json.loads(out_diff.getvalue())
+        assert diff_data["impacted_included_files"] == ["scripts/deploy.sh"]  # nosec B101
+
+        # Containment rejection on all 4 CLI commands
+        for cmd_args in (
+            ["trace", "--prj-base", str(proj), "--include-file", "../escape.sh"],
+            ["impact", "REQ-010", "--prj-base", str(proj), "--include-file", "../escape.sh"],
+            ["srs-diff", "--prj-base", str(proj), "--include-file", "../escape.sh"],
+            ["srs-renumber", "--prj-base", str(proj), "--include-file", "../escape.sh"],
+        ):
+            with (
+                patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}),
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                rc_bad = cli.main(cmd_args)
+            assert rc_bad != 0  # nosec B101
+
+        # srs-renumber --apply --update-code --include-file updates scripts/deploy.sh distinctly
+        with (
+            patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}),
+            patch("sys.stdout", new_callable=io.StringIO) as out_renum,
+        ):
+            rc_renum = cli.main(
+                [
+                    "srs-renumber",
+                    "--prj-base",
+                    str(proj),
+                    "--apply",
+                    "--update-code",
+                    "--include-file",
+                    "scripts/deploy.sh",
+                    "--json",
+                ]
+            )
+        assert rc_renum == 0  # nosec B101
+        renum_data = json.loads(out_renum.getvalue())
+        assert renum_data["updated_included_files"] == ["scripts/deploy.sh"]  # nosec B101
+        assert "# @satisfies REQ-001, REQ-003, REQ-777" in (
+            proj / "scripts" / "deploy.sh"
+        ).read_text(encoding="utf-8")  # nosec B101
+        # Sibling remained completely untouched
+        assert "REQ-888" in (proj / "scripts" / "sibling.sh").read_text(encoding="utf-8")  # nosec B101
+
+    def test_srs_renumber_transactional_rollback_preserves_bytes_crlf_and_mode(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """! @brief Verify mid-write failure in srs-renumber --apply rolls back all touched files preserving exact bytes, CRLF, and executable mode.
+        @satisfies SRS-808
+        """
+        import stat as stat_mod
+
+        import usereq.srs_tools as srs_tools_mod
+
+        proj = tmp_path / "rb-proj"
+        (proj / "usereq" / "docs").mkdir(parents=True)
+        (proj / "src").mkdir(parents=True)
+        (proj / "tests").mkdir(parents=True)
+        (proj / "scripts").mkdir(parents=True)
+        (proj / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            encoding="utf-8",
+        )
+        srs_path = proj / "usereq" / "docs" / "REQUIREMENTS.md"
+        srs_bytes = (
+            b"# Rollback Test\r\n\r\n"
+            b"## 1. Core\r\n"
+            b"- **REQ-010**: MUST preserve bytes on failure.\r\n"
+            b"- **REQ-002**: MUST preserve mode on failure.\r\n"
+        )
+        srs_path.write_bytes(srs_bytes)
+
+        src_path = proj / "src" / "app.py"
+        src_bytes = (
+            b"def run() -> None:\r\n"
+            b'    """! @brief Run. @satisfies REQ-010 """\r\n'
+            b"    return None\r\n"
+        )
+        src_path.write_bytes(src_bytes)
+
+        script_path = proj / "scripts" / "tool.sh"
+        script_bytes = (
+            b"#!/usr/bin/env bash\r\n"
+            b"# @satisfies REQ-010\r\n"
+            b"echo ok\r\n"
+        )
+        script_path.write_bytes(script_bytes)
+        os.chmod(script_path, 0o700)
+        orig_script_mode = stat_mod.S_IMODE(script_path.stat().st_mode)
+        orig_srs_mode = stat_mod.S_IMODE(srs_path.stat().st_mode)
+        orig_src_mode = stat_mod.S_IMODE(src_path.stat().st_mode)
+        _init_git_repo(proj)
+
+        real_writer = srs_tools_mod._write_bytes_with_mode
+        write_calls = 0
+
+        def _fail_on_third_write(path: Path, data: bytes, mode: int) -> None:
+            nonlocal write_calls
+            write_calls += 1
+            if write_calls == 3:
+                # Simulate partial corrupt write before crashing
+                with path.open("wb") as fh:
+                    fh.write(b"PARTIAL")
+                raise OSError("simulated mid-write disk error")
+            real_writer(path, data, mode)
+
+        monkeypatch.setattr(srs_tools_mod, "_write_bytes_with_mode", _fail_on_third_write)
+
+        with pytest.raises(OSError, match="rolled back"):
+            renumber_srs(
+                proj,
+                "usereq/docs",
+                ["src"],
+                "tests",
+                apply=True,
+                update_code=True,
+                include_files=["scripts/tool.sh"],
+            )
+
+        assert write_calls == 3  # nosec B101
+        assert srs_path.read_bytes() == srs_bytes  # nosec B101
+        assert src_path.read_bytes() == src_bytes  # nosec B101
+        assert script_path.read_bytes() == script_bytes  # nosec B101
+        assert stat_mod.S_IMODE(srs_path.stat().st_mode) == orig_srs_mode  # nosec B101
+        assert stat_mod.S_IMODE(src_path.stat().st_mode) == orig_src_mode  # nosec B101
+        assert stat_mod.S_IMODE(script_path.stat().st_mode) == orig_script_mode  # nosec B101

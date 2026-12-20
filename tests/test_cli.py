@@ -28,16 +28,18 @@ SRS-751..SRS-767 (skill version metadata propagation and `check` subcommand).
 """
 
 import argparse
+from datetime import datetime
 import io
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404
 import tempfile
 import unittest
 from pathlib import Path
-from typing import cast
-from unittest.mock import patch
+from typing import Any, cast
+from unittest.mock import MagicMock, patch
 
 # Imports the CLI module to test.
 from usereq import cli
@@ -1226,6 +1228,9 @@ class TestGitWtNameCommand(HomeIsolatedTestCase):
         self.addCleanup(shutil.rmtree, self.TEST_DIR, ignore_errors=True)
 
     def test_git_wt_name_format(self) -> None:
+        """! @brief Verify git-wt-name emits YYYYMMDDHHmmss-<6hex> format.
+        @satisfies SRS-318, SRS-319
+        """
         prev_cwd = Path.cwd()
         try:
             os.chdir(self.TEST_DIR)
@@ -1240,8 +1245,56 @@ class TestGitWtNameCommand(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
         self.assertRegex(
             value,
-            rf"useReq-{self.TEST_DIR.name}-master-\d{{14}}",
+            rf"^useReq-{re.escape(self.TEST_DIR.name)}-master-\d{{14}}-[0-9a-f]{{6}}$",
         )
+
+    def test_git_wt_name_same_second_uniqueness_and_collision_probing(self) -> None:
+        """! @brief Verify git-wt-name produces unique names within the same second and probes around existing branches/paths.
+        @satisfies SRS-319
+        """
+        fixed_now = datetime(2026, 12, 20, 12, 34, 56)
+        colliding_branch = f"useReq-{self.TEST_DIR.name}-master-20261220123456-aaaaaa"
+        colliding_dir = self.TEST_DIR.parent / f"useReq-{self.TEST_DIR.name}-master-20261220123456-bbbbbb"
+        colliding_dir.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, colliding_dir, ignore_errors=True)
+        subprocess.run(  # nosec B603 B607
+            ["git", "branch", colliding_branch],
+            cwd=str(self.TEST_DIR),
+            check=True,
+            capture_output=True,
+        )
+        self.addCleanup(
+            subprocess.run,
+            ["git", "branch", "-D", colliding_branch],
+            cwd=str(self.TEST_DIR),
+            capture_output=True,
+            check=False,
+        )
+        fake_dt = MagicMock()
+        fake_dt.now.return_value = fixed_now
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli.datetime", fake_dt),
+            patch("usereq.cli.secrets.token_hex", side_effect=["aaaaaa", "bbbbbb", "cccccc", "dddddd"]),
+            patch("sys.stdout", new_callable=io.StringIO) as out1,
+        ):
+            rc1 = cli.main(["git-wt-name", "--git-base", str(self.TEST_DIR)])
+        self.assertEqual(rc1, 0)
+        name1 = out1.getvalue().strip()
+        self.assertEqual(
+            name1,
+            f"useReq-{self.TEST_DIR.name}-master-20261220123456-cccccc",
+        )
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli.datetime", fake_dt),
+            patch("usereq.cli.secrets.token_hex", side_effect=["dddddd"]),
+            patch("sys.stdout", new_callable=io.StringIO) as out2,
+        ):
+            rc2 = cli.main(["git-wt-name", "--git-base", str(self.TEST_DIR)])
+        self.assertEqual(rc2, 0)
+        name2 = out2.getvalue().strip()
+        self.assertNotEqual(name1, name2)
 
     def test_git_wt_name_outside_git_repo_fails(self) -> None:
         non_git = Path(tempfile.mkdtemp(prefix="usereq-nongit-"))
@@ -1420,9 +1473,11 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_wt_create_copies_venv_from_prj_base(self) -> None:
-        """SRS-330/SRS-335: .venv is copied from --prj-base into the worktree."""
-        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-venv-"))
-        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        """! @brief Verify contained --prj-base/.venv is copied preserving relative path.
+        @satisfies SRS-330, SRS-335
+        """
+        prj_dir = self.TEST_DIR / "subproject"
+        prj_dir.mkdir(exist_ok=True)
         venv = prj_dir / ".venv"
         venv.mkdir()
         (venv / "pyvenv.cfg").write_text("cfg\n", encoding="utf-8")
@@ -1442,7 +1497,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertTrue((wt_path / ".venv" / "pyvenv.cfg").exists())
+            self.assertTrue((wt_path / "subproject" / ".venv" / "pyvenv.cfg").exists())
         finally:
             subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
@@ -1457,9 +1512,11 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_wt_create_skips_copy_when_prj_venv_absent(self) -> None:
-        """SRS-335: absent --prj-base/.venv skips the copy without error."""
-        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-noven-"))
-        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        """! @brief Verify absent --prj-base/.venv skips copy without error.
+        @satisfies SRS-335
+        """
+        prj_dir = self.TEST_DIR / "subproject"
+        prj_dir.mkdir(exist_ok=True)
         prev_cwd = Path.cwd()
         wt_path = self.TEST_DIR.parent / "usereq-noven-wt"
         try:
@@ -1476,7 +1533,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertFalse((wt_path / ".venv").exists())
+            self.assertFalse((wt_path / "subproject" / ".venv").exists())
         finally:
             subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
@@ -1491,12 +1548,14 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_wt_create_never_copies_git_base_venv(self) -> None:
-        """SRS-335/SRS-461: --git-base/.venv is never used as the .venv copy source."""
+        """! @brief Verify --git-base/.venv is never used as the .venv copy source.
+        @satisfies SRS-335
+        """
         git_venv = self.TEST_DIR / ".venv"
         git_venv.mkdir(exist_ok=True)
         (git_venv / "pyvenv.cfg").write_text("cfg\n", encoding="utf-8")
-        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-nofb-"))
-        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        prj_dir = self.TEST_DIR / "subproject"
+        prj_dir.mkdir(exist_ok=True)
         prev_cwd = Path.cwd()
         wt_path = self.TEST_DIR.parent / "usereq-nofb-wt"
         try:
@@ -1514,6 +1573,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertFalse((wt_path / ".venv").exists())
+            self.assertFalse((wt_path / "subproject" / ".venv").exists())
         finally:
             subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
@@ -1528,9 +1588,11 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_wt_create_copies_node_modules_from_prj_base(self) -> None:
-        """SRS-664/SRS-665: node_modules is copied from --prj-base into the worktree."""
-        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-nm-"))
-        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        """! @brief Verify contained --prj-base/node_modules is copied preserving relative path.
+        @satisfies SRS-664, SRS-665
+        """
+        prj_dir = self.TEST_DIR / "subproject"
+        prj_dir.mkdir(exist_ok=True)
         nm = prj_dir / "node_modules"
         nm.mkdir()
         (nm / "probe.js").write_text("export {};\n", encoding="utf-8")
@@ -1550,7 +1612,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertTrue((wt_path / "node_modules" / "probe.js").exists())
+            self.assertTrue((wt_path / "subproject" / "node_modules" / "probe.js").exists())
         finally:
             subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
@@ -1565,9 +1627,11 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_wt_create_skips_copy_when_prj_node_modules_absent(self) -> None:
-        """SRS-664: absent --prj-base/node_modules skips the copy without error."""
-        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-nonm-"))
-        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        """! @brief Verify absent --prj-base/node_modules skips copy without error.
+        @satisfies SRS-664
+        """
+        prj_dir = self.TEST_DIR / "subproject"
+        prj_dir.mkdir(exist_ok=True)
         prev_cwd = Path.cwd()
         wt_path = self.TEST_DIR.parent / "usereq-nonm-wt"
         try:
@@ -1584,7 +1648,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertFalse((wt_path / "node_modules").exists())
+            self.assertFalse((wt_path / "subproject" / "node_modules").exists())
         finally:
             subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
@@ -1599,12 +1663,14 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
             os.chdir(prev_cwd)
 
     def test_wt_create_never_copies_git_base_node_modules(self) -> None:
-        """SRS-664/SRS-665: --git-base/node_modules is never used as copy source."""
+        """! @brief Verify --git-base/node_modules is never used as copy source.
+        @satisfies SRS-664, SRS-665
+        """
         git_nm = self.TEST_DIR / "node_modules"
         git_nm.mkdir(exist_ok=True)
         (git_nm / "probe.js").write_text("export {};\n", encoding="utf-8")
-        prj_dir = Path(tempfile.mkdtemp(prefix="usereq-prj-nonmgit-"))
-        self.addCleanup(shutil.rmtree, prj_dir, ignore_errors=True)
+        prj_dir = self.TEST_DIR / "subproject"
+        prj_dir.mkdir(exist_ok=True)
         prev_cwd = Path.cwd()
         wt_path = self.TEST_DIR.parent / "usereq-nonmgit-wt"
         try:
@@ -1622,6 +1688,7 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                 )
             self.assertEqual(rc, 0)
             self.assertFalse((wt_path / "node_modules").exists())
+            self.assertFalse((wt_path / "subproject" / "node_modules").exists())
         finally:
             subprocess.run(  # nosec B603 B607
                 ["git", "worktree", "remove", "--force", str(wt_path)],
@@ -1634,6 +1701,332 @@ class TestGitWtCreateDeleteCommands(HomeIsolatedTestCase):
                 capture_output=True, check=False,
             )
             os.chdir(prev_cwd)
+
+    def test_validate_wt_name_hardened_rules(self) -> None:
+        """! @brief Verify validate_wt_name rejects leading '-', internal '..', and trailing '.'.
+        @satisfies SRS-321, SRS-326
+        """
+        for bad in ("", ".", "..", "-leading", "--force", "foo..bar", "../sibling", "trail."):
+            self.assertFalse(cli.validate_wt_name(bad), f"Expected invalid: {bad!r}")
+        for good in ("useReq-proj-main-20261220120000-a1b2c3", "wt_1.0", "feature-a"):
+            self.assertTrue(cli.validate_wt_name(good), f"Expected valid: {good!r}")
+
+    def test_wt_create_rejects_out_of_repo_prj_base_before_worktree_add(self) -> None:
+        """! @brief Reject --prj-base outside --git-base before creating worktree or branch.
+        @satisfies SRS-320, SRS-335, SRS-664
+        """
+        outside_prj = Path(tempfile.mkdtemp(prefix="usereq-outside-prj-"))
+        self.addCleanup(shutil.rmtree, outside_prj, ignore_errors=True)
+        wt_name = "usereq-outside-wt"
+        wt_path = self.TEST_DIR.parent / wt_name
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
+        ):
+            rc = cli.main(
+                [
+                    "git-wt-create",
+                    wt_name,
+                    "--git-base",
+                    str(self.TEST_DIR),
+                    "--prj-base",
+                    str(outside_prj),
+                ]
+            )
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--prj-base", mock_stderr.getvalue())
+        self.assertFalse(wt_path.exists())
+        self.assertFalse(cli._git_branch_exists(self.TEST_DIR, wt_name))
+
+    def test_wt_create_rejects_existing_branch_without_destroying_it(self) -> None:
+        """! @brief Pre-existing local branch is rejected without reusing or deleting it.
+        @satisfies SRS-322, SRS-331
+        """
+        wt_name = "usereq-existing-branch"
+        subprocess.run(  # nosec B603 B607
+            ["git", "branch", wt_name],
+            cwd=str(self.TEST_DIR),
+            check=True,
+            capture_output=True,
+        )
+        self.addCleanup(
+            subprocess.run,
+            ["git", "branch", "-D", wt_name],
+            cwd=str(self.TEST_DIR),
+            capture_output=True,
+            check=False,
+        )
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("sys.stdout", new_callable=io.StringIO),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = cli.main(
+                [
+                    "git-wt-create",
+                    wt_name,
+                    "--git-base",
+                    str(self.TEST_DIR),
+                    "--prj-base",
+                    str(self.TEST_DIR),
+                ]
+            )
+        self.assertNotEqual(rc, 0)
+        self.assertTrue(cli._git_branch_exists(self.TEST_DIR, wt_name))
+        self.assertFalse((self.TEST_DIR.parent / wt_name).exists())
+
+    def test_wt_create_json_emits_schema_v1_metadata(self) -> None:
+        """! @brief Verify git-wt-create --json emits schema_version 1 metadata with resolved paths and base_commit.
+        @satisfies SRS-320, SRS-322
+        """
+        prj_dir = self.TEST_DIR / "subapp"
+        prj_dir.mkdir(exist_ok=True)
+        wt_name = "usereq-json-wt"
+        wt_path = self.TEST_DIR.parent / wt_name
+        try:
+            with (
+                patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+                patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
+            ):
+                rc = cli.main(
+                    [
+                        "git-wt-create",
+                        wt_name,
+                        "--git-base",
+                        str(self.TEST_DIR),
+                        "--prj-base",
+                        str(prj_dir),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(mock_stdout.getvalue())
+            self.assertEqual(payload["schema_version"], 1)
+            self.assertEqual(payload["wt_name"], wt_name)
+            self.assertEqual(payload["git_base"], str(self.TEST_DIR.resolve()))
+            self.assertEqual(payload["prj_base"], str(prj_dir.resolve()))
+            self.assertEqual(payload["wt_git_base"], str(wt_path.resolve()))
+            self.assertEqual(payload["wt_prj_base"], str((wt_path / "subapp").resolve()))
+            self.assertEqual(payload["rel_prj_path"], "subapp")
+            self.assertEqual(payload["branch"], wt_name)
+            self.assertRegex(payload["base_commit"], r"^[0-9a-f]{40}$")
+        finally:
+            subprocess.run(  # nosec B603 B607
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+                check=False,
+            )
+            subprocess.run(  # nosec B603 B607
+                ["git", "branch", "-D", wt_name],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+                check=False,
+            )
+
+    def test_wt_create_partial_creation_rollback_and_remove_failure_guard(self) -> None:
+        """! @brief Verify post-create seeding failure rolls back worktree/branch, and rollback never runs branch -D if worktree remove fails.
+        @satisfies SRS-331
+        """
+        prj_dir = self.TEST_DIR / "subapp"
+        prj_dir.mkdir(exist_ok=True)
+        (prj_dir / ".venv").mkdir()
+        wt_name = "usereq-rollback-wt"
+        wt_path = self.TEST_DIR.parent / wt_name
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli.shutil.copytree", side_effect=OSError("disk full")),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = cli.main(
+                [
+                    "git-wt-create",
+                    wt_name,
+                    "--git-base",
+                    str(self.TEST_DIR),
+                    "--prj-base",
+                    str(prj_dir),
+                ]
+            )
+        self.assertNotEqual(rc, 0)
+        self.assertFalse(wt_path.exists())
+        self.assertFalse(cli._git_branch_exists(self.TEST_DIR, wt_name))
+
+        # Direct unit check: _rollback_worktree_create MUST NOT call `git branch -D` when `git worktree remove` fails
+        calls: list[list[str]] = []
+
+        def _fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> MagicMock:
+            calls.append(list(cmd))
+            return MagicMock(returncode=1, stdout="", stderr="remove failed")
+
+        with (
+            patch("usereq.cli.subprocess.run", side_effect=_fake_run),
+            self.assertRaises(cli.ReqError),
+        ):
+            cli._rollback_worktree_create(self.TEST_DIR, wt_path, wt_name)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:3], ["git", "worktree", "remove"])
+
+    def test_wt_delete_rejects_traversal_and_invalid_names(self) -> None:
+        """! @brief Verify git-wt-delete rejects traversal and option-like names before any git worktree inspection.
+        @satisfies SRS-326
+        """
+        for bad_name in ("../sibling", "foo..bar", "trail."):
+            with (
+                patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+                patch("usereq.cli._list_git_worktrees") as mock_list,
+                patch("sys.stdout", new_callable=io.StringIO),
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                rc = cli.main(
+                    ["git-wt-delete", bad_name, "--git-base", str(self.TEST_DIR)]
+                )
+            self.assertNotEqual(rc, 0)
+            mock_list.assert_not_called()
+
+    def test_wt_delete_refuses_main_worktree_and_branch_mismatch(self) -> None:
+        """! @brief Verify git-wt-delete refuses main worktree deletion and checked-out branch mismatch.
+        @satisfies SRS-327, SRS-814
+        """
+        # Attempt to delete the main worktree by its own directory name
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("sys.stdout", new_callable=io.StringIO) as mock_out,
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc_main = cli.main(
+                ["git-wt-delete", self.TEST_DIR.name, "--git-base", str(self.TEST_DIR)]
+            )
+        self.assertNotEqual(rc_main, 0)
+        self.assertIn("main worktree", mock_out.getvalue())
+        self.assertTrue(self.TEST_DIR.is_dir())
+
+        # Create a worktree, then switch its checked-out branch to a different branch
+        wt_name = "usereq-mismatch-wt"
+        other_branch = "usereq-other-branch"
+        wt_path = self.TEST_DIR.parent / wt_name
+        try:
+            with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
+                rc_create = cli.main(
+                    [
+                        "git-wt-create",
+                        wt_name,
+                        "--git-base",
+                        str(self.TEST_DIR),
+                        "--prj-base",
+                        str(self.TEST_DIR),
+                    ]
+                )
+            self.assertEqual(rc_create, 0)
+            subprocess.run(  # nosec B603 B607
+                ["git", "checkout", "-b", other_branch],
+                cwd=str(wt_path),
+                check=True,
+                capture_output=True,
+            )
+            with (
+                patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+                patch("sys.stdout", new_callable=io.StringIO) as mock_out2,
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                rc_del = cli.main(
+                    ["git-wt-delete", wt_name, "--git-base", str(self.TEST_DIR)]
+                )
+            self.assertNotEqual(rc_del, 0)
+            self.assertIn("expected", mock_out2.getvalue())
+            self.assertTrue(wt_path.is_dir())
+            self.assertTrue(cli._git_branch_exists(self.TEST_DIR, wt_name))
+        finally:
+            subprocess.run(  # nosec B603 B607
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+                check=False,
+            )
+            for br in (wt_name, other_branch):
+                subprocess.run(  # nosec B603 B607
+                    ["git", "branch", "-D", br],
+                    cwd=str(self.TEST_DIR),
+                    capture_output=True,
+                    check=False,
+                )
+
+    def test_wt_delete_propagates_req_error_on_worktree_list_failure(self) -> None:
+        """! @brief Verify git-wt-delete fails closed with exit 3 when git worktree list fails.
+        @satisfies SRS-327, SRS-814
+        """
+        real_run = subprocess.run
+
+        def _fail_list(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
+            if isinstance(cmd, list) and cmd[:3] == ["git", "worktree", "list"]:
+                return MagicMock(returncode=128, stdout="", stderr="fatal: list failed")
+            return real_run(cmd, *args, **kwargs)
+
+        with (
+            patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+            patch("usereq.cli.subprocess.run", side_effect=_fail_list),
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc = cli.main(
+                ["git-wt-delete", "any-valid-wt", "--git-base", str(self.TEST_DIR)]
+            )
+        self.assertEqual(rc, 3)
+
+    def test_wt_delete_worktree_remove_failure_prevents_branch_delete(self) -> None:
+        """! @brief Verify git-wt-delete never calls `git branch -D` if `git worktree remove` fails.
+        @satisfies SRS-328, SRS-332
+        """
+        wt_name = "usereq-rmfail-wt"
+        wt_path = self.TEST_DIR.parent / wt_name
+        try:
+            with patch("usereq.cli.maybe_notify_newer_version", autospec=True):
+                rc_create = cli.main(
+                    [
+                        "git-wt-create",
+                        wt_name,
+                        "--git-base",
+                        str(self.TEST_DIR),
+                        "--prj-base",
+                        str(self.TEST_DIR),
+                    ]
+                )
+            self.assertEqual(rc_create, 0)
+            real_run = subprocess.run
+            branch_delete_called = False
+
+            def _fail_remove(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
+                nonlocal branch_delete_called
+                if isinstance(cmd, list) and cmd[:3] == ["git", "worktree", "remove"]:
+                    return MagicMock(returncode=1, stdout="", stderr="locked worktree")
+                if isinstance(cmd, list) and cmd[:3] == ["git", "branch", "-D"]:
+                    branch_delete_called = True
+                return real_run(cmd, *args, **kwargs)
+
+            with (
+                patch("usereq.cli.maybe_notify_newer_version", autospec=True),
+                patch("usereq.cli.subprocess.run", side_effect=_fail_remove),
+                patch("sys.stdout", new_callable=io.StringIO),
+                patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                rc_del = cli.main(
+                    ["git-wt-delete", wt_name, "--git-base", str(self.TEST_DIR)]
+                )
+            self.assertNotEqual(rc_del, 0)
+            self.assertFalse(branch_delete_called)
+            self.assertTrue(cli._git_branch_exists(self.TEST_DIR, wt_name))
+        finally:
+            subprocess.run(  # nosec B603 B607
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+                check=False,
+            )
+            subprocess.run(  # nosec B603 B607
+                ["git", "branch", "-D", wt_name],
+                cwd=str(self.TEST_DIR),
+                capture_output=True,
+                check=False,
+            )
 
 
 class TestGitPathRemovedCommand(HomeIsolatedTestCase):

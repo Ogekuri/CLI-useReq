@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess  # nosec B404
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ from .generate_markdown import (
     find_satisfies_value_spans,
 )
 from .project_files import (
+    ProjectScanError,
     collect_project_files,
     resolve_contained_path,
 )
@@ -56,6 +58,9 @@ _PLACEHOLDER_RE = re.compile(
     r"|Requirement description of ",
     re.IGNORECASE,
 )
+_TODO_PLACEHOLDER_RE = re.compile(r"\{\{\s*TODO\b[^{}]*\}\}", re.IGNORECASE)
+_HTML_COMMENT_INLINE_RE = re.compile(r"<!--.*?-->")
+_PIPE_TABLE_SEP_RE = re.compile(r"^\|(?:\s*:?-{3,}:?\s*\|)+\s*$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 
 _LANG_TO_GUIDELINE_FILE: dict[str, str] = {
@@ -121,7 +126,8 @@ def load_prompts_version(prompts_version_file: Path | None = None) -> str:
 @dataclass
 class SrsRequirement:
     """!
-    @brief Parsed single requirement bullet from REQUIREMENTS.md.
+    @brief Parsed single requirement bullet (and optional parent-attached Markdown table) from REQUIREMENTS.md.
+    @satisfies SRS-805, SRS-807, SRS-813
     """
 
     req_id: str
@@ -135,6 +141,18 @@ class SrsRequirement:
     text: str
     word_count: int
     cross_refs: list[str] = field(default_factory=list)
+    table_lines: list[tuple[int, str]] = field(default_factory=list)
+
+    @property
+    def full_text(self) -> str:
+        """!
+        @brief Return bullet text combined with any parent-attached Markdown table lines.
+        @return {str} Bullet text alone when no table is attached, or bullet text plus newline-joined table lines.
+        @satisfies SRS-807, SRS-813
+        """
+        if not self.table_lines:
+            return self.text
+        return self.text + "\n" + "\n".join(line for _, line in self.table_lines)
 
 
 @dataclass
@@ -165,6 +183,7 @@ class SrsDocument:
     sections: list[SrsSection]
     requirements: list[SrsRequirement]
     all_body_xrefs: list[tuple[int, str]]
+    todo_placeholder_lines: list[int] = field(default_factory=list)
 
 
 def _classify_status(text: str) -> str:
@@ -208,13 +227,40 @@ def _update_fence_state(
     return False, active_fence
 
 
+def _is_pipe_table_row(stripped: str) -> bool:
+    """!
+    @brief Return True if a stripped Markdown line is a pipe-delimited table row.
+    @param stripped {str} Whitespace-stripped Markdown line.
+    @return {bool} True when `stripped` begins with `|` and contains another `|`.
+    @satisfies SRS-813
+    """
+    return stripped.startswith("|") and "|" in stripped[1:]
+
+
+def _has_todo_placeholder(raw_line: str) -> bool:
+    """!
+    @brief Check whether a non-fenced, non-comment Markdown line contains `{{TODO...}}` outside inline code.
+    @param raw_line {str} Raw Markdown line outside fences and multiline HTML comments.
+    @return {bool} True when an editorial `{{TODO...}}` placeholder is present.
+    @satisfies SRS-805
+    """
+    no_comments = _HTML_COMMENT_INLINE_RE.sub("", raw_line)
+    no_code = _INLINE_CODE_RE.sub("", no_comments)
+    return _TODO_PLACEHOLDER_RE.search(no_code) is not None
+
+
 def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
     """!
     @brief Parse REQUIREMENTS.md Markdown content into a structured SrsDocument.
-    @details Scans headings, requirement bullets, inline cross-references, RFC 2119 keywords, word counts, frontmatter, and empty leaf sections while ignoring fenced code blocks and HTML comments.
-    @param text Raw UTF-8 text of REQUIREMENTS.md.
-    @param path Optional filesystem path for provenance.
-    @return Parsed SrsDocument instance.
+    @details Scans headings, requirement bullets, parent-attached contiguous pipe-table
+      blocks (0 or 1 blank line after a requirement bullet), inline cross-references
+      (with inline code stripped on table rows), RFC 2119 keywords, word counts (strictly
+      on the bullet line), `{{TODO...}}` editorial placeholders, frontmatter, and empty
+      leaf sections while ignoring fenced code blocks and HTML comments.
+    @param text {str} Raw UTF-8 text of REQUIREMENTS.md.
+    @param path {Path | None} Optional filesystem path for provenance.
+    @return {SrsDocument} Parsed SrsDocument instance.
+    @satisfies SRS-805, SRS-807, SRS-813
     """
     lines = text.splitlines()
     has_frontmatter = bool(lines and lines[0].strip() == "---")
@@ -223,6 +269,7 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
     sections: list[SrsSection] = []
     requirements: list[SrsRequirement] = []
     all_body_xrefs: list[tuple[int, str]] = []
+    todo_placeholder_lines: list[int] = []
 
     in_frontmatter = has_frontmatter
     active_fence: tuple[str, int] | None = None
@@ -230,30 +277,42 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
     current_section = "(root)"
     active_section_idx: int | None = None
 
-    for lineno, raw_line in enumerate(lines, start=1):
+    idx = 0
+    total_lines = len(lines)
+    while idx < total_lines:
+        lineno = idx + 1
+        raw_line = lines[idx]
         stripped = raw_line.strip()
 
         if in_frontmatter:
             if lineno > 1 and stripped == "---":
                 in_frontmatter = False
+            idx += 1
             continue
 
         is_fence_line, active_fence = _update_fence_state(stripped, active_fence)
         if is_fence_line:
             if active_section_idx is not None:
                 sections[active_section_idx].has_non_comment_body = True
+            idx += 1
             continue
         if active_fence is not None:
+            idx += 1
             continue
 
         if in_html_comment:
             if "-->" in stripped:
                 in_html_comment = False
+            idx += 1
             continue
         if stripped.startswith("<!--"):
             if "-->" not in stripped:
                 in_html_comment = True
+            idx += 1
             continue
+
+        if stripped and _has_todo_placeholder(raw_line):
+            todo_placeholder_lines.append(lineno)
 
         heading_match = _HEADING_RE.match(stripped)
         if heading_match:
@@ -275,14 +334,16 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
                     level=level,
                     title=heading_title,
                     line_start=lineno,
-                    line_end=len(lines),
+                    line_end=total_lines,
                 )
             )
             active_section_idx = len(sections) - 1
             current_section = heading_title
+            idx += 1
             continue
 
         if not stripped:
+            idx += 1
             continue
 
         req_match = _REQ_BULLET_RE.match(raw_line)
@@ -302,6 +363,39 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
                 if token != req_id:
                     all_body_xrefs.append((lineno, token))
             word_count = len(body.split())
+
+            # Attach contiguous pipe-table block immediately after bullet (0 or 1 blank line).
+            table_lines: list[tuple[int, str]] = []
+            probe = idx + 1
+            if probe < total_lines and lines[probe].strip() == "":
+                probe += 1
+            if (
+                probe + 1 < total_lines
+                and _is_pipe_table_row(lines[probe].strip())
+                and _PIPE_TABLE_SEP_RE.match(lines[probe + 1].strip()) is not None
+            ):
+                k = probe
+                while k < total_lines:
+                    t_raw = lines[k]
+                    t_stripped = t_raw.strip()
+                    if not t_stripped or not _is_pipe_table_row(t_stripped):
+                        break
+                    t_lineno = k + 1
+                    table_lines.append((t_lineno, t_stripped))
+                    if _has_todo_placeholder(t_raw):
+                        todo_placeholder_lines.append(t_lineno)
+                    t_no_code = _INLINE_CODE_RE.sub("", t_stripped)
+                    for xref_prefix, xref_num in _REQ_ID_TOKEN_RE.findall(t_no_code):
+                        token = f"{xref_prefix}-{xref_num}"
+                        if token != req_id and token not in xrefs:
+                            xrefs.append(token)
+                        if token != req_id:
+                            all_body_xrefs.append((t_lineno, token))
+                    k += 1
+                next_idx = k
+            else:
+                next_idx = idx + 1
+
             requirements.append(
                 SrsRequirement(
                     req_id=req_id,
@@ -315,11 +409,13 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
                     text=body,
                     word_count=word_count,
                     cross_refs=xrefs,
+                    table_lines=table_lines,
                 )
             )
             if active_section_idx is not None:
                 sections[active_section_idx].requirement_ids.append(req_id)
                 sections[active_section_idx].has_non_comment_body = True
+            idx = next_idx
         else:
             if active_section_idx is not None:
                 sections[active_section_idx].has_non_comment_body = True
@@ -327,6 +423,7 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
             # prefixes that actually appear in defined requirements (filtered later).
             for xref_prefix, xref_num in _REQ_ID_TOKEN_RE.findall(stripped):
                 all_body_xrefs.append((lineno, f"{xref_prefix}-{xref_num}"))
+            idx += 1
 
     return SrsDocument(
         path=path or Path("REQUIREMENTS.md"),
@@ -336,6 +433,7 @@ def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument:
         sections=sections,
         requirements=requirements,
         all_body_xrefs=all_body_xrefs,
+        todo_placeholder_lines=todo_placeholder_lines,
     )
 
 
@@ -379,6 +477,7 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
     defined_ids: dict[str, int] = {}
     defined_prefixes: set[str] = set()
     prev_num_by_prefix: dict[str, tuple[int, str]] = {}
+    placeholder_reported_lines: set[int] = set()
     inversions = 0
     over_word_limit = 0
     active_count = 0
@@ -422,6 +521,7 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
                     }
                 )
             if _PLACEHOLDER_RE.search(text_no_code):
+                placeholder_reported_lines.add(req.line_number)
                 errors.append(
                     {
                         "code": "SRS_UNFILLED_PLACEHOLDER",
@@ -430,6 +530,18 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
                         "message": f"Requirement {req.req_id} contains an unfilled template placeholder.",
                     }
                 )
+            for t_lineno, t_line in req.table_lines:
+                t_no_code = _INLINE_CODE_RE.sub("", t_line)
+                if _PLACEHOLDER_RE.search(t_no_code):
+                    placeholder_reported_lines.add(t_lineno)
+                    errors.append(
+                        {
+                            "code": "SRS_UNFILLED_PLACEHOLDER",
+                            "line": t_lineno,
+                            "id": req.req_id,
+                            "message": f"Requirement {req.req_id} table row contains an unfilled template placeholder.",
+                        }
+                    )
             if req.word_count > max_words:
                 over_word_limit += 1
                 warnings.append(
@@ -454,6 +566,26 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
                     }
                 )
         prev_num_by_prefix[req.prefix] = (req.number, req.req_id)
+
+    for todo_lineno in doc.todo_placeholder_lines:
+        if todo_lineno not in placeholder_reported_lines:
+            placeholder_reported_lines.add(todo_lineno)
+            errors.append(
+                {
+                    "code": "SRS_UNFILLED_PLACEHOLDER",
+                    "line": todo_lineno,
+                    "message": "Document contains an unfilled {{TODO}} placeholder.",
+                }
+            )
+
+    if active_count == 0:
+        errors.append(
+            {
+                "code": "SRS_NO_ACTIVE_REQUIREMENTS",
+                "line": 1,
+                "message": "SRS document contains zero active requirements.",
+            }
+        )
 
     # Check broken internal cross-references for prefixes actually used in this SRS
     seen_broken: set[tuple[int, str]] = set()
@@ -630,24 +762,92 @@ def _extract_satisfies_from_files(
     return mapping
 
 
+def _resolve_included_files(
+    project_base: Path,
+    include_files: Sequence[str] | None,
+    *,
+    reject_target_symlink: bool = False,
+) -> list[Path]:
+    """!
+    @brief Resolve and validate explicit `--include-file` paths inside `project_base`.
+    @details Validates every path with `resolve_contained_path(..., label="--include-file",
+      allow_project_root=False, reject_target_symlink=...)`, verifies that each resolved
+      target is an existing regular file with a supported language extension (`detect_language`),
+      and returns a deterministically sorted deduplicated list without scanning sibling files.
+      Complexity: O(K log K) over K included files. Side effects: read-only filesystem metadata.
+    @param project_base {Path} Project root directory.
+    @param include_files {Sequence[str] | None} Optional sequence of project-relative file paths.
+    @param reject_target_symlink {bool} When True, reject symlink targets/ancestors.
+    @return {list[Path]} Deterministically sorted list of validated absolute file paths.
+    @throws {ProjectScanError} When a path escapes `project_base`, is missing/not a regular file,
+      violates symlink policy, or has an unsupported extension.
+    @satisfies SRS-392, SRS-806, SRS-807, SRS-808
+    """
+    if not include_files:
+        return []
+    resolved_base = project_base.resolve()
+    by_rel: dict[str, Path] = {}
+    for raw_path in include_files:
+        resolved = resolve_contained_path(
+            project_base,
+            raw_path,
+            label="--include-file",
+            allow_project_root=False,
+            reject_target_symlink=reject_target_symlink,
+        )
+        if not resolved.exists():
+            raise ProjectScanError(f"--include-file '{raw_path}' does not exist.")
+        if not resolved.is_file():
+            raise ProjectScanError(
+                f"--include-file '{raw_path}' must be an existing regular file."
+            )
+        if not detect_language(str(resolved)):
+            raise ProjectScanError(
+                f"--include-file '{raw_path}' has an unsupported source file extension."
+            )
+        rel_posix = Path(os.path.relpath(resolved, resolved_base)).as_posix()
+        by_rel[rel_posix] = resolved
+    return [by_rel[key] for key in sorted(by_rel)]
+
+
+def _write_bytes_with_mode(path: Path, data: bytes, mode: int) -> None:
+    """!
+    @brief Write exact raw bytes to `path` and restore POSIX permission bits.
+    @param path {Path} Destination regular file path.
+    @param data {bytes} Exact raw byte payload to write.
+    @param mode {int} POSIX permission bitmask from `stat.S_IMODE`.
+    @return {None}
+    @throws {OSError} When writing bytes or updating permissions fails.
+    @satisfies SRS-808
+    """
+    with path.open("wb") as fh:
+        fh.write(data)
+    os.chmod(path, mode)
+
+
 def build_traceability_matrix(
     project_base: Path,
     docs_dir: str,
     src_dirs: list[str],
     tests_dir: str | None = None,
+    *,
+    include_files: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """!
-    @brief Build a deterministic bidirectional traceability matrix between REQUIREMENTS.md, src-dir, and tests-dir.
-    @param project_base Project root directory.
-    @param docs_dir Project-relative documentation directory.
-    @param src_dirs Project-relative source directories.
-    @param tests_dir Optional project-relative tests directory.
-    @return Structured traceability report dictionary.
+    @brief Build a deterministic bidirectional traceability matrix between REQUIREMENTS.md, src-dir, tests-dir, and explicit included files.
+    @param project_base {Path} Project root directory.
+    @param docs_dir {str} Project-relative documentation directory.
+    @param src_dirs {list[str]} Project-relative source directories.
+    @param tests_dir {str | None} Optional project-relative tests directory.
+    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to scan without overlapping `src_dirs`/`tests_dir`.
+    @return {dict[str, Any]} Structured traceability report dictionary.
+    @throws {ProjectScanError} When directory or `--include-file` containment/validation fails.
     @satisfies SRS-806
     """
     srs_path = _resolve_contained_srs_path(project_base, docs_dir)
     doc = parse_srs_document(srs_path)
     defined_map = {req.req_id: req for req in doc.requirements}
+    resolved_base = project_base.resolve()
 
     src_files = _walk_supported_files(project_base, src_dirs, exclude_fixtures=True)
     test_files = (
@@ -655,9 +855,18 @@ def build_traceability_matrix(
         if tests_dir
         else []
     )
+    resolved_included = _resolve_included_files(
+        project_base, include_files, reject_target_symlink=False
+    )
+    known_paths = {p.resolve() for p in src_files} | {p.resolve() for p in test_files}
+    included_paths = [p for p in resolved_included if p.resolve() not in known_paths]
+    included_rel_paths = [
+        Path(os.path.relpath(p, resolved_base)).as_posix() for p in included_paths
+    ]
 
     src_map = _extract_satisfies_from_files(src_files, project_base)
     test_map = _extract_satisfies_from_files(test_files, project_base)
+    included_map = _extract_satisfies_from_files(included_paths, project_base)
 
     rows: list[dict[str, Any]] = []
     uncovered_in_src: list[str] = []
@@ -670,6 +879,7 @@ def build_traceability_matrix(
     for req in doc.requirements:
         src_locs = src_map.get(req.req_id, [])
         test_locs = test_map.get(req.req_id, [])
+        included_locs = included_map.get(req.req_id, [])
         rows.append(
             {
                 "id": req.req_id,
@@ -678,11 +888,12 @@ def build_traceability_matrix(
                 "section": req.section,
                 "src_symbols": src_locs,
                 "test_symbols": test_locs,
+                "included_symbols": included_locs,
             }
         )
         if req.status == "active":
             active_count += 1
-            if src_locs:
+            if src_locs or included_locs:
                 covered_src += 1
             else:
                 uncovered_in_src.append(req.req_id)
@@ -691,10 +902,13 @@ def build_traceability_matrix(
             else:
                 uncovered_in_tests.append(req.req_id)
         else:
-            if src_locs:
-                tombstoned_in_code.append({"id": req.req_id, "locations": src_locs})
+            tomb_locs = src_locs + included_locs
+            if tomb_locs:
+                tombstoned_in_code.append({"id": req.req_id, "locations": tomb_locs})
 
-    all_referenced = sorted(set(src_map.keys()) | set(test_map.keys()))
+    all_referenced = sorted(
+        set(src_map.keys()) | set(test_map.keys()) | set(included_map.keys())
+    )
     dangling_satisfies: list[dict[str, Any]] = []
     for ref_id in all_referenced:
         if ref_id not in defined_map:
@@ -703,6 +917,7 @@ def build_traceability_matrix(
                     "id": ref_id,
                     "src_locations": src_map.get(ref_id, []),
                     "test_locations": test_map.get(ref_id, []),
+                    "included_locations": included_map.get(ref_id, []),
                 }
             )
 
@@ -711,6 +926,7 @@ def build_traceability_matrix(
 
     return {
         "srs_file": str(srs_path),
+        "included_files": included_rel_paths,
         "stats": {
             "total_requirements": len(doc.requirements),
             "active_requirements": active_count,
@@ -725,6 +941,7 @@ def build_traceability_matrix(
             "tombstoned_in_code_count": len(tombstoned_in_code),
             "scanned_src_files": len(src_files),
             "scanned_test_files": len(test_files),
+            "scanned_included_files": len(included_paths),
         },
         "uncovered_in_src": uncovered_in_src,
         "uncovered_in_tests": uncovered_in_tests,
@@ -740,27 +957,38 @@ def compute_impact(
     src_dirs: list[str],
     tests_dir: str | None,
     req_ids: list[str],
+    *,
+    include_files: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """!
-    @brief Compute impacted source files, symbols, and test locations for given requirement IDs.
-    @param project_base Project root directory.
-    @param docs_dir Project-relative documentation directory.
-    @param src_dirs Project-relative source directories.
-    @param tests_dir Optional project-relative tests directory.
-    @param req_ids Requirement IDs to inspect (case-normalized to uppercase).
-    @return Impact analysis dictionary.
+    @brief Compute impacted source, test, and included-file locations for given requirement IDs.
+    @param project_base {Path} Project root directory.
+    @param docs_dir {str} Project-relative documentation directory.
+    @param src_dirs {list[str]} Project-relative source directories.
+    @param tests_dir {str | None} Optional project-relative tests directory.
+    @param req_ids {list[str]} Requirement IDs to inspect (case-normalized to uppercase).
+    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to scan.
+    @return {dict[str, Any]} Impact analysis dictionary.
+    @throws {ProjectScanError} When directory or `--include-file` validation fails.
     @satisfies SRS-807
     """
     srs_path = _resolve_contained_srs_path(project_base, docs_dir)
     doc = parse_srs_document(srs_path)
     req_by_id = {r.req_id: r for r in doc.requirements}
-    trace = build_traceability_matrix(project_base, docs_dir, src_dirs, tests_dir)
+    trace = build_traceability_matrix(
+        project_base,
+        docs_dir,
+        src_dirs,
+        tests_dir,
+        include_files=include_files,
+    )
     trace_by_id = {row["id"]: row for row in trace["requirements"]}
 
     items: list[dict[str, Any]] = []
     unknown_ids: list[str] = []
     impacted_src_files: set[str] = set()
     impacted_test_files: set[str] = set()
+    impacted_included_files: set[str] = set()
 
     for raw_id in req_ids:
         rid = raw_id.strip().upper()
@@ -771,10 +999,13 @@ def compute_impact(
         trow = trace_by_id.get(rid, {})
         src_syms = trow.get("src_symbols", [])
         test_syms = trow.get("test_symbols", [])
+        included_syms = trow.get("included_symbols", [])
         for ptr in src_syms:
             impacted_src_files.add(ptr.split(":", 1)[0])
         for ptr in test_syms:
             impacted_test_files.add(ptr.split(":", 1)[0])
+        for ptr in included_syms:
+            impacted_included_files.add(ptr.split(":", 1)[0])
         items.append(
             {
                 "id": rid,
@@ -785,14 +1016,17 @@ def compute_impact(
                 "cross_refs": req.cross_refs,
                 "src_symbols": src_syms,
                 "test_symbols": test_syms,
+                "included_symbols": included_syms,
             }
         )
 
     return {
         "requested_ids": [r.strip().upper() for r in req_ids],
         "unknown_ids": unknown_ids,
+        "included_files": trace["included_files"],
         "impacted_src_files": sorted(impacted_src_files),
         "impacted_test_files": sorted(impacted_test_files),
+        "impacted_included_files": sorted(impacted_included_files),
         "items": items,
     }
 
@@ -804,16 +1038,21 @@ def diff_srs_against_git(
     tests_dir: str | None = None,
     *,
     base_ref: str = "HEAD",
+    include_files: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """!
-    @brief Diff current REQUIREMENTS.md against a git ref and map changed IDs to impacted code/tests.
-    @param project_base Project root directory.
-    @param docs_dir Project-relative documentation directory.
-    @param src_dirs Project-relative source directories.
-    @param tests_dir Optional project-relative tests directory.
-    @param base_ref Git ref to compare against (default `HEAD`).
-    @return Diff and impact report dictionary.
-    @satisfies SRS-807
+    @brief Diff current REQUIREMENTS.md against a git ref and map changed IDs to impacted code, tests, and included files.
+    @details Compares `SrsRequirement.full_text` (bullet plus any parent-attached Markdown
+      table lines) so edits inside attached table rows surface in `modified`.
+    @param project_base {Path} Project root directory.
+    @param docs_dir {str} Project-relative documentation directory.
+    @param src_dirs {list[str]} Project-relative source directories.
+    @param tests_dir {str | None} Optional project-relative tests directory.
+    @param base_ref {str} Git ref to compare against (default `HEAD`).
+    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to scan.
+    @return {dict[str, Any]} Diff and impact report dictionary.
+    @throws {ProjectScanError | ValueError} On invalid containment/included files or invalid git repo/ref.
+    @satisfies SRS-807, SRS-813
     """
     srs_path = _resolve_contained_srs_path(project_base, docs_dir)
     current_doc = parse_srs_document(srs_path)
@@ -869,15 +1108,22 @@ def diff_srs_against_git(
     modified = [
         rid
         for rid in curr_map
-        if rid in base_map and curr_map[rid].text != base_map[rid].text
+        if rid in base_map and curr_map[rid].full_text != base_map[rid].full_text
     ]
 
-    trace = build_traceability_matrix(project_base, docs_dir, src_dirs, tests_dir)
+    trace = build_traceability_matrix(
+        project_base,
+        docs_dir,
+        src_dirs,
+        tests_dir,
+        include_files=include_files,
+    )
     trace_by_id = {row["id"]: row for row in trace["requirements"]}
     dangling_by_id = {row["id"]: row for row in trace["dangling_satisfies"]}
 
     impacted_src_files: set[str] = set()
     impacted_test_files: set[str] = set()
+    impacted_included_files: set[str] = set()
     changed_details: list[dict[str, Any]] = []
     for kind, id_list in (("added", added), ("modified", modified), ("removed", removed)):
         for rid in id_list:
@@ -885,36 +1131,44 @@ def diff_srs_against_git(
                 trow = trace_by_id[rid]
                 src_syms = trow.get("src_symbols", [])
                 test_syms = trow.get("test_symbols", [])
+                included_syms = trow.get("included_symbols", [])
             elif rid in dangling_by_id:
                 drow = dangling_by_id[rid]
                 src_syms = drow.get("src_locations", [])
                 test_syms = drow.get("test_locations", [])
+                included_syms = drow.get("included_locations", [])
             else:
                 src_syms = []
                 test_syms = []
+                included_syms = []
             for ptr in src_syms:
                 impacted_src_files.add(ptr.split(":", 1)[0])
             for ptr in test_syms:
                 impacted_test_files.add(ptr.split(":", 1)[0])
+            for ptr in included_syms:
+                impacted_included_files.add(ptr.split(":", 1)[0])
             changed_details.append(
                 {
                     "change": kind,
                     "id": rid,
-                    "before": base_map[rid].text if rid in base_map else None,
-                    "after": curr_map[rid].text if rid in curr_map else None,
+                    "before": base_map[rid].full_text if rid in base_map else None,
+                    "after": curr_map[rid].full_text if rid in curr_map else None,
                     "src_symbols": src_syms,
                     "test_symbols": test_syms,
+                    "included_symbols": included_syms,
                 }
             )
 
     return {
         "base_ref": base_ref,
         "srs_file": str(srs_path),
+        "included_files": trace["included_files"],
         "added": added,
         "modified": modified,
         "removed": removed,
         "impacted_src_files": sorted(impacted_src_files),
         "impacted_test_files": sorted(impacted_test_files),
+        "impacted_included_files": sorted(impacted_included_files),
         "changes": changed_details,
     }
 
@@ -928,26 +1182,37 @@ def renumber_srs(
     apply: bool = False,
     update_code: bool = False,
     preserve_prefixes: bool = True,
+    include_files: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """!
-    @brief Deterministically renumber requirement IDs in REQUIREMENTS.md and optionally synchronize code/test `@satisfies` tags.
-    @details Validates uniqueness and cross-reference integrity before building a simultaneous swap-safe old->new mapping. Preserves all text outside requirement IDs and cross-references byte-for-byte.
-    @param project_base Project root directory.
-    @param docs_dir Project-relative documentation directory.
-    @param src_dirs Project-relative source directories.
-    @param tests_dir Optional project-relative tests directory.
-    @param apply When True, writes updated REQUIREMENTS.md to disk (otherwise dry-run).
-    @param update_code When True (with `apply=True`), updates matching requirement IDs inside `@satisfies` lines across src_dirs and tests_dir.
-    @param preserve_prefixes When True, renumbers each prefix sequence independently; when False, normalizes to the dominant prefix.
-    @return Renumbering report dictionary with `mapping`, `changed_count`, `applied`, and `updated_files`.
-    @throws ValueError When duplicate IDs or broken internal cross-references exist in REQUIREMENTS.md.
+    @brief Deterministically renumber requirement IDs in REQUIREMENTS.md and optionally synchronize `@satisfies` tags with transactional rollback.
+    @details Validates uniqueness, cross-reference integrity, and containment/symlink rules
+      for `REQUIREMENTS.md`, `src_dirs`, `tests_dir`, and explicit `include_files` before
+      mutating any file. When `apply=True`, pre-computes all planned file rewrites in memory
+      with exact original-byte and POSIX-mode snapshots (`stat.S_IMODE`); if any write fails
+      midway, restores all touched files in reverse order preserving LF/CRLF and permissions.
+    @param project_base {Path} Project root directory.
+    @param docs_dir {str} Project-relative documentation directory.
+    @param src_dirs {list[str]} Project-relative source directories.
+    @param tests_dir {str | None} Optional project-relative tests directory.
+    @param apply {bool} When True, writes updated files to disk (otherwise dry-run).
+    @param update_code {bool} When True (with `apply=True`), updates matching requirement IDs inside `@satisfies` tags across `src_dirs`, `tests_dir`, and `include_files`.
+    @param preserve_prefixes {bool} When True, renumbers each prefix sequence independently; when False, normalizes to the dominant prefix.
+    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to include without overlapping `src_dirs`/`tests_dir`.
+    @return {dict[str, Any]} Renumbering report dictionary with `mapping`, `changed_count`, `applied`, `updated_files`, `included_files`, and `updated_included_files`.
+    @throws {ProjectScanError | ValueError | OSError | RuntimeError} On validation, containment, or write failure (after rolling back touched files).
     @satisfies SRS-808
     """
+    resolved_base = project_base.resolve()
     srs_path = _resolve_contained_srs_path(
         project_base, docs_dir, reject_target_symlink=apply
     )
-    with srs_path.open("r", encoding="utf-8", errors="replace", newline="") as fh:
-        raw_text = fh.read()
+    resolved_included = _resolve_included_files(
+        project_base, include_files, reject_target_symlink=apply
+    )
+    srs_orig_bytes = srs_path.read_bytes()
+    srs_orig_mode = stat.S_IMODE(srs_path.stat().st_mode)
+    raw_text = srs_orig_bytes.decode("utf-8", errors="replace")
     doc = parse_srs_text(raw_text, path=srs_path)
 
     seen_ids: set[str] = set()
@@ -1000,16 +1265,32 @@ def renumber_srs(
             mapping[req.req_id] = f"{dominant_prefix}-{idx:0{width}d}"
 
     changed_mapping = {old: new for old, new in mapping.items() if old != new}
+    src_targets = _walk_supported_files(project_base, src_dirs, exclude_fixtures=True)
+    test_targets = (
+        _walk_supported_files(project_base, [tests_dir], exclude_fixtures=True)
+        if tests_dir
+        else []
+    )
+    known_targets = sorted(set(src_targets) | set(test_targets))
+    known_resolved = {p.resolve() for p in known_targets}
+    extra_included = [p for p in resolved_included if p.resolve() not in known_resolved]
+    included_rel_paths = [
+        Path(os.path.relpath(p, resolved_base)).as_posix() for p in extra_included
+    ]
+
     updated_files: list[str] = []
+    updated_included_files: list[str] = []
 
     if apply and changed_mapping:
-        # Simultaneous replacement with whole-ID token boundaries prevents swap collisions
-        # and avoids matching IDs embedded inside longer hyphenated/underscored identifiers.
+        # Phase 1: compute and validate all planned rewrites in memory before any write.
         pattern = re.compile(
             r"(?<![A-Za-z0-9_-])("
             + "|".join(re.escape(k) for k in sorted(changed_mapping, key=len, reverse=True))
             + r")(?![A-Za-z0-9_-])"
         )
+        # Each entry: (safe_target, rel_target, orig_bytes, new_bytes, orig_mode, is_included)
+        planned_writes: list[tuple[Path, str, bytes, bytes, int, bool]] = []
+
         srs_lines_out: list[str] = []
         active_fence: tuple[str, int] | None = None
         for raw_line in raw_text.splitlines(keepends=True):
@@ -1024,22 +1305,33 @@ def renumber_srs(
                 )
         new_srs_text = "".join(srs_lines_out)
         if new_srs_text != raw_text:
-            with srs_path.open("w", encoding="utf-8", newline="") as fh:
-                fh.write(new_srs_text)
-            updated_files.append(Path(os.path.relpath(srs_path, project_base.resolve())).as_posix())
+            rel_srs = Path(os.path.relpath(srs_path, resolved_base)).as_posix()
+            planned_writes.append(
+                (
+                    srs_path,
+                    rel_srs,
+                    srs_orig_bytes,
+                    new_srs_text.encode("utf-8"),
+                    srs_orig_mode,
+                    False,
+                )
+            )
 
         if update_code:
-            targets = _walk_supported_files(project_base, src_dirs, exclude_fixtures=True)
-            if tests_dir:
-                targets.extend(_walk_supported_files(project_base, [tests_dir], exclude_fixtures=True))
-            for fpath in sorted(set(targets)):
+            ordered_targets: list[tuple[Path, bool]] = [
+                (fpath, False) for fpath in known_targets
+            ] + [(fpath, True) for fpath in extra_included]
+            for fpath, is_included in ordered_targets:
                 lang = detect_language(str(fpath))
                 if not lang:
                     continue
                 try:
-                    with fpath.open("r", encoding="utf-8", newline="") as fh:
-                        content = fh.read()
+                    orig_bytes = fpath.read_bytes()
+                    orig_mode = stat.S_IMODE(fpath.stat().st_mode)
+                    content = orig_bytes.decode("utf-8")
                 except (OSError, UnicodeDecodeError):
+                    if is_included:
+                        raise
                     continue
                 if "@satisfies" not in content and "\\satisfies" not in content:
                     continue
@@ -1067,18 +1359,51 @@ def renumber_srs(
                 chunks.append(content[cursor:])
                 if file_changed:
                     rel_target = Path(
-                        os.path.relpath(fpath, project_base.resolve())
+                        os.path.relpath(fpath, resolved_base)
                     ).as_posix()
                     safe_target = resolve_contained_path(
                         project_base,
                         rel_target,
-                        label="source file",
+                        label="--include-file" if is_included else "source file",
                         allow_project_root=False,
                         reject_target_symlink=True,
                     )
-                    with safe_target.open("w", encoding="utf-8", newline="") as fh:
-                        fh.write("".join(chunks))
-                    updated_files.append(rel_target)
+                    planned_writes.append(
+                        (
+                            safe_target,
+                            rel_target,
+                            orig_bytes,
+                            "".join(chunks).encode("utf-8"),
+                            orig_mode,
+                            is_included,
+                        )
+                    )
+
+        # Phase 2: apply all planned writes; roll back all touched files in reverse on any failure.
+        touched: list[tuple[Path, bytes, int]] = []
+        for safe_target, rel_target, orig_bytes, new_bytes, orig_mode, is_included in planned_writes:
+            try:
+                touched.append((safe_target, orig_bytes, orig_mode))
+                _write_bytes_with_mode(safe_target, new_bytes, orig_mode)
+                updated_files.append(rel_target)
+                if is_included:
+                    updated_included_files.append(rel_target)
+            except Exception as exc:
+                rollback_errors: list[str] = []
+                for rb_path, rb_bytes, rb_mode in reversed(touched):
+                    try:
+                        with rb_path.open("wb") as fh:
+                            fh.write(rb_bytes)
+                        os.chmod(rb_path, rb_mode)
+                    except OSError as rb_exc:
+                        rollback_errors.append(f"{rb_path}: {rb_exc}")
+                if rollback_errors:
+                    raise RuntimeError(
+                        f"Failed to write '{safe_target}': {exc}; rollback errors: {'; '.join(rollback_errors)}"
+                    ) from exc
+                raise OSError(
+                    f"Failed to write '{safe_target}' during srs-renumber (all changes rolled back): {exc}"
+                ) from exc
 
     return {
         "srs_file": str(srs_path),
@@ -1087,7 +1412,9 @@ def renumber_srs(
         "applied": apply,
         "code_updated": apply and update_code,
         "preserve_prefixes": preserve_prefixes,
+        "included_files": included_rel_paths,
         "updated_files": updated_files,
+        "updated_included_files": updated_included_files,
         "mapping": mapping,
     }
 
@@ -1451,6 +1778,10 @@ def format_lint_text(report: dict[str, Any]) -> str:
 def format_trace_text(report: dict[str, Any], *, summary_only: bool = False) -> str:
     """!
     @brief Render a `trace` report as concise text or full traceability table.
+    @param report {dict[str, Any]} Structured traceability report from `build_traceability_matrix`.
+    @param summary_only {bool} When True, omit the per-requirement Markdown table.
+    @return {str} Multi-line plain-text summary/table.
+    @satisfies SRS-806
     """
     st = report["stats"]
     lines = [
@@ -1458,12 +1789,22 @@ def format_trace_text(report: dict[str, Any], *, summary_only: bool = False) -> 
         f"Active requirements: {st['active_requirements']} (total={st['total_requirements']}, removed/deprecated={st['deprecated_or_removed']})",
         f"Source coverage: {st['covered_in_src']}/{st['active_requirements']} ({st['src_coverage_pct']}%) across {st['scanned_src_files']} src files",
         f"Test coverage:   {st['covered_in_tests']}/{st['active_requirements']} ({st['test_coverage_pct']}%) across {st['scanned_test_files']} test files",
-        f"Dangling @satisfies: {st['dangling_satisfies_count']} | Tombstoned in code: {st['tombstoned_in_code_count']}",
     ]
+    if st.get("scanned_included_files", 0) > 0:
+        lines.append(
+            f"Included files:  {st['scanned_included_files']} ({', '.join(report.get('included_files', []))})"
+        )
+    lines.append(
+        f"Dangling @satisfies: {st['dangling_satisfies_count']} | Tombstoned in code: {st['tombstoned_in_code_count']}"
+    )
     if report["dangling_satisfies"]:
         lines.append("\nDangling @satisfies (not in REQUIREMENTS.md):")
         for item in report["dangling_satisfies"]:
-            locs = ", ".join(item["src_locations"] + item["test_locations"])
+            locs = ", ".join(
+                item["src_locations"]
+                + item["test_locations"]
+                + item.get("included_locations", [])
+            )
             lines.append(f"  - {item['id']}: {locs}")
     if report["tombstoned_in_code"]:
         lines.append("\nTombstoned/removed requirements still referenced in code:")
@@ -1476,10 +1817,20 @@ def format_trace_text(report: dict[str, Any], *, summary_only: bool = False) -> 
             lines.append(f"\nUncovered in src ({len(report['uncovered_in_src'])}): {preview}{suffix}")
         return "\n".join(lines)
 
-    lines.append("\n| Requirement ID | Status | Source Symbols | Test Symbols |")
-    lines.append("|---|---|---|---|")
-    for row in report["requirements"]:
-        src_str = ", ".join(f"`{s}`" for s in row["src_symbols"]) or "-"
-        tst_str = ", ".join(f"`{t}`" for t in row["test_symbols"]) or "-"
-        lines.append(f"| **{row['id']}** | {row['status']} | {src_str} | {tst_str} |")
+    has_included = st.get("scanned_included_files", 0) > 0
+    if has_included:
+        lines.append("\n| Requirement ID | Status | Source Symbols | Included Symbols | Test Symbols |")
+        lines.append("|---|---|---|---|---|")
+        for row in report["requirements"]:
+            src_str = ", ".join(f"`{s}`" for s in row["src_symbols"]) or "-"
+            inc_str = ", ".join(f"`{i}`" for i in row.get("included_symbols", [])) or "-"
+            tst_str = ", ".join(f"`{t}`" for t in row["test_symbols"]) or "-"
+            lines.append(f"| **{row['id']}** | {row['status']} | {src_str} | {inc_str} | {tst_str} |")
+    else:
+        lines.append("\n| Requirement ID | Status | Source Symbols | Test Symbols |")
+        lines.append("|---|---|---|---|")
+        for row in report["requirements"]:
+            src_str = ", ".join(f"`{s}`" for s in row["src_symbols"]) or "-"
+            tst_str = ", ".join(f"`{t}`" for t in row["test_symbols"]) or "-"
+            lines.append(f"| **{row['id']}** | {row['status']} | {src_str} | {tst_str} |")
     return "\n".join(lines)

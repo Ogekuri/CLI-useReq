@@ -16,6 +16,7 @@ import json
 import os
 import platform
 import re
+import secrets
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -823,14 +824,14 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req git-wt-name --git-base GIT_BASE",
         help=(
             "Print a standardized worktree name: "
-            "useReq-<PROJECT>-<BRANCH>-<TIMESTAMP> (requires --git-base)."
+            "useReq-<PROJECT>-<BRANCH>-<TIMESTAMP>-<6HEX> (requires --git-base)."
         ),
     )
 
     sub = subparsers.add_parser(
         "git-wt-create",
         parents=[base_options],
-        usage="req git-wt-create WT_NAME --git-base GIT_BASE --prj-base PRJ_BASE",
+        usage="req git-wt-create WT_NAME --git-base GIT_BASE --prj-base PRJ_BASE [--json]",
         help=(
             "Create a git worktree and branch with the given name, copying .venv "
             "and node_modules from --prj-base when present (requires --git-base "
@@ -838,6 +839,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub.add_argument("git_wt_create", metavar="WT_NAME")
+    sub.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit schema-version-1 JSON metadata for the created worktree.",
+    )
 
     sub = subparsers.add_parser(
         "git-wt-delete",
@@ -1125,46 +1133,78 @@ def build_parser() -> argparse.ArgumentParser:
     sub = subparsers.add_parser(
         "trace",
         parents=[base_options],
-        usage="req trace --prj-base PRJ_BASE [--summary] [--json]",
+        usage="req trace --prj-base PRJ_BASE [--summary] [--include-file PATH]... [--json]",
         help=(
-            "Build a bidirectional SRS traceability matrix mapping REQUIREMENTS.md IDs to @satisfies tags in src-dir and tests-dir."
+            "Build a bidirectional SRS traceability matrix mapping REQUIREMENTS.md IDs to @satisfies tags in src-dir, tests-dir, and explicit included files."
         ),
     )
     sub.add_argument("--summary", action="store_true", default=False, help="Print compact summary without full table.")
+    sub.add_argument(
+        "--include-file",
+        dest="include_files",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+    )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
 
     sub = subparsers.add_parser(
         "srs-diff",
         parents=[base_options],
-        usage="req srs-diff --prj-base PRJ_BASE [--base REF] [--json]",
+        usage="req srs-diff --prj-base PRJ_BASE [--base REF] [--include-file PATH]... [--json]",
         help=(
-            "Diff REQUIREMENTS.md against a git ref and list impacted source files, symbols, and tests."
+            "Diff REQUIREMENTS.md against a git ref and list impacted source files, symbols, tests, and included files."
         ),
     )
     sub.add_argument("--base", dest="base_ref", default="HEAD", metavar="REF", help="Git ref to compare against (default: HEAD).")
+    sub.add_argument(
+        "--include-file",
+        dest="include_files",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+    )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
 
     sub = subparsers.add_parser(
         "impact",
         parents=[base_options],
-        usage="req impact --prj-base PRJ_BASE REQ_ID [REQ_ID ...] [--json]",
+        usage="req impact --prj-base PRJ_BASE REQ_ID [REQ_ID ...] [--include-file PATH]... [--json]",
         help=(
-            "Report requirement details and all linked source/test symbols for one or more requirement IDs."
+            "Report requirement details and all linked source/test/included-file symbols for one or more requirement IDs."
         ),
     )
     sub.add_argument("impact_ids", nargs="+", metavar="REQ_ID", help="Requirement ID(s) to analyze.")
+    sub.add_argument(
+        "--include-file",
+        dest="include_files",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+    )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
 
     sub = subparsers.add_parser(
         "srs-renumber",
         parents=[base_options],
-        usage="req srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--preserve-prefixes | --no-preserve-prefixes] [--json]",
+        usage="req srs-renumber --prj-base PRJ_BASE [--apply] [--update-code] [--include-file PATH]... [--preserve-prefixes | --no-preserve-prefixes] [--json]",
         help=(
-            "Deterministically renumber REQUIREMENTS.md IDs and internal cross-references, optionally synchronizing @satisfies tags in code/tests."
+            "Deterministically renumber REQUIREMENTS.md IDs and internal cross-references, optionally synchronizing @satisfies tags in code/tests/included files."
         ),
     )
     sub.add_argument("--apply", action="store_true", default=False, help="Write updated REQUIREMENTS.md to disk (default: dry-run).")
-    sub.add_argument("--update-code", action="store_true", default=False, help="Also update @satisfies tags in src-dir and tests-dir (requires --apply).")
+    sub.add_argument("--update-code", action="store_true", default=False, help="Also update @satisfies tags in src-dir, tests-dir, and included files (requires --apply).")
+    sub.add_argument(
+        "--include-file",
+        dest="include_files",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+    )
     sub.add_argument(
         "--preserve-prefixes",
         action=argparse.BooleanOptionalAction,
@@ -2369,12 +2409,21 @@ def sanitize_branch_name(branch: str) -> str:
 
 def validate_wt_name(wt_name: str) -> bool:
     """!
-    @brief Validate that a worktree/branch name contains only valid directory characters.
-    @param wt_name Candidate worktree name.
-    @return True if valid, False if invalid characters are present.
-    @satisfies SRS-321
+    @brief Validate that a worktree/branch name is safe for paths and Git refs.
+    @details Rejects empty strings, `.`, `..`, leading `-` (option injection), internal `..`
+      (path/refspec traversal), trailing `.` (Windows/ref hazard), and characters matched by
+      `INVALID_WT_NAME_RE`. Complexity: O(N). Side effects: none.
+    @param wt_name {str} Candidate worktree/branch name.
+    @return {bool} True if valid, False otherwise.
+    @satisfies SRS-321, SRS-326
     """
-    if not wt_name or wt_name in (".", ".."):
+    if (
+        not wt_name
+        or wt_name in (".", "..")
+        or wt_name.startswith("-")
+        or ".." in wt_name
+        or wt_name.endswith(".")
+    ):
         return False
     return INVALID_WT_NAME_RE.search(wt_name) is None
 
@@ -4948,11 +4997,107 @@ def run_docs_check(args: Namespace) -> None:
             raise ReqError(msg, 1)
 
 
+def _list_git_worktrees(git_path: Path) -> list[dict[str, Any]]:
+    """!
+    @brief Parse `git worktree list --porcelain` into structured worktree records.
+    @details Executes `git worktree list --porcelain` in `git_path` and parses each stanza
+      into `{path, head, branch, bare, detached}`. Fails closed with `ReqError(..., 3)` on
+      any subprocess or non-zero git exit error without swallowing failures.
+      Complexity: O(W) over W listed worktrees. Side effects: spawns `git`.
+    @param git_path {Path} Resolved git repository root used as command cwd.
+    @return {list[dict[str, Any]]} Ordered list of parsed worktree records (main worktree first).
+    @throws {ReqError} Exit 3 when `git worktree list --porcelain` fails or times out.
+    @satisfies SRS-319, SRS-322, SRS-327, SRS-814
+    """
+    try:
+        wt_list = subprocess.run(  # nosec B603 B607
+            ["git", "worktree", "list", "--porcelain"],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=str(git_path),
+            timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        raise ReqError("Error: unable to query git worktree list.", 3) from exc
+    if wt_list.returncode != 0:
+        raise ReqError("Error: unable to query git worktree list.", 3)
+
+    records: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw_line in wt_list.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            if current is not None:
+                records.append(current)
+                current = None
+            continue
+        if line.startswith("worktree "):
+            if current is not None:
+                records.append(current)
+            listed_path = line[len("worktree ") :].strip()
+            current = {
+                "path": Path(listed_path).resolve(),
+                "head": None,
+                "branch": None,
+                "bare": False,
+                "detached": False,
+            }
+        elif current is not None:
+            if line.startswith("HEAD "):
+                current["head"] = line[len("HEAD ") :].strip()
+            elif line.startswith("branch "):
+                current["branch"] = line[len("branch ") :].strip()
+            elif line == "bare":
+                current["bare"] = True
+            elif line == "detached":
+                current["detached"] = True
+    if current is not None:
+        records.append(current)
+    return records
+
+
+def _git_branch_exists(git_path: Path, branch_name: str) -> bool:
+    """!
+    @brief Probe exact local branch existence via `git show-ref --verify --quiet`.
+    @details Distinguishes exit 0 (branch exists), exit 1 (branch absent), and any other
+      exit code or subprocess failure (fail closed with `ReqError(..., 3)`).
+      Complexity: O(1) process spawn. Side effects: spawns `git`.
+    @param git_path {Path} Resolved git repository root used as command cwd.
+    @param branch_name {str} Local branch name (without `refs/heads/` prefix).
+    @return {bool} True when `refs/heads/<branch_name>` exists, False when absent.
+    @throws {ReqError} Exit 3 on unexpected git exit status or subprocess error.
+    @satisfies SRS-319, SRS-322, SRS-327, SRS-332
+    """
+    ref = f"refs/heads/{branch_name}"
+    try:
+        proc = subprocess.run(  # nosec B603 B607
+            ["git", "show-ref", "--verify", "--quiet", ref],
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=str(git_path),
+            timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        raise ReqError(f"Error: unable to verify git branch {ref}.", 3) from exc
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 1:
+        return False
+    raise ReqError(f"Error: unable to verify git branch {ref}.", 3)
+
+
 def run_git_wt_name(args: Namespace) -> None:
     """!
-    @brief Execute git-wt-name: print standardized worktree name.
-    @param args Parsed CLI namespace.
+    @brief Execute git-wt-name: print a collision-probed standardized worktree name.
+    @details Generates `useReq-<PROJECT_NAME>-<ORIGINAL_BRANCH>-<YYYYMMDDHHmmss>-<6HEX>`
+      using a 6-hex random suffix (`secrets.token_hex(3)`) and bounded collision probing
+      against local branches (`git show-ref --verify --quiet`), sibling filesystem paths,
+      and parsed git worktree paths. Complexity: O(W) bounded retries. Side effects: spawns `git`, prints to stdout.
+    @param args {Namespace} Parsed CLI namespace.
     @return {None} Function return value.
+    @throws {ReqError} On invalid `--git-base`, git query failure, or exhausted collision retries.
     @satisfies SRS-318, SRS-319, SRS-391, SRS-397, SRS-814
     """
     git_path = _require_git_base(args)
@@ -4981,86 +5126,112 @@ def run_git_wt_name(args: Namespace) -> None:
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
         branch = "unknown"
     sanitized_branch = sanitize_branch_name(branch)
-    execution_id = datetime.now().strftime("%Y%m%d%H%M%S")
-    print(f"useReq-{project_name}-{sanitized_branch}-{execution_id}")
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    listed_paths = {rec["path"] for rec in _list_git_worktrees(git_path)}
+    for _ in range(32):
+        suffix = secrets.token_hex(3)
+        candidate = f"useReq-{project_name}-{sanitized_branch}-{timestamp}-{suffix}"
+        candidate_path = git_path.parent / candidate
+        if (
+            not _git_branch_exists(git_path, candidate)
+            and not candidate_path.exists()
+            and not candidate_path.is_symlink()
+            and candidate_path.resolve() not in listed_paths
+        ):
+            print(candidate)
+            return
+    raise ReqError("Error: unable to generate a unique worktree name.", 1)
 
 
 def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool:
     """!
     @brief Check whether a git worktree exists at the exact target path.
-    @param git_path Absolute git root path used as command cwd.
-    @param target_path Absolute worktree path expected for WT_NAME.
+    @param git_path {Path} Absolute git root path used as command cwd.
+    @param target_path {Path} Absolute worktree path expected for WT_NAME.
     @return {bool} True only when target_path is listed as an exact worktree path.
-    @throws ReqError On git command execution errors.
-    @details Parses `git worktree list --porcelain` output by `worktree <path>` records and performs exact path comparison to prevent partial-name or substring matches.
+    @throws {ReqError} On git command execution errors.
+    @details Delegates to `_list_git_worktrees` and performs exact resolved-path comparison
+      to prevent partial-name or substring matches.
+    @satisfies SRS-327, SRS-814
     """
-    try:
-        wt_list = subprocess.run(  # nosec B603 B607
-            ["git", "worktree", "list", "--porcelain"],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=str(git_path),
-            timeout=10,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        raise ReqError("Error: unable to query git worktree list.", 3)
-    if wt_list.returncode != 0:
-        raise ReqError("Error: unable to query git worktree list.", 3)
-    target_norm = str(target_path.resolve())
-    for line in wt_list.stdout.splitlines():
-        if line.startswith("worktree "):
-            listed_path = line[len("worktree ") :].strip()
-            if Path(listed_path).resolve() == Path(target_norm):
-                return True
-    return False
+    target_norm = target_path.resolve()
+    return any(rec["path"] == target_norm for rec in _list_git_worktrees(git_path))
 
 
-def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> None:
+def _rollback_worktree_create(
+    git_path: Path,
+    wt_path: Path,
+    wt_name: str,
+    *,
+    remove_worktree: bool = True,
+    delete_branch: bool = True,
+) -> None:
     """!
-    @brief Roll back worktree and branch created by git-wt-create on post-create failure.
-    @param git_path Absolute git root path used as command cwd.
-    @param wt_path Absolute worktree path to remove.
-    @param wt_name Exact branch name to delete.
+    @brief Roll back only objects created by git-wt-create on post-create failure.
+    @param git_path {Path} Absolute git root path used as command cwd.
+    @param wt_path {Path} Absolute worktree path to remove.
+    @param wt_name {str} Exact branch name to delete.
+    @param remove_worktree {bool} When True, remove the created worktree via `git worktree remove --force`.
+    @param delete_branch {bool} When True, delete the created branch via `git branch -D` only after worktree removal succeeds.
     @return {None} Function return value.
-    @throws ReqError If rollback cannot remove the exact target worktree and branch.
-    @details Uses `git worktree remove <path> --force` and `git branch -D <name>` to restore a clean git state when post-create copy/chdir operations fail.
+    @throws {ReqError} If rollback cannot remove the created worktree or branch.
+    @details Removes only objects created during the current invocation and NEVER executes
+      `git branch -D` when `git worktree remove` fails.
+    @satisfies SRS-331
     """
-    try:
-        remove_result = subprocess.run(  # nosec B603 B607
-            ["git", "worktree", "remove", str(wt_path), "--force"],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=str(git_path),
-            timeout=30,
-        )
-        branch_result = subprocess.run(  # nosec B603 B607
-            ["git", "branch", "-D", wt_name],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=str(git_path),
-            timeout=10,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        raise ReqError(
-            f"ERROR: Rollback failed for worktree or branch {wt_name}.",
-            1,
-        )
-    if remove_result.returncode != 0 or branch_result.returncode != 0:
-        raise ReqError(
-            f"ERROR: Rollback failed for worktree or branch {wt_name}.",
-            1,
-        )
+    if remove_worktree:
+        try:
+            remove_result = subprocess.run(  # nosec B603 B607
+                ["git", "worktree", "remove", str(wt_path), "--force"],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=str(git_path),
+                timeout=30,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            raise ReqError(
+                f"ERROR: Rollback failed for worktree or branch {wt_name}.",
+                1,
+            ) from exc
+        if remove_result.returncode != 0:
+            raise ReqError(
+                f"ERROR: Rollback failed for worktree or branch {wt_name}.",
+                1,
+            )
+    if delete_branch:
+        try:
+            branch_result = subprocess.run(  # nosec B603 B607
+                ["git", "branch", "-D", wt_name],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=str(git_path),
+                timeout=10,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            raise ReqError(
+                f"ERROR: Rollback failed for worktree or branch {wt_name}.",
+                1,
+            ) from exc
+        if branch_result.returncode != 0:
+            raise ReqError(
+                f"ERROR: Rollback failed for worktree or branch {wt_name}.",
+                1,
+            )
 
 
 def run_git_wt_create(args: Namespace) -> None:
     """!
     @brief Execute git-wt-create: create a git worktree, branch, and .venv/node_modules seeding from --prj-base.
-    @param args Parsed CLI namespace.
+    @details Validates `WT_NAME`, enforces that resolved `--prj-base` lies inside resolved
+      `--git-base` before creating any worktree, pre-checks that branch/path/worktree entry
+      do not already exist, runs `git worktree add`, seeds `.venv`/`node_modules` preserving
+      relative project path, rolls back only objects created in this call on failure, and
+      optionally emits schema-version-1 JSON when `--json` is passed.
+    @param args {Namespace} Parsed CLI namespace.
     @return {None} Function return value.
-    @throws ReqError On invalid name, missing or invalid `--prj-base` (SRS-395), git command failure, or when CWD is outside a git repository.
+    @throws {ReqError} On invalid name, missing/out-of-repo `--prj-base`, pre-existing branch/path, or git failure.
     @satisfies SRS-320, SRS-321, SRS-322, SRS-331, SRS-335, SRS-664, SRS-391, SRS-395, SRS-397, SRS-460, SRS-814
     """
     wt_name: str = args.git_wt_create
@@ -5069,12 +5240,37 @@ def run_git_wt_create(args: Namespace) -> None:
         print(msg)
         raise ReqError(msg, 1)
     git_path = _require_git_base(args)
-    # SRS-320/SRS-395: --prj-base is mandatory and supplies the .venv and
-    # node_modules copy sources.
+    # SRS-320/SRS-395: --prj-base is mandatory and must lie inside --git-base.
     prj_base = _require_prj_base(args)
+    try:
+        rel_prj = prj_base.relative_to(git_path)
+    except ValueError as exc:
+        raise ReqError(
+            f"Error: --prj-base '{prj_base}' must be inside --git-base '{git_path}'.",
+            1,
+        ) from exc
+
     parent_path = git_path.parent
-    # SRS-322: create worktree + branch.
     wt_dest = parent_path / wt_name
+    wt_dest_resolved = wt_dest.resolve()
+
+    # SRS-322: pre-check that branch, destination path, and worktree entry do not already exist.
+    if _git_branch_exists(git_path, wt_name):
+        msg = f"ERROR: Branch already exists: {wt_name}."
+        print(msg)
+        raise ReqError(msg, 1)
+    if wt_dest.exists() or wt_dest.is_symlink():
+        msg = f"ERROR: Worktree destination path already exists: {wt_dest}."
+        print(msg)
+        raise ReqError(msg, 1)
+    if any(rec["path"] == wt_dest_resolved for rec in _list_git_worktrees(git_path)):
+        msg = f"ERROR: Worktree already registered at path: {wt_dest}."
+        print(msg)
+        raise ReqError(msg, 1)
+
+    # SRS-322: create worktree + branch.
+    created_worktree = False
+    created_branch = False
     try:
         result = subprocess.run(  # nosec B603 B607
             ["git", "worktree", "add", str(wt_dest), "-b", wt_name],
@@ -5088,21 +5284,20 @@ def run_git_wt_create(args: Namespace) -> None:
             raise ReqError(
                 f"Error: git worktree add failed: {result.stderr.strip()}", 1
             )
-    except FileNotFoundError:
-        raise ReqError("Error: git is not available on PATH.", 3)
-    except subprocess.TimeoutExpired:
-        raise ReqError("Error: git worktree add timed out.", 3)
+    except FileNotFoundError as exc:
+        raise ReqError("Error: git is not available on PATH.", 3) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ReqError("Error: git worktree add timed out.", 3) from exc
+    created_worktree = True
+    created_branch = True
+
     try:
-        # SRS-335/SRS-664: copy only --prj-base/.venv and --prj-base/node_modules
-        # into the worktree when present; an absent source skips the copy and
-        # --git-base is never used as a copy source.
+        # SRS-335/SRS-664: copy only contained --prj-base/.venv and
+        # --prj-base/node_modules into the worktree preserving relative path.
         for seed_name in (".venv", "node_modules"):
             prj_seed = prj_base / seed_name
             if prj_seed.is_dir():
-                try:
-                    rel_seed = prj_base.relative_to(git_path) / seed_name
-                except ValueError:
-                    rel_seed = Path(seed_name)
+                rel_seed = rel_prj / seed_name
                 dst_seed = wt_dest / rel_seed
                 if not dst_seed.is_dir():
                     dst_seed.parent.mkdir(parents=True, exist_ok=True)
@@ -5112,73 +5307,99 @@ def run_git_wt_create(args: Namespace) -> None:
                         symlinks=True,
                         ignore_dangling_symlinks=True,
                     )
-    except (OSError, ReqError):
-        _rollback_worktree_create(git_path, wt_dest, wt_name)
+    except (OSError, ReqError) as exc:
+        _rollback_worktree_create(
+            git_path,
+            wt_dest,
+            wt_name,
+            remove_worktree=created_worktree,
+            delete_branch=created_branch,
+        )
         raise ReqError(
             f"ERROR: Unable to finalize worktree creation for {wt_name}.",
             1,
-        )
+        ) from exc
+
+    if getattr(args, "as_json", False):
+        try:
+            head_proc = subprocess.run(  # nosec B603 B607
+                ["git", "rev-parse", "HEAD"],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=str(wt_dest),
+                timeout=10,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            raise ReqError("Error: unable to resolve created worktree HEAD.", 3) from exc
+        if head_proc.returncode != 0:
+            raise ReqError("Error: unable to resolve created worktree HEAD.", 3)
+        wt_git_resolved = wt_dest.resolve()
+        wt_prj_resolved = (wt_git_resolved / rel_prj).resolve()
+        payload = {
+            "schema_version": 1,
+            "wt_name": wt_name,
+            "git_base": str(git_path),
+            "prj_base": str(prj_base),
+            "wt_git_base": str(wt_git_resolved),
+            "wt_prj_base": str(wt_prj_resolved),
+            "rel_prj_path": rel_prj.as_posix(),
+            "branch": wt_name,
+            "base_commit": head_proc.stdout.strip(),
+        }
+        print(json.dumps(payload, indent=2))
 
 
 def run_git_wt_delete(args: Namespace) -> None:
     """!
-    @brief Execute git-wt-delete: remove a git worktree and branch by name.
-    @param args Parsed CLI namespace.
+    @brief Execute git-wt-delete: remove a validated git worktree and branch by exact name.
+    @details Validates `WT_NAME` first, queries parsed porcelain worktree records without
+      swallowing errors, resolves the main worktree root from record 0 (preserving linked-
+      worktree invocation), refuses deleting the main worktree, requires checked-out branch
+      `refs/heads/<WT_NAME>` when removing a worktree, verifies branch existence fail-closed
+      via `git show-ref`, and never executes `git branch -D` if `git worktree remove` fails.
+    @param args {Namespace} Parsed CLI namespace.
     @return {None} Function return value.
-    @throws ReqError On invalid name or git removal failure.
+    @throws {ReqError} On invalid name, branch mismatch, main-worktree target, or git failure.
     @satisfies SRS-326, SRS-327, SRS-328, SRS-332, SRS-391, SRS-397, SRS-814
     """
     wt_name: str = args.git_wt_delete
+    if not validate_wt_name(wt_name):
+        msg = f"ERROR: Invalid worktree/branch name: {wt_name}."
+        print(msg)
+        raise ReqError(msg, 1)
     git_path = _require_git_base(args)
-    # Resolve the main worktree root so deletion succeeds even when invoked with
-    # `--git-base` pointing at the isolated worktree itself.
-    main_git_path = git_path
-    try:
-        wt_list_proc = subprocess.run(  # nosec B603 B607
-            ["git", "worktree", "list", "--porcelain"],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=str(git_path),
-            timeout=10,
-        )
-        if wt_list_proc.returncode == 0:
-            for line in wt_list_proc.stdout.splitlines():
-                if line.startswith("worktree "):
-                    candidate = Path(line[len("worktree ") :].strip()).resolve()
-                    if candidate.is_dir():
-                        main_git_path = candidate
-                    break
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        pass
-    base_path = main_git_path
+    worktrees = _list_git_worktrees(git_path)
+    if not worktrees:
+        raise ReqError("Error: unable to query git worktree list.", 3)
+    main_git_path: Path = worktrees[0]["path"]
     parent_path = main_git_path.parent
-    # SRS-327: validate branch or worktree exists.
-    branch_exists = False
-    try:
-        br = subprocess.run(  # nosec B603 B607
-            ["git", "show-ref", "--verify", f"refs/heads/{wt_name}"],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=str(main_git_path),
-            timeout=10,
+    wt_path = (parent_path / wt_name).resolve()
+
+    if wt_path == main_git_path:
+        msg = f"ERROR: Refusing to delete main worktree: {wt_name}."
+        print(msg)
+        raise ReqError(msg, 1)
+
+    wt_record = next((rec for rec in worktrees if rec["path"] == wt_path), None)
+    wt_exists = wt_record is not None
+    expected_branch_ref = f"refs/heads/{wt_name}"
+    if wt_record is not None and wt_record.get("branch") != expected_branch_ref:
+        actual_ref = wt_record.get("branch") or "detached HEAD"
+        msg = (
+            f"ERROR: Worktree '{wt_path}' is checked out on '{actual_ref}', "
+            f"expected '{expected_branch_ref}'."
         )
-        if br.returncode == 0:
-            branch_exists = True
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        pass
-    wt_path = parent_path / wt_name
-    try:
-        wt_exists = _worktree_path_exists_exact(main_git_path, wt_path)
-    except ReqError:
-        wt_exists = False
+        print(msg)
+        raise ReqError(msg, 1)
+
+    branch_exists = _git_branch_exists(main_git_path, wt_name)
     if not branch_exists and not wt_exists:
         msg = f"ERROR: Invalid worktree or branch name: {wt_name}."
         print(msg)
         raise ReqError(msg, 1)
-    # SRS-328: remove worktree and branch.
-    error_occurred = False
+
+    # SRS-328/SRS-332: force-remove exact worktree first; NEVER run `git branch -D` if removal fails.
     if wt_exists:
         try:
             r1 = subprocess.run(  # nosec B603 B607
@@ -5186,13 +5407,18 @@ def run_git_wt_delete(args: Namespace) -> None:
                 check=False,
                 capture_output=True,
                 text=True,
-                cwd=str(base_path),
+                cwd=str(main_git_path),
                 timeout=30,
             )
-            if r1.returncode != 0:
-                error_occurred = True
-        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-            error_occurred = True
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            msg = f"ERROR: Unable to remove worktree or branch {wt_name}."
+            print(msg)
+            raise ReqError(msg, 1) from exc
+        if r1.returncode != 0:
+            msg = f"ERROR: Unable to remove worktree or branch {wt_name}."
+            print(msg)
+            raise ReqError(msg, 1)
+
     if branch_exists:
         try:
             r2 = subprocess.run(  # nosec B603 B607
@@ -5200,17 +5426,17 @@ def run_git_wt_delete(args: Namespace) -> None:
                 check=False,
                 capture_output=True,
                 text=True,
-                cwd=str(base_path),
+                cwd=str(main_git_path),
                 timeout=10,
             )
-            if r2.returncode != 0:
-                error_occurred = True
-        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-            error_occurred = True
-    if error_occurred:
-        msg = f"ERROR: Unable to remove worktree or branch {wt_name}."
-        print(msg)
-        raise ReqError(msg, 1)
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            msg = f"ERROR: Unable to remove worktree or branch {wt_name}."
+            print(msg)
+            raise ReqError(msg, 1) from exc
+        if r2.returncode != 0:
+            msg = f"ERROR: Unable to remove worktree or branch {wt_name}."
+            print(msg)
+            raise ReqError(msg, 1)
 
 
 def run_files_tokens(files: list[str]) -> None:
@@ -6974,7 +7200,7 @@ def run_srs_lint(args: Namespace) -> int:
 
 def run_trace(args: Namespace) -> int:
     """!
-    @brief Execute `trace`: build bidirectional SRS-to-code/tests traceability matrix.
+    @brief Execute `trace`: build bidirectional SRS-to-code/tests/included-files traceability matrix.
     @satisfies SRS-392, SRS-806
     """
     from .srs_tools import build_traceability_matrix, format_trace_text
@@ -6982,12 +7208,14 @@ def run_trace(args: Namespace) -> int:
     project_base = _require_prj_base(args)
     cfg = _load_project_config_readonly(project_base)
     _resolve_srs_file_for_cli(project_base, str(cfg["docs-dir"]))
+    include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = build_traceability_matrix(
             project_base,
             str(cfg["docs-dir"]),
             list(cfg["src-dir"]),
             str(cfg["tests-dir"]),
+            include_files=include_files,
         )
     except ProjectScanError as exc:
         raise ReqError(f"Error: {exc}", 1) from exc
@@ -7006,7 +7234,7 @@ def run_trace(args: Namespace) -> int:
 
 def run_srs_diff(args: Namespace) -> int:
     """!
-    @brief Execute `srs-diff`: diff REQUIREMENTS.md against git ref and show impacted code/tests.
+    @brief Execute `srs-diff`: diff REQUIREMENTS.md against git ref and show impacted code/tests/included files.
     @satisfies SRS-392, SRS-807
     """
     from .srs_tools import diff_srs_against_git
@@ -7014,6 +7242,7 @@ def run_srs_diff(args: Namespace) -> int:
     project_base = _require_prj_base(args)
     cfg = _load_project_config_readonly(project_base)
     _resolve_srs_file_for_cli(project_base, str(cfg["docs-dir"]))
+    include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = diff_srs_against_git(
             project_base,
@@ -7021,9 +7250,10 @@ def run_srs_diff(args: Namespace) -> int:
             list(cfg["src-dir"]),
             str(cfg["tests-dir"]),
             base_ref=str(getattr(args, "base_ref", "HEAD")),
+            include_files=include_files,
         )
-    except ValueError as exc:
-        raise ReqError(f"Error: {exc}", 1)
+    except (ProjectScanError, ValueError) as exc:
+        raise ReqError(f"Error: {exc}", 1) from exc
     if getattr(args, "as_json", False):
         print(json.dumps(report, indent=2))
     else:
@@ -7033,12 +7263,16 @@ def run_srs_diff(args: Namespace) -> int:
         print(f"  Removed ({len(report['removed'])}): {', '.join(report['removed']) or '(none)'}")
         print(f"  Impacted src files: {', '.join(report['impacted_src_files']) or '(none)'}")
         print(f"  Impacted test files: {', '.join(report['impacted_test_files']) or '(none)'}")
+        if report.get("included_files") or report.get("impacted_included_files"):
+            print(
+                f"  Impacted included files: {', '.join(report['impacted_included_files']) or '(none)'}"
+            )
     return 0
 
 
 def run_impact(args: Namespace) -> int:
     """!
-    @brief Execute `impact`: resolve impacted source and test symbols for requirement IDs.
+    @brief Execute `impact`: resolve impacted source, test, and included-file symbols for requirement IDs.
     @satisfies SRS-392, SRS-807
     """
     from .srs_tools import compute_impact
@@ -7047,6 +7281,7 @@ def run_impact(args: Namespace) -> int:
     cfg = _load_project_config_readonly(project_base)
     _resolve_srs_file_for_cli(project_base, str(cfg["docs-dir"]))
     req_ids = list(getattr(args, "impact_ids", []) or [])
+    include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = compute_impact(
             project_base,
@@ -7054,6 +7289,7 @@ def run_impact(args: Namespace) -> int:
             list(cfg["src-dir"]),
             str(cfg["tests-dir"]),
             req_ids,
+            include_files=include_files,
         )
     except ProjectScanError as exc:
         raise ReqError(f"Error: {exc}", 1) from exc
@@ -7066,8 +7302,16 @@ def run_impact(args: Namespace) -> int:
             print(f"- **{item['id']}** (L{item['line']}, {item['status']}): {item['text']}")
             print(f"  src:   {', '.join(item['src_symbols']) or '(none)'}")
             print(f"  tests: {', '.join(item['test_symbols']) or '(none)'}")
+            if report.get("included_files") or item.get("included_symbols"):
+                print(
+                    f"  included: {', '.join(item.get('included_symbols', [])) or '(none)'}"
+                )
         print(f"Impacted src files: {', '.join(report['impacted_src_files']) or '(none)'}")
         print(f"Impacted test files: {', '.join(report['impacted_test_files']) or '(none)'}")
+        if report.get("included_files") or report.get("impacted_included_files"):
+            print(
+                f"Impacted included files: {', '.join(report['impacted_included_files']) or '(none)'}"
+            )
     return 0 if not report["unknown_ids"] else 1
 
 
@@ -7084,6 +7328,7 @@ def run_srs_renumber(args: Namespace) -> int:
     _resolve_srs_file_for_cli(
         project_base, str(cfg["docs-dir"]), reject_target_symlink=apply_flag
     )
+    include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = renumber_srs(
             project_base,
@@ -7093,9 +7338,10 @@ def run_srs_renumber(args: Namespace) -> int:
             apply=apply_flag,
             update_code=bool(getattr(args, "update_code", False)),
             preserve_prefixes=bool(getattr(args, "preserve_prefixes", True)),
+            include_files=include_files,
         )
-    except ValueError as exc:
-        raise ReqError(f"Error: {exc}", 1)
+    except (ProjectScanError, ValueError, OSError, RuntimeError) as exc:
+        raise ReqError(f"Error: {exc}", 1) from exc
     if getattr(args, "as_json", False):
         print(json.dumps(report, indent=2))
     else:
