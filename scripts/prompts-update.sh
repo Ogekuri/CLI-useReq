@@ -426,14 +426,94 @@ clone_upstream() {
   fail "Unable to clone CLI-Prompts from ${PROMPTS_REPO_URL_PRIMARY}, ${PROMPTS_REPO_URL_FALLBACK}, or ${PROMPTS_REPO_URL_SSH} without interactive credentials."
 }
 
+## @brief Resolves one non-interactive GitHub authentication token for API requests.
+## @details Resolves a GitHub token strictly non-interactively in precedence order:
+##     `GITHUB_TOKEN`, `GH_TOKEN`, `gh auth token` (invoked only when `gh` is
+##     available on `PATH`, with `GH_PROMPT_DISABLED=1`, stdin redirected from
+##     `/dev/null`, and `stderr` suppressed), and `git_no_prompts credential fill`
+##     for `protocol=https` and `host=github.com` (with `GH_PROMPT_DISABLED=1` and
+##     `stderr` suppressed, extracting the `password=` line), falling back to an
+##     empty string when no credential source yields a token. Strips trailing CR/LF
+##     characters and never logs or echoes any token to `stderr`. Runtime is O(1)
+##     plus at most two local credential helper probes. Side effects: read-only
+##     credential helper lookups; writes the resolved token (or nothing) to `stdout`.
+## @return {string} Resolved GitHub token on `stdout`, or empty output when unavailable.
+## @satisfies SRS-376, SRS-379
+resolve_github_token() {
+  local token=""
+  local cred_output=""
+  local line=""
+
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    token="${GITHUB_TOKEN}"
+  fi
+  while [[ "${token}" == *$'\r' || "${token}" == *$'\n' ]]; do
+    token="${token%[$'\r\n']}"
+  done
+  if [ -n "${token}" ]; then
+    printf '%s' "${token}"
+    return 0
+  fi
+
+  if [ -n "${GH_TOKEN:-}" ]; then
+    token="${GH_TOKEN}"
+  fi
+  while [[ "${token}" == *$'\r' || "${token}" == *$'\n' ]]; do
+    token="${token%[$'\r\n']}"
+  done
+  if [ -n "${token}" ]; then
+    printf '%s' "${token}"
+    return 0
+  fi
+
+  if command -v gh >/dev/null 2>&1; then
+    if token="$(GH_PROMPT_DISABLED=1 gh auth token </dev/null 2>/dev/null)"; then
+      while [[ "${token}" == *$'\r' || "${token}" == *$'\n' ]]; do
+        token="${token%[$'\r\n']}"
+      done
+      if [ -n "${token}" ]; then
+        printf '%s' "${token}"
+        return 0
+      fi
+    fi
+    token=""
+  fi
+
+  if command -v git >/dev/null 2>&1; then
+    if cred_output="$(GH_PROMPT_DISABLED=1 git_no_prompts credential fill <<< $'protocol=https\nhost=github.com\n' 2>/dev/null)"; then
+      while IFS= read -r line || [ -n "${line}" ]; do
+        line="${line%$'\r'}"
+        case "${line}" in
+          password=*)
+            token="${line#password=}"
+            break
+            ;;
+        esac
+      done <<< "${cred_output}"
+      while [[ "${token}" == *$'\r' || "${token}" == *$'\n' ]]; do
+        token="${token%[$'\r\n']}"
+      done
+      if [ -n "${token}" ]; then
+        printf '%s' "${token}"
+        return 0
+      fi
+    fi
+  fi
+
+  return 0
+}
+
 ## @brief Resolves the upstream release ref strictly from GitHub `releases/latest` JSON.
-## @details Queries `${PROMPTS_RELEASE_API_URL}` via `curl` (forwarding optional
-##     `GITHUB_TOKEN` as bearer header), parses the JSON payload via `python3 -c`,
-##     rejects non-object payloads, `draft: true`, `prerelease: true`, missing tags,
-##     and tags not matching `^v[0-9]+\.[0-9]+\.[0-9]+$`, verifies the tag exists
-##     in the local clone (`refs/tags/<tag>`), verifies `refs/heads/master`
-##     (`${PROMPTS_BRANCH}`) exists, and confirms via `git merge-base --is-ancestor`
-##     that `refs/tags/<tag>^{commit}` is reachable from `refs/heads/master`. Rejects
+## @details Resolves an optional GitHub token non-interactively via
+##     `resolve_github_token()`, queries `${PROMPTS_RELEASE_API_URL}` via
+##     `curl -fsSL --max-time 20 -K -` passing GitHub API headers and any resolved
+##     `Authorization: Bearer` header through stdin (never exposing tokens in argv
+##     or `stderr`), parses the JSON payload via `python3 -c`, rejects non-object
+##     payloads, `draft: true`, `prerelease: true`, missing tags, and tags not
+##     matching `^v[0-9]+\.[0-9]+\.[0-9]+$`, verifies the tag exists in the local
+##     clone (`refs/tags/<tag>`), verifies `refs/heads/master` (`${PROMPTS_BRANCH}`)
+##     exists, and confirms via `git merge-base --is-ancestor` that
+##     `refs/tags/<tag>^{commit}` is reachable from `refs/heads/master`. Rejects
 ##     `develop`-only or other non-`master`-reachable tags with zero fallback to
 ##     `develop` tags or branch HEAD. Prints `refs/tags/<tag>` on `stdout`. Runtime
 ##     is dominated by one HTTPS request plus git ref/ancestry probes. No external
@@ -447,17 +527,30 @@ resolve_release_ref() {
   local repository="$1"
   local release_json=""
   local release_tag=""
-  local curl_auth_args=()
+  local github_token=""
+  local escaped_token=""
+  local curl_config=""
 
   require_tool curl
   require_tool python3
 
-  if [ -n "${GITHUB_TOKEN:-}" ]; then
-    curl_auth_args=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+  github_token="$(resolve_github_token)"
+  curl_config=$'header = "Accept: application/vnd.github+json"\nheader = "X-GitHub-Api-Version: 2022-11-28"\n'
+  if [ -n "${github_token}" ]; then
+    if [[ "${github_token}" == *$'\n'* || "${github_token}" == *$'\r'* ]]; then
+      fail "Resolved GitHub authentication token contains invalid control characters."
+    fi
+    escaped_token="${github_token//\\/\\\\}"
+    escaped_token="${escaped_token//\"/\\\"}"
+    curl_config+="header = \"Authorization: Bearer ${escaped_token}\""$'\n'
   fi
 
-  if ! release_json="$(curl -fsSL --max-time 20 "${curl_auth_args[@]}" "${PROMPTS_RELEASE_API_URL}")"; then
-    fail "Unable to fetch latest release metadata from ${PROMPTS_RELEASE_API_URL}."
+  if ! release_json="$(curl -fsSL --max-time 20 -K - "${PROMPTS_RELEASE_API_URL}" <<< "${curl_config}")"; then
+    if [ -n "${github_token}" ]; then
+      fail "Unable to fetch latest release metadata from ${PROMPTS_RELEASE_API_URL} (authenticated GitHub API request failed; verify token permissions and network connectivity)."
+    else
+      fail "Unable to fetch latest release metadata from ${PROMPTS_RELEASE_API_URL} (no GitHub authentication token found; for private repositories set GITHUB_TOKEN or GH_TOKEN, authenticate gh CLI, or configure a non-interactive git credential helper for github.com)."
+    fi
   fi
 
   if ! release_tag="$(printf '%s' "${release_json}" | python3 -c '

@@ -550,14 +550,15 @@
   - `prompts-update.sh(...)`: transactional shell updater for bundled prompts and document templates [`scripts/prompts-update.sh`]
     - `verify_targets_clean(...)`: abort if any of the three target paths is dirty in git status while ignoring unrelated edits (SRS-380) [`scripts/prompts-update.sh`]
     - `clone_upstream(...)`: clone upstream `master` branch (never `develop`) into temporary directory with `.git`, plain URL, and SSH BatchMode fallbacks (SRS-379) [`scripts/prompts-update.sh`]
-    - `resolve_release_ref(...)`: fetch `releases/latest` JSON, strictly validate object/non-draft/non-prerelease/canonical `vX.Y.Z` tag via `python3 -c`, verify tag and `refs/heads/master` exist in clone, and verify `git merge-base --is-ancestor` reachability from `master` with zero fallbacks (SRS-376, SRS-379) [`scripts/prompts-update.sh`]
+    - `resolve_release_ref(...)`: fetch `releases/latest` JSON via `curl -K -` stdin headers (including GitHub API headers and optional Bearer token from `resolve_github_token(...)` without argv exposure), strictly validate object/non-draft/non-prerelease/canonical `vX.Y.Z` tag via `python3 -c`, verify tag and `refs/heads/master` exist in clone, and verify `git merge-base --is-ancestor` reachability from `master` with zero fallbacks (SRS-376, SRS-379) [`scripts/prompts-update.sh`]
+      - `resolve_github_token(...)`: resolve optional GitHub API token strictly non-interactively in precedence order (`GITHUB_TOKEN`, `GH_TOKEN`, `gh auth token` with `GH_PROMPT_DISABLED=1`, `git_no_prompts credential fill` for `protocol=https` and `host=github.com`), stripping trailing CR/LF without logging secrets (SRS-376, SRS-379) [`scripts/prompts-update.sh`]
     - `should_proceed_update(...)`: log resolved and stored versions to `stderr` and gate strictly greater version updates (SRS-377, SRS-599, SRS-600, SRS-826) [`scripts/prompts-update.sh`]
     - `validate_upstream_catalog(...)`: run `catalog-check --source <clone>/src --tag <tag> --json` pre-swap verifying exit 0 and `"ok": true` before touching repository targets (SRS-601, SRS-826) [`scripts/prompts-update.sh`]
     - `backup_targets(...)`: snapshot exact files/absences of the three targets into `WORK_DIR/backup` and arm rollback (SRS-604, SRS-827) [`scripts/prompts-update.sh`]
     - `sync_directory(...)`: stage and swap timestamp-preserving copies of upstream prompts/templates (SRS-375, SRS-380, SRS-496) [`scripts/prompts-update.sh`]
     - `commit_update(...)`: stage only the three target paths and create one canonical path-limited commit (SRS-601..SRS-604) [`scripts/prompts-update.sh`]
     - `cleanup(...)` / `rollback_targets(...)`: `EXIT`-trap transactional rollback of target files and git index state on uncommitted failure plus temp-directory cleanup (SRS-379, SRS-604, SRS-827) [`scripts/prompts-update.sh`]
-    - external boundaries: `git`, `curl`, `python3`, `catalog-check` child invocation, `find`/`cp -p`/`cp -a`, `mktemp`/`rm -rf`, `stderr` diagnostics
+    - external boundaries: `git` (including non-interactive `git credential fill` for `https://github.com`), optional `gh auth token` (`GH_PROMPT_DISABLED=1`), `curl -K -` (stdin header config), `python3`, `catalog-check` child invocation, `find`/`cp -p`/`cp -a`, `mktemp`/`rm -rf`, `stderr` diagnostics
 
 ### `PROC:gha-release-pypi`
 - **Type**: Process

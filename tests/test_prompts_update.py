@@ -231,24 +231,108 @@ def _create_isolated_upstream_repo(
     return upstream
 
 
-def _install_fake_curl(bin_dir: Path, payload: str, *, exit_code: int = 0) -> Path:
+def _install_fake_curl(
+    bin_dir: Path,
+    payload: str,
+    *,
+    exit_code: int = 0,
+    args_log: Path | None = None,
+    stdin_log: Path | None = None,
+) -> Path:
     """@brief Install a deterministic curl stub returning a fixed payload."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     payload_file = bin_dir / "curl-payload.txt"
     payload_file.write_text(payload, encoding="utf-8")
+    lines = ["#!/bin/sh"]
+    if args_log is not None:
+        lines.append(f"printf '%s\\n' \"$@\" > {shlex.quote(str(args_log))}")
+    if stdin_log is not None:
+        lines.append(f"cat > {shlex.quote(str(stdin_log))}")
+    lines.append(f"cat {shlex.quote(str(payload_file))}")
+    lines.append(f"exit {exit_code}")
     curl = bin_dir / "curl"
-    curl.write_text(
-        "#!/bin/sh\n"
-        f"cat {shlex.quote(str(payload_file))}\n"
-        f"exit {exit_code}\n",
-        encoding="utf-8",
-    )
+    curl.write_text("\n".join(lines) + "\n", encoding="utf-8")
     curl.chmod(0o755)
     return curl
 
 
-def _isolated_env(tmp_path: Path, bin_dir: Path | None = None) -> dict[str, str]:
-    """@brief Build an isolated environment with repo src on PYTHONPATH and no uv shadow."""
+def _install_fake_gh(
+    bin_dir: Path,
+    *,
+    output_text: str = "",
+    exit_code: int = 0,
+    stderr_msg: str = "",
+    env_log: Path | None = None,
+) -> Path:
+    """@brief Install a deterministic gh CLI stub for `gh auth token` tests."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    output_file = bin_dir / "gh-output.txt"
+    output_file.write_text(output_text, encoding="utf-8")
+    lines = ["#!/bin/sh"]
+    if env_log is not None:
+        lines.append(
+            f"printf 'GH_PROMPT_DISABLED=%s\\nARGS=%s\\n' \"${{GH_PROMPT_DISABLED:-}}\" \"$*\" > {shlex.quote(str(env_log))}"
+        )
+    if stderr_msg:
+        lines.append(f"printf '%s\\n' {shlex.quote(stderr_msg)} >&2")
+    lines.append('if [ "$1" = "auth" ] && [ "$2" = "token" ]; then')
+    lines.append(f"  cat {shlex.quote(str(output_file))}")
+    lines.append(f"  exit {exit_code}")
+    lines.append("fi")
+    lines.append("exit 1")
+    gh = bin_dir / "gh"
+    gh.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    gh.chmod(0o755)
+    return gh
+
+
+def _create_isolated_git_credential_config(
+    tmp_path: Path,
+    *,
+    cred_value: str = "",
+    exit_code: int = 0,
+    stderr_msg: str = "",
+    request_log: Path | None = None,
+) -> Path:
+    """@brief Create an isolated git config with a non-interactive github.com credential helper."""
+    helper = tmp_path / "git-cred-helper.sh"
+    lines = ["#!/bin/sh"]
+    if request_log is not None:
+        lines.append(f"cat > {shlex.quote(str(request_log))}")
+    else:
+        lines.append("cat >/dev/null")
+    if stderr_msg:
+        lines.append(f"printf '%s\\n' {shlex.quote(stderr_msg)} >&2")
+    if exit_code != 0:
+        lines.append(f"exit {exit_code}")
+    else:
+        lines.append('if [ "$1" = "get" ]; then')
+        lines.append("  printf 'protocol=https\\n'")
+        lines.append("  printf 'host=github.com\\n'")
+        lines.append("  printf 'username=x-access-token\\n'")
+        if cred_value:
+            lines.append(f"  printf 'password=%s\\n' {shlex.quote(cred_value)}")
+        lines.append("fi")
+        lines.append("exit 0")
+    helper.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    helper.chmod(0o755)
+
+    gitconfig = tmp_path / "isolated.gitconfig"
+    gitconfig.write_text(
+        '[credential "https://github.com"]\n'
+        f"    helper = !{shlex.quote(str(helper))}\n",
+        encoding="utf-8",
+    )
+    return gitconfig
+
+
+def _isolated_env(
+    tmp_path: Path,
+    bin_dir: Path | None = None,
+    *,
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """@brief Build an isolated environment with repo src on PYTHONPATH and isolated credentials."""
     path_parts: list[str] = []
     if bin_dir is not None:
         path_parts.append(str(bin_dir))
@@ -257,10 +341,14 @@ def _isolated_env(tmp_path: Path, bin_dir: Path | None = None) -> dict[str, str]
     path_parts.append(str(venv_bin))
     path_parts.append(os.environ.get("PATH", os.defpath))
     env = dict(os.environ)
+    for var in ("GITHUB_TOKEN", "GH_TOKEN"):
+        env.pop(var, None)
     env.update(
         {
             "HOME": str(tmp_path),
             "TMPDIR": str(tmp_path),
+            "GH_CONFIG_DIR": str(tmp_path / "gh-config"),
+            "XDG_CONFIG_HOME": str(tmp_path / "xdg-config"),
             "BASH_ENV": os.devnull,
             "ENV": os.devnull,
             "GIT_CONFIG_GLOBAL": os.devnull,
@@ -273,6 +361,8 @@ def _isolated_env(tmp_path: Path, bin_dir: Path | None = None) -> dict[str, str]
             "PATH": os.pathsep.join(path_parts),
         }
     )
+    if extra_env:
+        env.update(extra_env)
     return env
 
 
@@ -646,3 +736,286 @@ def test_prompts_update_end_to_end_isolated_repo_succeeds(tmp_path: Path) -> Non
     assert "src/usereq/resources/prompts-version.txt" in committed_files  # nosec B101
     # Unrelated README.md remains staged.
     assert _git(repo, "status", "--porcelain", "--", "README.md").stdout.startswith("M  README.md")  # nosec B101
+
+
+def test_resolve_github_token_precedence_and_sanitization(tmp_path: Path) -> None:
+    """@brief Verify `resolve_github_token()` precedence (`GITHUB_TOKEN` -> `GH_TOKEN` -> `gh` -> git credential -> empty) and CR/LF sanitization.
+    @param tmp_path {Path} Pytest disposable root.
+    @return {None} Function return value.
+    @satisfies SRS-376, SRS-379, SRS-830
+    """
+    driver = f"source {shlex.quote(str(SCRIPT_PATH))} && resolve_github_token"
+
+    # 1. GITHUB_TOKEN wins over GH_TOKEN, fake gh, and git credential helper; strips trailing CR/LF.
+    case1 = tmp_path / "case1"
+    case1.mkdir()
+    bin1 = case1 / "bin"
+    _install_fake_gh(bin1, output_text="gh-cli-token\n", exit_code=0)
+    gc1 = _create_isolated_git_credential_config(case1, cred_value="git-cred-token")
+    env_github = "tok-from-github-env\r\n"
+    env_gh = "tok-from-gh-env"
+    env_gh_crlf = "tok-from-gh-env\r\n"
+    proc1 = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", driver],
+        env=_isolated_env(
+            case1,
+            bin1,
+            extra_env={
+                "GITHUB_TOKEN": env_github,
+                "GH_TOKEN": env_gh,
+                "GIT_CONFIG_GLOBAL": str(gc1),
+            },
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc1.returncode == 0, proc1.stderr  # nosec B101
+    assert proc1.stdout == "tok-from-github-env"  # nosec B101
+    assert proc1.stderr == ""  # nosec B101
+
+    # 2. GH_TOKEN wins over fake gh and git credential helper when GITHUB_TOKEN is unset.
+    proc2 = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", driver],
+        env=_isolated_env(
+            case1,
+            bin1,
+            extra_env={
+                "GH_TOKEN": env_gh_crlf,
+                "GIT_CONFIG_GLOBAL": str(gc1),
+            },
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc2.returncode == 0, proc2.stderr  # nosec B101
+    assert proc2.stdout == "tok-from-gh-env"  # nosec B101
+    assert proc2.stderr == ""  # nosec B101
+
+    # 3. Authenticated fake gh wins over git credential helper; passes GH_PROMPT_DISABLED=1 and suppresses stderr.
+    case3 = tmp_path / "case3"
+    case3.mkdir()
+    bin3 = case3 / "bin"
+    gh_env_log = case3 / "gh-env.log"
+    _install_fake_gh(
+        bin3,
+        output_text="tok-from-gh-cli\r\n",
+        exit_code=0,
+        stderr_msg="gh diagnostic noise",
+        env_log=gh_env_log,
+    )
+    gc3 = _create_isolated_git_credential_config(case3, cred_value="git-cred-token")
+    proc3 = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", driver],
+        env=_isolated_env(case3, bin3, extra_env={"GIT_CONFIG_GLOBAL": str(gc3)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc3.returncode == 0, proc3.stderr  # nosec B101
+    assert proc3.stdout == "tok-from-gh-cli"  # nosec B101
+    assert proc3.stderr == ""  # nosec B101
+    gh_logged = gh_env_log.read_text(encoding="utf-8")
+    assert "GH_PROMPT_DISABLED=1" in gh_logged  # nosec B101
+    assert "ARGS=auth token" in gh_logged  # nosec B101
+
+    # 4. Isolated git credential fill is used when gh fails non-zero (must not abort under set -euo pipefail).
+    case4 = tmp_path / "case4"
+    case4.mkdir()
+    bin4 = case4 / "bin"
+    _install_fake_gh(bin4, output_text="", exit_code=1, stderr_msg="not logged in")
+    cred_req_log = case4 / "cred-req.log"
+    gc4 = _create_isolated_git_credential_config(
+        case4,
+        cred_value="tok-from-git-cred\r",
+        exit_code=0,
+        stderr_msg="credential helper stderr",
+        request_log=cred_req_log,
+    )
+    proc4 = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", driver],
+        env=_isolated_env(case4, bin4, extra_env={"GIT_CONFIG_GLOBAL": str(gc4)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc4.returncode == 0, proc4.stderr  # nosec B101
+    assert proc4.stdout == "tok-from-git-cred"  # nosec B101
+    assert proc4.stderr == ""  # nosec B101
+    cred_req = cred_req_log.read_text(encoding="utf-8")
+    assert "protocol=https" in cred_req  # nosec B101
+    assert "host=github.com" in cred_req  # nosec B101
+
+    # 5. Returns empty string with exit 0 and empty stderr when no credential source succeeds.
+    case5 = tmp_path / "case5"
+    case5.mkdir()
+    bin5 = case5 / "bin"
+    _install_fake_gh(bin5, output_text="", exit_code=1, stderr_msg="no gh auth")
+    gc5 = _create_isolated_git_credential_config(
+        case5, cred_value="", exit_code=1, stderr_msg="no git creds"
+    )
+    proc5 = subprocess.run(  # nosec B603 B607
+        ["bash", "-euo", "pipefail", "-c", driver],
+        env=_isolated_env(case5, bin5, extra_env={"GIT_CONFIG_GLOBAL": str(gc5)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc5.returncode == 0, proc5.stderr  # nosec B101
+    assert proc5.stdout == ""  # nosec B101
+    assert proc5.stderr == ""  # nosec B101
+
+
+def test_resolve_release_ref_passes_headers_via_curl_config_stdin_without_argv_leakage(
+    tmp_path: Path,
+) -> None:
+    """@brief Verify `resolve_release_ref()` delivers Bearer and GitHub API headers via `curl -K -` stdin without exposing secrets in argv or stderr.
+    @param tmp_path {Path} Pytest disposable root.
+    @return {None} Function return value.
+    @satisfies SRS-376, SRS-379, SRS-830
+    """
+    upstream = _create_isolated_upstream_repo(tmp_path, tag="v0.41.0", branch="master")
+
+    # Authenticated via git credential helper with special characters requiring curl config escaping.
+    auth_case = tmp_path / "auth-case"
+    auth_case.mkdir()
+    bin_auth = auth_case / "bin"
+    args_log = auth_case / "curl-args.log"
+    stdin_log = auth_case / "curl-stdin.log"
+    fixture_bearer = 'gho_fixture\\"value123'
+    _install_fake_gh(bin_auth, output_text="", exit_code=1)
+    _install_fake_curl(
+        bin_auth,
+        json.dumps({"tag_name": "v0.41.0", "draft": False, "prerelease": False}),
+        args_log=args_log,
+        stdin_log=stdin_log,
+    )
+    gc = _create_isolated_git_credential_config(auth_case, cred_value=fixture_bearer)
+
+    proc_auth = subprocess.run(  # nosec B603 B607
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            f"source {shlex.quote(str(SCRIPT_PATH))} && resolve_release_ref {shlex.quote(str(upstream))}",
+        ],
+        env=_isolated_env(auth_case, bin_auth, extra_env={"GIT_CONFIG_GLOBAL": str(gc)}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_auth.returncode == 0, proc_auth.stderr  # nosec B101
+    assert proc_auth.stdout.strip() == "refs/tags/v0.41.0"  # nosec B101
+    assert fixture_bearer not in proc_auth.stderr  # nosec B101
+
+    argv_lines = args_log.read_text(encoding="utf-8").splitlines()
+    assert "-K" in argv_lines  # nosec B101
+    k_idx = argv_lines.index("-K")
+    assert argv_lines[k_idx + 1] == "-"  # nosec B101
+    assert all(fixture_bearer not in arg for arg in argv_lines)  # nosec B101
+    assert all("Authorization" not in arg for arg in argv_lines)  # nosec B101
+
+    stdin_cfg = stdin_log.read_text(encoding="utf-8")
+    assert 'header = "Accept: application/vnd.github+json"' in stdin_cfg  # nosec B101
+    assert 'header = "X-GitHub-Api-Version: 2022-11-28"' in stdin_cfg  # nosec B101
+    expected_escaped = fixture_bearer.replace("\\", "\\\\").replace('"', '\\"')
+    assert f'header = "Authorization: Bearer {expected_escaped}"' in stdin_cfg  # nosec B101
+
+    # Unauthenticated request omits Authorization header while sending GitHub API headers.
+    unauth_case = tmp_path / "unauth-case"
+    unauth_case.mkdir()
+    bin_unauth = unauth_case / "bin"
+    unauth_stdin_log = unauth_case / "curl-stdin.log"
+    _install_fake_gh(bin_unauth, output_text="", exit_code=1)
+    _install_fake_curl(
+        bin_unauth,
+        json.dumps({"tag_name": "v0.41.0", "draft": False, "prerelease": False}),
+        stdin_log=unauth_stdin_log,
+    )
+    proc_unauth = subprocess.run(  # nosec B603 B607
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            f"source {shlex.quote(str(SCRIPT_PATH))} && resolve_release_ref {shlex.quote(str(upstream))}",
+        ],
+        env=_isolated_env(unauth_case, bin_unauth),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_unauth.returncode == 0, proc_unauth.stderr  # nosec B101
+    assert proc_unauth.stdout.strip() == "refs/tags/v0.41.0"  # nosec B101
+    unauth_cfg = unauth_stdin_log.read_text(encoding="utf-8")
+    assert 'header = "Accept: application/vnd.github+json"' in unauth_cfg  # nosec B101
+    assert 'header = "X-GitHub-Api-Version: 2022-11-28"' in unauth_cfg  # nosec B101
+    assert "Authorization:" not in unauth_cfg  # nosec B101
+
+
+def test_resolve_release_ref_fails_closed_on_http_error_with_zero_fallback(
+    tmp_path: Path,
+) -> None:
+    """@brief Verify `resolve_release_ref()` fails closed on curl HTTP error with clear stderr diagnostics and zero fallback or secret leakage.
+    @param tmp_path {Path} Pytest disposable root.
+    @return {None} Function return value.
+    @satisfies SRS-376, SRS-379, SRS-830
+    """
+    upstream = _create_isolated_upstream_repo(tmp_path, tag="v0.41.0", branch="master")
+
+    # Case A: HTTP failure with no token available mentions authentication requirements.
+    no_auth = tmp_path / "http-err-no-auth"
+    no_auth.mkdir()
+    bin_no_auth = no_auth / "bin"
+    _install_fake_gh(bin_no_auth, output_text="", exit_code=1)
+    _install_fake_curl(bin_no_auth, "", exit_code=22)
+
+    proc_no_auth = subprocess.run(  # nosec B603 B607
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            f"source {shlex.quote(str(SCRIPT_PATH))} && resolve_release_ref {shlex.quote(str(upstream))}",
+        ],
+        env=_isolated_env(no_auth, bin_no_auth),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_no_auth.returncode != 0  # nosec B101
+    assert proc_no_auth.stdout == ""  # nosec B101
+    assert "Unable to fetch latest release metadata" in proc_no_auth.stderr  # nosec B101
+    assert "GITHUB_TOKEN" in proc_no_auth.stderr  # nosec B101
+    assert "refs/tags/v0.41.0" not in proc_no_auth.stdout  # nosec B101
+    assert "refs/heads/master" not in proc_no_auth.stdout  # nosec B101
+
+    # Case B: HTTP failure with a token fails closed and never leaks the token to stderr/stdout.
+    with_auth = tmp_path / "http-err-with-auth"
+    with_auth.mkdir()
+    bin_with_auth = with_auth / "bin"
+    _install_fake_curl(bin_with_auth, "", exit_code=22)
+    fixture_bearer = "ghp_synthetic_must_not_leak"
+
+    proc_with_auth = subprocess.run(  # nosec B603 B607
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            f"source {shlex.quote(str(SCRIPT_PATH))} && resolve_release_ref {shlex.quote(str(upstream))}",
+        ],
+        env=_isolated_env(
+            with_auth, bin_with_auth, extra_env={"GH_TOKEN": fixture_bearer}
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_with_auth.returncode != 0  # nosec B101
+    assert proc_with_auth.stdout == ""  # nosec B101
+    assert "Unable to fetch latest release metadata" in proc_with_auth.stderr  # nosec B101
+    assert fixture_bearer not in proc_with_auth.stderr  # nosec B101
+    assert fixture_bearer not in proc_with_auth.stdout  # nosec B101
