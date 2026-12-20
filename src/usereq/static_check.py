@@ -65,6 +65,7 @@ import subprocess  # nosec B404
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from .cli import ReqError
 from .config_schema import (
@@ -854,6 +855,7 @@ def _build_command_checker(
     fail_only: bool,
     project_base: Path | None,
     report_commands: bool,
+    records: list[dict[str, Any]] | None = None,
 ) -> StaticCheckCommand:
     """!
     @brief Build the `StaticCheckCommand` checker described by one static-check entry.
@@ -866,6 +868,8 @@ def _build_command_checker(
     @param project_base {Optional[Path]} Project base enabling the SRS-643
       `<prj-base>/node_modules/.bin/<cmd>` availability fallback.
     @param report_commands {bool} When True, render SRS-673 command-report blocks.
+    @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+      execution records while suppressing stdout text block rendering (SRS-815).
     @return {StaticCheckCommand} Initialized checker; the SRS-427 pre-flight runs on execution.
     @throws ReqError If the entry module is not `Command` or the `"cmd"` key is missing.
     @details Module dispatch table: `"Command"` (case-insensitive) is the only valid module;
@@ -873,7 +877,7 @@ def _build_command_checker(
       Side effects: none beyond checker construction (no subprocess, no availability probe).
     @see dispatch_static_check_for_file, dispatch_static_check_for_directory,
       dispatch_static_check_config_file
-    @satisfies SRS-244, SRS-250, SRS-261
+    @satisfies SRS-244, SRS-250, SRS-261, SRS-815
     """
     module = lang_config.get("module", "")
     cmd: str | None = lang_config.get("cmd")
@@ -894,6 +898,7 @@ def _build_command_checker(
         fail_only=fail_only,
         project_base=project_base,
         report_commands=report_commands,
+        records=records,
     )
 
 
@@ -904,6 +909,7 @@ def dispatch_static_check_for_file(
     fail_only: bool = False,
     project_base: Path | None = None,
     report_commands: bool = False,
+    records: list[dict[str, Any]] | None = None,
 ) -> int:
     """!
     @brief Dispatch static-check for a single file based on a language config dict.
@@ -914,6 +920,8 @@ def dispatch_static_check_for_file(
     @param project_base Absolute project root used for checker runtime context (SRS-643).
     @param report_commands When True, render SRS-673 command-report blocks instead of the
       SRS-244 header and result block (SRS-253, SRS-256).
+    @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+      execution records while suppressing stdout text block rendering (SRS-815).
     @return Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details
@@ -926,6 +934,7 @@ def dispatch_static_check_for_file(
       Run-level dispatchers MUST collect scan-by-crate entries and dispatch them exactly
       once per run (SRS-785), so this routing serves single-entry API callers.
     @see SRS-261, SRS-253, SRS-256, SRS-645, SRS-785, SRS-673
+    @satisfies SRS-253, SRS-256, SRS-261, SRS-645, SRS-673, SRS-785, SRS-815
     """
     params: list[str] = lang_config.get("params", [])
     if entry_scan_by_crate(lang_config):
@@ -934,6 +943,7 @@ def dispatch_static_check_for_file(
             fail_only=fail_only,
             project_base=project_base,
             report_commands=report_commands,
+            records=records,
         )
     checker = _build_command_checker(
         lang_config,
@@ -943,6 +953,7 @@ def dispatch_static_check_for_file(
         fail_only=fail_only,
         project_base=project_base,
         report_commands=report_commands,
+        records=records,
     )
     return checker.run()
 
@@ -955,6 +966,7 @@ def dispatch_static_check_for_directory(
     project_base: Path | None = None,
     exclude_dirs: Sequence[str] = (),
     report_commands: bool = False,
+    records: list[dict[str, Any]] | None = None,
 ) -> int:
     """!
     @brief Dispatch one recursive directory-scan static check for a language config dict.
@@ -968,6 +980,8 @@ def dispatch_static_check_for_directory(
       through module-native exclusion flags (SRS-590).
     @param report_commands {bool} When True, render SRS-673 command-report blocks instead of
       the SRS-244 header and result block (SRS-256).
+    @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+      execution records while suppressing stdout text block rendering (SRS-815).
     @return {int} Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details Mirrors `dispatch_static_check_for_file` checker construction, then executes
@@ -978,7 +992,7 @@ def dispatch_static_check_for_directory(
       crate-level target-less entries are anchored by the caller at the first qualifying
       root so the whole run executes exactly one invocation (SRS-633).
     @see dispatch_static_check_for_file, entry_scan_by_dir, dispatch_static_check_for_directories, entry_single_dispatch
-    @satisfies SRS-588, SRS-589, SRS-590, SRS-645, SRS-673
+    @satisfies SRS-588, SRS-589, SRS-590, SRS-645, SRS-673, SRS-815
     """
     params: list[str] = lang_config.get("params", [])
     checker = _build_command_checker(
@@ -989,6 +1003,7 @@ def dispatch_static_check_for_directory(
         fail_only=fail_only,
         project_base=project_base,
         report_commands=report_commands,
+        records=records,
     )
     return checker.run_directories((dirpath,), exclude_dirs)
 
@@ -1001,6 +1016,7 @@ def dispatch_static_check_for_directories(
     project_base: Path | None = None,
     exclude_dirs: Sequence[str] = (),
     report_commands: bool = False,
+    records: list[dict[str, Any]] | None = None,
 ) -> int:
     """!
     @brief Dispatch one recursive multi-root directory-scan static check for a Command entry.
@@ -1016,6 +1032,8 @@ def dispatch_static_check_for_directories(
       scan through module-native exclusion flags (SRS-590).
     @param report_commands {bool} When True, render SRS-673 command-report blocks instead of
       the SRS-244 header and result block (SRS-256).
+    @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+      execution records while suppressing stdout text block rendering (SRS-815).
     @return {int} Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details Mirrors `dispatch_static_check_for_directory` checker construction, then
@@ -1025,7 +1043,7 @@ def dispatch_static_check_for_directories(
       entries (SRS-702). Single-root sequences are equivalent to
       `dispatch_static_check_for_directory`.
     @see entry_multi_path_capable, dispatch_static_check_for_directory, StaticCheckBase.run_directories
-    @satisfies SRS-589, SRS-590, SRS-645, SRS-673, SRS-702, SRS-703
+    @satisfies SRS-589, SRS-590, SRS-645, SRS-673, SRS-702, SRS-703, SRS-815
     """
     params: list[str] = lang_config.get("params", [])
     checker = _build_command_checker(
@@ -1036,6 +1054,7 @@ def dispatch_static_check_for_directories(
         fail_only=fail_only,
         project_base=project_base,
         report_commands=report_commands,
+        records=records,
     )
     return checker.run_directories(dirpaths, exclude_dirs)
 
@@ -1046,6 +1065,7 @@ def dispatch_static_check_config_file(
     fail_only: bool = False,
     project_base: Path | None = None,
     report_commands: bool = False,
+    records: list[dict[str, Any]] | None = None,
 ) -> int:
     """!
     @brief Dispatch one project-scoped config-file static-check invocation for a Command entry.
@@ -1057,6 +1077,8 @@ def dispatch_static_check_config_file(
       fallback (SRS-645).
     @param report_commands {bool} When True, render SRS-673 command-report blocks instead of
       the SRS-244 header and result block (SRS-256).
+    @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+      execution records while suppressing stdout text block rendering (SRS-815).
     @return {int} Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the entry is not a config-file-scan-capable Command entry or is
       missing `"cmd"`.
@@ -1069,7 +1091,7 @@ def dispatch_static_check_config_file(
       caller MUST NOT dispatch the same entry per selected file, per scanned root, or as
       crate scan (SRS-651, SRS-655).
     @see entry_config_scan_spec, entry_config_scan_allows, StaticCheckCommand.run_config_file
-    @satisfies SRS-650, SRS-651, SRS-652, SRS-645, SRS-673, SRS-786
+    @satisfies SRS-650, SRS-651, SRS-652, SRS-645, SRS-673, SRS-786, SRS-815
     """
     params: list[str] = lang_config.get("params", [])
     spec = entry_config_scan_spec(lang_config)
@@ -1089,6 +1111,7 @@ def dispatch_static_check_config_file(
         fail_only=fail_only,
         project_base=project_base,
         report_commands=report_commands,
+        records=records,
     )
     display_path = (
         str(project_base / config_file) if project_base and config_file else config_file
@@ -1103,6 +1126,7 @@ def dispatch_static_check_for_crate(
     project_base: Path | None = None,
     exclude_dirs: Sequence[str] = (),
     report_commands: bool = False,
+    records: list[dict[str, Any]] | None = None,
 ) -> int:
     """!
     @brief Dispatch one crate-level static-check invocation for a Command entry.
@@ -1117,10 +1141,12 @@ def dispatch_static_check_for_crate(
     @param project_base {Optional[Path]} Absolute project base set as subprocess cwd.
     @param exclude_dirs {Sequence[str]} Excluded fixture roots filtered from crate output.
     @param report_commands {bool} When True, render SRS-673 command-report blocks.
+    @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+      execution records while suppressing stdout text block rendering (SRS-815).
     @return {int} Exit code: 0 on pass, 1 on fail.
     @throws {ReqError} If the entry does not satisfy `entry_scan_by_crate` or lacks `cmd`.
     @see entry_scan_by_crate, StaticCheckCommand.run_crate, filter_crate_evidence_lines
-    @satisfies SRS-632, SRS-645, SRS-673, SRS-699, SRS-785, SRS-792
+    @satisfies SRS-632, SRS-645, SRS-673, SRS-699, SRS-785, SRS-792, SRS-815
     """
     params: list[str] = lang_config.get("params", [])
     if not entry_scan_by_crate(lang_config):
@@ -1137,6 +1163,7 @@ def dispatch_static_check_for_crate(
         fail_only=fail_only,
         project_base=project_base,
         report_commands=report_commands,
+        records=records,
     )
     return checker.run_crate(exclude_dirs=exclude_dirs)
 
@@ -1148,6 +1175,7 @@ def dispatch_static_check_fallback_files(
     fail_only: bool = False,
     project_base: Path | None = None,
     report_commands: bool = False,
+    records: list[dict[str, Any]] | None = None,
 ) -> int:
     """!
     @brief Dispatch one batched per-file fallback invocation for a config-file-scan entry.
@@ -1161,6 +1189,8 @@ def dispatch_static_check_fallback_files(
       availability fallback (SRS-645).
     @param report_commands {bool} When True, render SRS-673 command-report blocks instead
       of the SRS-244 header and result block (SRS-256).
+    @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+      execution records while suppressing stdout text block rendering (SRS-815).
     @return {int} Exit code: 0 on pass, 1 on fail.
     @throws ReqError If the entry is not a config-file-scan-capable Command entry or is
       missing `"cmd"`.
@@ -1170,7 +1200,7 @@ def dispatch_static_check_fallback_files(
       configuration file is absent (SRS-653, SRS-654); the rendered SRS-673 scan-type
       token is `scan-by-file` (SRS-699).
     @see entry_config_scan_spec, StaticCheckCommand.run_fallback_files
-    @satisfies SRS-645, SRS-653, SRS-654, SRS-673, SRS-699
+    @satisfies SRS-645, SRS-653, SRS-654, SRS-673, SRS-699, SRS-815
     """
     params: list[str] = lang_config.get("params", [])
     spec = entry_config_scan_spec(lang_config)
@@ -1188,6 +1218,7 @@ def dispatch_static_check_fallback_files(
         fail_only=fail_only,
         project_base=project_base,
         report_commands=report_commands,
+        records=records,
     )
     return checker.run_fallback_files()
 
@@ -1391,6 +1422,7 @@ class StaticCheckBase(abc.ABC):
         fail_only: bool = False,
         report_commands: bool = False,
         timeout: int | None = 300,
+        records: list[dict[str, Any]] | None = None,
     ) -> None:
         """!
         @brief Initialize the static checker with resolved inputs, options, and output mode.
@@ -1399,12 +1431,15 @@ class StaticCheckBase(abc.ABC):
         @param fail_only When True, suppress all stdout output for passing checks (SRS-244).
         @param report_commands When True, render SRS-673 command-report blocks.
         @param timeout Optional per-invocation subprocess timeout in seconds (default 300).
+        @param records {list[dict[str, Any]] | None} Optional structured execution record sink;
+          when provided, suppresses stdout text block printing and appends execution dicts (SRS-815).
         @throws ValueError When `fail_only` and `report_commands` are both True.
         @details Resolves `inputs` immediately into `self._files` via `_resolve_files`.
           Recursive traversal is expressed via `**` glob patterns in `inputs` (e.g.,
           `src/**/*.py`); no separate recursive flag exists (SRS-240, SRS-245).
           `fail_only` and `report_commands` are mutually exclusive output modes.
         @return {None} Function return value.
+        @satisfies SRS-240, SRS-244, SRS-245, SRS-673, SRS-815
         """
         if fail_only and report_commands:
             raise ValueError(
@@ -1414,6 +1449,7 @@ class StaticCheckBase(abc.ABC):
         self._fail_only: bool = fail_only
         self._report_commands: bool = report_commands
         self._timeout: int | None = timeout
+        self._records: list[dict[str, Any]] | None = records
         self._files = _resolve_files(inputs)
 
     # ------------------------------------------------------------------
@@ -1641,21 +1677,45 @@ class StaticCheckBase(abc.ABC):
                     timeout=self._timeout,
                 )
         except FileNotFoundError:
-            rc = 1
+            raw_rc = 1
+            effective_rc = 1
+            normalized_fixture_only = False
             evidence = f"  checker executable not available: {cmd[0]}"
         except subprocess.TimeoutExpired:
-            rc = 1
+            raw_rc = 1
+            effective_rc = 1
+            normalized_fixture_only = False
             evidence = f"  checker timed out after {self._timeout}s: {cmd[0]}"
         else:
-            rc = result.returncode
+            raw_rc = result.returncode
+            effective_rc = raw_rc
+            normalized_fixture_only = False
             raw_evidence = ((result.stdout or "") + (result.stderr or "")).rstrip()
             evidence = raw_evidence
             if evidence_filter is not None:
                 evidence = evidence_filter(raw_evidence)
-                if rc != 0 and raw_evidence.strip() and not evidence.strip():
-                    rc = 0
-        self._render_block(list(cmd), target, rc, evidence, scan_type)
-        return rc
+                if raw_rc != 0 and raw_evidence.strip() and not evidence.strip():
+                    effective_rc = 0
+                    normalized_fixture_only = True
+        if self._records is not None:
+            cmd_token = getattr(self, "_cmd", cmd[0] if cmd else "")
+            self._records.append(
+                {
+                    "cmd": str(cmd_token),
+                    "label": self.LABEL,
+                    "scan_type": scan_type,
+                    "argv": list(cmd),
+                    "target": target,
+                    "raw_exit_code": raw_rc,
+                    "effective_exit_code": effective_rc,
+                    "passed": effective_rc == 0,
+                    "evidence": evidence,
+                    "normalized_fixture_only": normalized_fixture_only,
+                }
+            )
+        else:
+            self._render_block(list(cmd), target, effective_rc, evidence, scan_type)
+        return effective_rc
 
     def _render_block(
         self, cmd: list[str], target: str, rc: int, evidence: str, scan_type: str
@@ -1746,6 +1806,7 @@ class StaticCheckCommand(StaticCheckBase):
         fail_only: bool = False,
         project_base: Path | None = None,
         report_commands: bool = False,
+        records: list[dict[str, Any]] | None = None,
     ) -> None:
         """!
         @brief Initialize the command checker with optional project-local resolution context.
@@ -1757,13 +1818,15 @@ class StaticCheckCommand(StaticCheckBase):
         @param project_base {Optional[Path]} Project base enabling the SRS-643
           `<prj-base>/node_modules/.bin/<cmd>` availability fallback.
         @param report_commands {bool} When True, render SRS-673 command-report blocks.
+        @param records {list[dict[str, Any]] | None} Optional collector receiving structured
+          execution records while suppressing stdout text block rendering (SRS-815).
         @return {None} Function return value.
         @throws ValueError When `fail_only` and `report_commands` are both True.
         @details Stores `cmd`, resolves and stores the project base, sets `LABEL` dynamically
           to `Command[<cmd>]`, and initializes `self._resolved_cmd` to `None`; the fallback
           binary path is filled by `is_available()` when availability resolves through the
           SRS-643 project-local fallback and consumed as subprocess `argv[0]`.
-        @satisfies SRS-427, SRS-645
+        @satisfies SRS-427, SRS-645, SRS-815
         """
         self._cmd = cmd
         self.LABEL = f"Command[{cmd}]"
@@ -1781,6 +1844,7 @@ class StaticCheckCommand(StaticCheckBase):
             extra_args=forwarded_args,
             fail_only=fail_only,
             report_commands=report_commands,
+            records=records,
         )
 
     def is_available(self) -> tuple[bool, str]:

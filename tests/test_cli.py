@@ -2132,6 +2132,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             ["tokens"] + self.base_argv,
             ["find"] + self.base_argv + ["FUNCTION", "demo"],
             ["context"] + self.base_argv + ["--json"],
+            ["catalog-check", "--source", str(cli.RESOURCE_ROOT), "--json"],
             ["srs-lint"] + self.base_argv + ["--json"],
             ["trace"] + self.base_argv + ["--summary", "--json"],
             ["impact"] + self.base_argv + ["REQ-001", "--json"],
@@ -2196,6 +2197,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
                 ["show"] + self.base_argv,
                 ["audit"] + self.base_argv,
                 ["context"] + self.base_argv + ["--json"],
+                ["catalog-check", "--source", str(cli.RESOURCE_ROOT), "--json"],
                 ["srs-lint"] + self.base_argv + ["--json"],
                 ["--get", "Configuration:docs-dir"] + self.base_argv,
             ):
@@ -2219,6 +2221,78 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             json.loads(self.global_config.read_text(encoding="utf-8")),
             {"providers": ["pi"], "auto-install": True},
         )
+
+    def test_workflow_state_and_catalog_check_zero_write(self) -> None:
+        """!
+        @brief Verify `workflow-state` and `catalog-check` perform zero config or repository writes.
+        @satisfies SRS-817, SRS-818, SRS-820, SRS-821
+        """
+        git_proj = Path(tempfile.mkdtemp(prefix="usereq-ws-ro-"))
+        self.addCleanup(shutil.rmtree, git_proj, ignore_errors=True)
+        (git_proj / "README.md").write_text("# Zero Write\n", encoding="utf-8")
+        subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(git_proj), "init", "-b", "main"],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(git_proj), "config", "user.email", "ro@example.com"],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(git_proj), "config", "user.name", "RO"],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(git_proj), "add", "-A"],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(  # nosec B603 B607
+            ["git", "-C", str(git_proj), "commit", "-m", "init"],
+            check=True,
+            capture_output=True,
+        )
+
+        with (
+            patch.object(
+                cli.config_cli,
+                "write_config",
+                side_effect=AssertionError("unexpected write_config"),
+            ),
+            patch.object(
+                cli.config_cli,
+                "write_project_config",
+                side_effect=AssertionError("unexpected write_project_config"),
+            ),
+            patch("sys.stdout", new_callable=io.StringIO) as out_ws,
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc_ws = self.run_cli(["workflow-state", "--prj-base", str(git_proj), "--json"])
+            self.assertEqual(rc_ws, 0)
+            ws_data = json.loads(out_ws.getvalue())
+            self.assertTrue(ws_data["is_clean"])
+
+        with (
+            patch.object(
+                cli.config_cli,
+                "write_config",
+                side_effect=AssertionError("unexpected write_config"),
+            ),
+            patch("sys.stdout", new_callable=io.StringIO) as out_cat,
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            rc_cat = self.run_cli(
+                ["catalog-check", "--source", str(cli.RESOURCE_ROOT), "--json"]
+            )
+            self.assertEqual(rc_cat, 0)
+            cat_data = json.loads(out_cat.getvalue())
+            self.assertTrue(cat_data["ok"])
+
+        self.assertFalse((git_proj / ".usereq.conf").exists())
+        self.assertFalse(self.global_config.exists())
 
     def test_install_renders_default_directory_tokens(self) -> None:
         """SRS-500..SRS-502: install consumes no --prj-base and renders schema default tokens."""

@@ -969,7 +969,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = subparsers.add_parser(
         "files-static-check",
         parents=[base_options],
-        usage="req files-static-check --prj-base PRJ_BASE FILE [FILE ...]",
+        usage="req files-static-check --prj-base PRJ_BASE [--json] FILE [FILE ...]",
         help=(
             "Run static analysis on explicit files using the configured tools. "
             "Detects language from file extension; skips files with no configured "
@@ -977,11 +977,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub.add_argument("files_static_check", nargs="+", metavar="FILE")
+    sub.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit structured JSON output.",
+    )
 
     sub = subparsers.add_parser(
         "static-check",
         parents=[base_options],
-        usage="req static-check --prj-base PRJ_BASE [--changed] [--since REF] [--lang LANG]",
+        usage="req static-check --prj-base PRJ_BASE [--changed] [--since REF] [--lang LANG] [--json]",
         help=(
             "Run static analysis on source and test files selected from the "
             "configured src-dir and tests-dir directories."
@@ -1005,6 +1012,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="LANG",
         help="Restrict static-check to the specified language(s) (repeatable).",
+    )
+    sub.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit structured JSON output.",
     )
 
     sub = subparsers.add_parser(
@@ -1156,6 +1170,39 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Preserve per-prefix numbering sequences (default: enabled; pass --no-preserve-prefixes to unify under the dominant prefix).",
+    )
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "workflow-state",
+        parents=[base_options],
+        usage="req workflow-state --prj-base PRJ_BASE [--json]",
+        help=(
+            "Emit strictly read-only Git workflow state (branch, HEAD commit, "
+            "porcelain status buckets, and deterministic working-tree content hash)."
+        ),
+    )
+    sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "catalog-check",
+        usage="req catalog-check --source DIR [--tag TAG] [--json]",
+        help=(
+            "Validate a prompt and template catalog directory offline without writing "
+            "to disk or requiring --prj-base."
+        ),
+    )
+    sub.add_argument(
+        "--source",
+        required=True,
+        metavar="DIR",
+        help="Catalog root directory containing prompts/ and templates/.",
+    )
+    sub.add_argument(
+        "--tag",
+        default=None,
+        metavar="TAG",
+        help="Optional expected catalog version tag (e.g. v0.41.1).",
     )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
     return parser
@@ -5497,7 +5544,208 @@ def run_tokens(args: Namespace) -> None:
     run_files_tokens(files)
 
 
-def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
+def _format_static_check_entry_spec(entry: Mapping[str, Any]) -> str:
+    """!
+    @brief Format one static-check entry into a disambiguated command specification string.
+    @details Combines the `cmd` token with all stored `params` tokens separated by spaces
+      so repeated `cmd` entries within the same language (e.g. `cargo clippy ...` vs
+      `cargo geiger ...`) remain uniquely identifiable in structured JSON output.
+      Complexity: O(P) over P params. Side effects: none.
+    @param entry {Mapping[str, Any]} Static-check entry mapping (`cmd`, optional `params`).
+    @return {str} Disambiguated checker specification string.
+    @satisfies SRS-815
+    """
+    cmd_name = str(entry.get("cmd", "")).strip()
+    params = entry.get("params")
+    if isinstance(params, list) and params:
+        return " ".join([cmd_name, *(str(p) for p in params)])
+    return cmd_name
+
+
+def _ensure_language_state(
+    lang_states: dict[str, dict[str, Any]],
+    lang: str,
+    lang_cfg: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """!
+    @brief Initialize or return the structured per-language tracking record for JSON output.
+    @param lang_states {dict[str, dict[str, Any]]} Mutable map keyed by canonical language.
+    @param lang {str} Canonical language name.
+    @param lang_cfg {Mapping[str, Any] | None} Effective per-language static-check config.
+    @return {dict[str, Any]} Mutable tracking state for `lang`.
+    @satisfies SRS-815, SRS-816
+    """
+    state = lang_states.get(lang)
+    if state is not None:
+        return state
+    enabled = bool(lang_cfg and lang_cfg.get("enabled") == "enable")
+    configured: list[str] = []
+    if lang_cfg:
+        for entry in lang_cfg.get("checkers", []):
+            spec = _format_static_check_entry_spec(entry)
+            if spec and spec not in configured:
+                configured.append(spec)
+    state = {
+        "enabled": enabled,
+        "selected_file_count": 0,
+        "configured_checkers": configured,
+        "available_checkers": [],
+        "unavailable_checkers": [],
+        "executed_checker_count": 0,
+        "invocations": [],
+    }
+    lang_states[lang] = state
+    return state
+
+
+def _append_unique(items: list[str], value: str) -> None:
+    """!
+    @brief Append `value` to `items` if non-empty and not already present.
+    @param items {list[str]} Target list.
+    @param value {str} Value to append.
+    @return {None} Function return value.
+    @satisfies SRS-815
+    """
+    if value and value not in items:
+        items.append(value)
+
+
+def _record_checker_invocations(
+    lang_states: dict[str, dict[str, Any]],
+    lang: str,
+    entry: Mapping[str, Any],
+    entry_records: list[dict[str, Any]],
+) -> None:
+    """!
+    @brief Tag structured execution records with disambiguated checker spec and attach to language state.
+    @param lang_states {dict[str, dict[str, Any]]} Per-language state map.
+    @param lang {str} Canonical language name.
+    @param entry {Mapping[str, Any]} Static-check entry that produced `entry_records`.
+    @param entry_records {list[dict[str, Any]]} Records populated by `StaticCheckBase._execute`.
+    @return {None} Function return value.
+    @satisfies SRS-815
+    """
+    checker_spec = _format_static_check_entry_spec(entry)
+    state = lang_states[lang]
+    for rec in entry_records:
+        enriched = dict(rec)
+        enriched["checker"] = checker_spec
+        state["invocations"].append(enriched)
+    state["executed_checker_count"] = len(state["invocations"])
+
+
+def _build_static_check_json_payload(
+    *,
+    command: str,
+    project_base: Path,
+    filters: dict[str, Any],
+    candidate_file_count: int,
+    selected_file_count: int,
+    lang_states: dict[str, dict[str, Any]],
+    reasons: list[str],
+) -> tuple[dict[str, Any], int]:
+    """!
+    @brief Assemble schema-v1 static-check JSON payload and enforce the 5-state exit matrix.
+    @details Enforces `NO_SOURCE_CODE_DETECTED` (exit 0), `EMPTY_SELECTION` (exit 0),
+      `FAIL` (exit 1), `INCOMPLETE` (exit 2 whenever selected files exist and any selected
+      language runs zero checkers), and `PASS` (exit 0). Complexity: O(L log L + I).
+      Side effects: none.
+    @param command {str} Invoked command name (`static-check` or `files-static-check`).
+    @param project_base {Path} Resolved project base path.
+    @param filters {dict[str, Any]} Applied filter metadata (`changed`, `since`, `lang`, `explicit_files`).
+    @param candidate_file_count {int} Unfiltered candidate file count.
+    @param selected_file_count {int} Selected source/test file count after filters.
+    @param lang_states {dict[str, dict[str, Any]]} Per-language execution states.
+    @param reasons {list[str]} Diagnostic reason messages.
+    @return {tuple[dict[str, Any], int]} Tuple `(payload, effective_exit_code)`.
+    @satisfies SRS-815, SRS-816
+    """
+    ordered_languages = {lang: lang_states[lang] for lang in sorted(lang_states)}
+    all_invocations: list[dict[str, Any]] = []
+    for state in ordered_languages.values():
+        state["executed_checker_count"] = len(state["invocations"])
+        all_invocations.extend(state["invocations"])
+
+    executed_checker_count = len(all_invocations)
+    final_reasons = list(reasons)
+
+    if command == "static-check" and candidate_file_count == 0:
+        status = "NO_SOURCE_CODE_DETECTED"
+        raw_exit_code = 0
+        effective_exit_code = 0
+        if not final_reasons:
+            final_reasons.append("No supported source or test files detected in project.")
+    elif selected_file_count == 0:
+        status = "EMPTY_SELECTION"
+        raw_exit_code = 0
+        effective_exit_code = 0
+        if not final_reasons:
+            final_reasons.append("No supported source files matched static-check selection.")
+    else:
+        failed_invocations = [inv for inv in all_invocations if not inv["passed"]]
+        nonzero_raw_codes = [
+            int(inv["raw_exit_code"])
+            for inv in all_invocations
+            if int(inv["raw_exit_code"]) != 0
+        ]
+        incomplete_langs: list[str] = []
+        for lang, state in ordered_languages.items():
+            if state["selected_file_count"] > 0 and state["executed_checker_count"] == 0:
+                incomplete_langs.append(lang)
+                if not state["enabled"]:
+                    _append_unique(
+                        final_reasons,
+                        f"Language '{lang}' is disabled for static-check.",
+                    )
+                elif not state["configured_checkers"]:
+                    _append_unique(
+                        final_reasons,
+                        f"Language '{lang}' has no configured static checkers.",
+                    )
+                else:
+                    _append_unique(
+                        final_reasons,
+                        f"Language '{lang}' ran zero available static checkers.",
+                    )
+
+        if failed_invocations:
+            status = "FAIL"
+            raw_exit_code = nonzero_raw_codes[0] if nonzero_raw_codes else 1
+            effective_exit_code = 1
+        elif incomplete_langs:
+            status = "INCOMPLETE"
+            raw_exit_code = 0
+            effective_exit_code = 2
+        else:
+            status = "PASS"
+            raw_exit_code = nonzero_raw_codes[0] if nonzero_raw_codes else 0
+            effective_exit_code = 0
+
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "command": command,
+        "status": status,
+        "prj_base": str(project_base.resolve()),
+        "filters": filters,
+        "candidate_file_count": candidate_file_count,
+        "selected_file_count": selected_file_count,
+        "executed_checker_count": executed_checker_count,
+        "languages": ordered_languages,
+        "reasons": final_reasons,
+        "raw_exit_code": raw_exit_code,
+        "effective_exit_code": effective_exit_code,
+    }
+    return payload, effective_exit_code
+
+
+def run_files_static_check_cmd(
+    files: list[str],
+    args: Namespace,
+    *,
+    _command_name: str = "files-static-check",
+    _candidate_file_count: int | None = None,
+    _filters_override: dict[str, Any] | None = None,
+) -> int:
     """!
     @brief Execute `files-static-check`: run static analysis on an explicit file list.
     @details Loads effective static-check configuration from `<prj-base>/.usereq.conf`
@@ -5509,12 +5757,17 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
       (SRS-632, SRS-785), batches `scan-by-config` entries into one SRS-654 fallback
       invocation carrying effective `config-fallback-args` (SRS-591, SRS-653, SRS-654),
       and dispatches remaining entries (ignoring `scan-by-dir`) per explicit file
-      (SRS-253, SRS-591). Complexity: O(F * C) plus external checker execution. Side
-      effects: stdout command-report blocks, stderr warnings, external subprocesses.
+      (SRS-253, SRS-591). When `--json` is set, emits one `schema_version: 1` JSON object
+      enforcing the 5-state status/exit-code contract (`SRS-815`, `SRS-816`) while leaving
+      text mode unchanged. Complexity: O(F * C) plus external checker execution. Side
+      effects: stdout blocks or JSON, stderr warnings, external subprocesses.
     @param files {list[str]} Raw file paths supplied by the caller.
     @param args {Namespace} Parsed CLI namespace with mandatory `--prj-base`.
-    @return {int} Exit code: 0 if all executed checks pass or none run; 1 on failure.
-    @satisfies SRS-253, SRS-254, SRS-255, SRS-396, SRS-408, SRS-428, SRS-591, SRS-632, SRS-653, SRS-654, SRS-673, SRS-674, SRS-783, SRS-785, SRS-795
+    @param _command_name {str} Internal command label preserved when delegated from `static-check`.
+    @param _candidate_file_count {int | None} Internal unfiltered candidate count preserved on delegation.
+    @param _filters_override {dict[str, Any] | None} Internal filters dict preserved on delegation.
+    @return {int} Exit code: 0 on pass/empty, 1 on fail, 2 on INCOMPLETE in `--json` mode.
+    @satisfies SRS-253, SRS-254, SRS-255, SRS-396, SRS-408, SRS-428, SRS-591, SRS-632, SRS-653, SRS-654, SRS-673, SRS-674, SRS-783, SRS-785, SRS-795, SRS-815, SRS-816
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
@@ -5527,6 +5780,7 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
     )
 
     project_base = _require_prj_base(args)
+    as_json = bool(getattr(args, "as_json", False))
     sc_config = load_static_check_from_config(project_base)
 
     fixture_roots: list[str] = ["tests/fixtures"]
@@ -5553,20 +5807,30 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
 
     overall = 0
     warned_unavailable: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
-    crate_entries: list[dict[str, Any]] = []
+    crate_entries: list[tuple[str, dict[str, Any]]] = []
     seen_crate_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
     fallback_buckets: dict[
         tuple[str, str, str | None, tuple[str, ...]], dict[str, Any]
     ] = {}
     fallback_order: list[tuple[str, str, str | None, tuple[str, ...]]] = []
 
+    lang_states: dict[str, dict[str, Any]] = {}
+    reasons: list[str] = []
+    selected_file_count = 0
+
     for raw_path in files:
         p = Path(raw_path)
         if not p.is_file():
-            print(
-                f"  Warning: skipping (not found or not a file): {raw_path}",
-                file=sys.stderr,
-            )
+            if as_json:
+                _append_unique(
+                    reasons,
+                    f"Skipping (not found or not a file): {raw_path}",
+                )
+            else:
+                print(
+                    f"  Warning: skipping (not found or not a file): {raw_path}",
+                    file=sys.stderr,
+                )
             continue
         filepath = str(p.resolve())
         ext = p.suffix.lower()
@@ -5574,7 +5838,10 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
         if not lang:
             vlog(f"Skipping {raw_path}: no language mapping for extension '{ext}'")
             continue
+        selected_file_count += 1
         lang_cfg = sc_config.get(lang)
+        lang_state = _ensure_language_state(lang_states, lang, lang_cfg)
+        lang_state["selected_file_count"] += 1
         if not lang_cfg:
             vlog(f"Skipping {raw_path}: no static-check config for language '{lang}'")
             continue
@@ -5583,25 +5850,35 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
             continue
         for lang_config in lang_cfg.get("checkers", []):
             identity = _static_check_entry_identity(lang, lang_config)
+            checker_spec = _format_static_check_entry_spec(lang_config)
             if not is_static_check_entry_available(lang_config, project_base):
+                _append_unique(lang_state["unavailable_checkers"], checker_spec)
                 if identity not in warned_unavailable:
                     warned_unavailable.add(identity)
                     cmd_name = str(lang_config.get("cmd", "")).strip()
-                    print(
-                        f"  Warning: skipping unavailable static checker '{cmd_name}' "
-                        f"for language '{lang}'.",
-                        file=sys.stderr,
-                    )
+                    if as_json:
+                        _append_unique(
+                            reasons,
+                            f"Unavailable static checker '{checker_spec or cmd_name}' for language '{lang}'.",
+                        )
+                    else:
+                        print(
+                            f"  Warning: skipping unavailable static checker '{cmd_name}' "
+                            f"for language '{lang}'.",
+                            file=sys.stderr,
+                        )
                 continue
+            _append_unique(lang_state["available_checkers"], checker_spec)
             if entry_scan_by_crate(lang_config):
                 if identity not in seen_crate_identities:
                     seen_crate_identities.add(identity)
-                    crate_entries.append(lang_config)
+                    crate_entries.append((lang, lang_config))
                 continue
             if entry_config_scan_spec(lang_config) is not None:
                 bucket = fallback_buckets.get(identity)
                 if bucket is None:
                     fallback_buckets[identity] = {
+                        "language": lang,
                         "entry": lang_config,
                         "files": [filepath],
                     }
@@ -5609,33 +5886,73 @@ def run_files_static_check_cmd(files: list[str], args: Namespace) -> int:
                 else:
                     bucket["files"].append(filepath)
                 continue
+            entry_records: list[dict[str, Any]] | None = [] if as_json else None
             rc = dispatch_static_check_for_file(
                 filepath,
                 lang_config,
                 report_commands=True,
                 project_base=project_base,
+                records=entry_records,
             )
+            if entry_records is not None:
+                _record_checker_invocations(lang_states, lang, lang_config, entry_records)
             if rc != 0:
                 overall = 1
-    for lang_config in crate_entries:
+    for lang, lang_config in crate_entries:
+        entry_records = [] if as_json else None
         rc = dispatch_static_check_for_crate(
             lang_config,
             report_commands=True,
             project_base=project_base,
             exclude_dirs=existing_fixture_roots,
+            records=entry_records,
         )
+        if entry_records is not None:
+            _record_checker_invocations(lang_states, lang, lang_config, entry_records)
         if rc != 0:
             overall = 1
     for entry_identity in fallback_order:
         bucket = fallback_buckets[entry_identity]
+        entry_records = [] if as_json else None
         rc = dispatch_static_check_fallback_files(
             bucket["files"],
             bucket["entry"],
             report_commands=True,
             project_base=project_base,
+            records=entry_records,
         )
+        if entry_records is not None:
+            _record_checker_invocations(
+                lang_states, str(bucket["language"]), bucket["entry"], entry_records
+            )
         if rc != 0:
             overall = 1
+
+    if as_json:
+        filters_payload = (
+            _filters_override
+            if _filters_override is not None
+            else {
+                "changed": False,
+                "since": None,
+                "lang": [],
+                "explicit_files": list(files),
+            }
+        )
+        candidate_count = (
+            _candidate_file_count if _candidate_file_count is not None else len(files)
+        )
+        payload, effective_exit = _build_static_check_json_payload(
+            command=_command_name,
+            project_base=project_base,
+            filters=filters_payload,
+            candidate_file_count=candidate_count,
+            selected_file_count=selected_file_count,
+            lang_states=lang_states,
+            reasons=reasons,
+        )
+        print(json.dumps(payload, indent=2))
+        return effective_exit
     return overall
 
 
@@ -5654,12 +5971,15 @@ def run_project_static_check_cmd(args: Namespace) -> int:
       `scan-by-crate` (from `--prj-base` with fixture-root evidence filtering, SRS-632,
       SRS-785, SRS-792), `scan-by-config` (from `--prj-base`, SRS-649..SRS-652, SRS-786,
       SRS-793), and `scan-by-config` batched fallbacks (with availability-gated stderr
-      warning, SRS-653, SRS-654, SRS-794, SRS-796). Complexity: O(F * C + D) plus external
-      checker cost. Side effects: stdout blocks, stderr warnings, external subprocesses.
+      warning, SRS-653, SRS-654, SRS-794, SRS-796). When `--json` is set, emits one
+      `schema_version: 1` JSON object enforcing the 5-state status/exit-code contract
+      (`SRS-815`, `SRS-816`) while leaving text mode unchanged. Complexity: O(F * C + D)
+      plus external checker cost. Side effects: stdout blocks or JSON, stderr warnings,
+      external subprocesses.
     @param args {Namespace} Parsed CLI namespace requiring `--prj-base`.
-    @return {int} Exit code: 0 on pass/empty selection/no available checkers; 1 on fail.
+    @return {int} Exit code: 0 on pass/empty, 1 on fail, 2 on INCOMPLETE in `--json` mode.
     @throws {ReqError} Raised when `--prj-base` or configuration is invalid.
-    @satisfies SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-428, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-634, SRS-646, SRS-647, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703, SRS-783, SRS-785, SRS-786, SRS-792, SRS-793, SRS-794, SRS-795, SRS-796, SRS-812
+    @satisfies SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-428, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-634, SRS-646, SRS-647, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703, SRS-783, SRS-785, SRS-786, SRS-792, SRS-793, SRS-794, SRS-795, SRS-796, SRS-812, SRS-815, SRS-816
     """
     from .static_check import (
         STATIC_CHECK_EXT_TO_LANG,
@@ -5676,6 +5996,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     )
 
     project_base, src_dirs = _resolve_project_src_dirs(args)
+    as_json = bool(getattr(args, "as_json", False))
     sc_config = load_static_check_from_config(project_base)
     selection_dirs = list(src_dirs)
     tests_dir_rel: str | None = None
@@ -5719,17 +6040,40 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             continue
         filtered_files.append(filepath)
     files = filtered_files
-
-    # SRS-614..SRS-616: emit neutral NO_SOURCE_CODE_DETECTED payload ONLY when the
-    # unfiltered project contains zero supported source/test files.
-    if not files:
-        print(EMPTY_STATIC_CHECK_DIRECTIVE)
-        return 0
+    candidate_file_count = len(files)
 
     # Optional incremental filtering: --changed / --since <ref> and --lang <LANG>
     changed_only = bool(getattr(args, "changed", False))
     since_ref = getattr(args, "since", None)
     requested_langs_raw = getattr(args, "lang", None) or []
+
+    # Validate --lang up front so invalid language names fail consistently even when
+    # no candidate files exist, while keeping SRS-614 empty-project behavior intact.
+    allowed_langs_sorted: list[str] = []
+
+    # SRS-614..SRS-616: emit neutral NO_SOURCE_CODE_DETECTED payload ONLY when the
+    # unfiltered project contains zero supported source/test files.
+    if not files:
+        if as_json:
+            filters_payload = {
+                "changed": changed_only,
+                "since": since_ref,
+                "lang": [str(tok) for tok in requested_langs_raw],
+                "explicit_files": [],
+            }
+            payload, effective_exit = _build_static_check_json_payload(
+                command="static-check",
+                project_base=project_base,
+                filters=filters_payload,
+                candidate_file_count=0,
+                selected_file_count=0,
+                lang_states={},
+                reasons=["No supported source or test files detected in project."],
+            )
+            print(json.dumps(payload, indent=2))
+            return effective_exit
+        print(EMPTY_STATIC_CHECK_DIRECTIVE)
+        return 0
 
     if requested_langs_raw:
         from .static_check import STATIC_CHECK_LANG_CANONICAL
@@ -5740,24 +6084,68 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             if canonical is None:
                 raise ReqError(f"Error: unknown language '{tok}' for --lang.", 1)
             allowed_langs.add(canonical)
+        allowed_langs_sorted = sorted(allowed_langs)
         files = [
             fp
             for fp in files
             if STATIC_CHECK_EXT_TO_LANG.get(Path(fp).suffix.lower()) in allowed_langs
         ]
         if not files:
-            langs_display = ", ".join(sorted(allowed_langs))
+            langs_display = ", ".join(allowed_langs_sorted)
+            if as_json:
+                filters_payload = {
+                    "changed": changed_only,
+                    "since": since_ref,
+                    "lang": allowed_langs_sorted,
+                    "explicit_files": [],
+                }
+                payload, effective_exit = _build_static_check_json_payload(
+                    command="static-check",
+                    project_base=project_base,
+                    filters=filters_payload,
+                    candidate_file_count=candidate_file_count,
+                    selected_file_count=0,
+                    lang_states={},
+                    reasons=[f"No source files matched --lang filter ({langs_display})."],
+                )
+                print(json.dumps(payload, indent=2))
+                return effective_exit
             print(f"No source files matched --lang filter ({langs_display}).")
             return 0
+
+    filters_payload = {
+        "changed": changed_only,
+        "since": since_ref,
+        "lang": allowed_langs_sorted,
+        "explicit_files": [],
+    }
 
     incremental_mode = changed_only or (since_ref is not None)
     if incremental_mode:
         changed_paths = _collect_git_changed_files(project_base, since_ref=since_ref)
         files = [fp for fp in files if str(Path(fp).resolve()) in changed_paths]
         if not files:
+            if as_json:
+                payload, effective_exit = _build_static_check_json_payload(
+                    command="static-check",
+                    project_base=project_base,
+                    filters=filters_payload,
+                    candidate_file_count=candidate_file_count,
+                    selected_file_count=0,
+                    lang_states={},
+                    reasons=["No changed source files matched static-check selection."],
+                )
+                print(json.dumps(payload, indent=2))
+                return effective_exit
             print("No changed source files matched static-check selection.")
             return 0
-        return run_files_static_check_cmd(files, args)
+        return run_files_static_check_cmd(
+            files,
+            args,
+            _command_name="static-check",
+            _candidate_file_count=candidate_file_count,
+            _filters_override=filters_payload,
+        )
 
     # SRS-588: ordered, deduplicated qualifying scan roots (src-dir entries plus tests-dir).
     scan_roots: list[Path] = []
@@ -5784,11 +6172,11 @@ def run_project_static_check_cmd(args: Namespace) -> int:
 
     overall = 0
     warned_unavailable: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
-    dir_scan_entries: list[dict[str, Any]] = []
+    dir_scan_entries: list[tuple[str, dict[str, Any]]] = []
     seen_dir_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
-    crate_scan_entries: list[dict[str, Any]] = []
+    crate_scan_entries: list[tuple[str, dict[str, Any]]] = []
     seen_crate_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
-    config_scan_entries: list[dict[str, Any]] = []
+    config_scan_entries: list[tuple[str, dict[str, Any]]] = []
     seen_config_identities: set[tuple[str, str, str | None, tuple[str, ...]]] = set()
     config_scan_presence: dict[
         tuple[str, str, str | None, tuple[str, ...]], bool
@@ -5798,26 +6186,42 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     ] = {}
     fallback_order: list[tuple[str, str, str | None, tuple[str, ...]]] = []
 
+    lang_states: dict[str, dict[str, Any]] = {}
+    reasons: list[str] = []
+    selected_file_count = 0
+
     for filepath in files:
         lang = STATIC_CHECK_EXT_TO_LANG.get(Path(filepath).suffix.lower())
         if not lang:
             continue
+        selected_file_count += 1
         lang_cfg = sc_config.get(lang)
+        lang_state = _ensure_language_state(lang_states, lang, lang_cfg)
+        lang_state["selected_file_count"] += 1
         if not lang_cfg or lang_cfg.get("enabled") != "enable":
             vlog(f"Skipping {filepath}: static-check disabled for language '{lang}'")
             continue
         for lang_config in lang_cfg.get("checkers", []):
             identity = _static_check_entry_identity(lang, lang_config)
+            checker_spec = _format_static_check_entry_spec(lang_config)
             if not is_static_check_entry_available(lang_config, project_base):
+                _append_unique(lang_state["unavailable_checkers"], checker_spec)
                 if identity not in warned_unavailable:
                     warned_unavailable.add(identity)
                     cmd_name = str(lang_config.get("cmd", "")).strip()
-                    print(
-                        f"  Warning: skipping unavailable static checker '{cmd_name}' "
-                        f"for language '{lang}'.",
-                        file=sys.stderr,
-                    )
+                    if as_json:
+                        _append_unique(
+                            reasons,
+                            f"Unavailable static checker '{checker_spec or cmd_name}' for language '{lang}'.",
+                        )
+                    else:
+                        print(
+                            f"  Warning: skipping unavailable static checker '{cmd_name}' "
+                            f"for language '{lang}'.",
+                            file=sys.stderr,
+                        )
                 continue
+            _append_unique(lang_state["available_checkers"], checker_spec)
             # SRS-655 priority 1: scan-by-config (with missing-config batched fallback).
             if entry_config_scan_spec(lang_config) is not None:
                 if identity not in config_scan_presence:
@@ -5827,7 +6231,7 @@ def run_project_static_check_cmd(args: Namespace) -> int:
                 if config_scan_presence[identity]:
                     if identity not in seen_config_identities:
                         seen_config_identities.add(identity)
-                        config_scan_entries.append(lang_config)
+                        config_scan_entries.append((lang, lang_config))
                 else:
                     bucket = fallback_buckets.get(identity)
                     if bucket is None:
@@ -5844,52 +6248,68 @@ def run_project_static_check_cmd(args: Namespace) -> int:
             if entry_scan_by_crate(lang_config):
                 if identity not in seen_crate_identities:
                     seen_crate_identities.add(identity)
-                    crate_scan_entries.append(lang_config)
+                    crate_scan_entries.append((lang, lang_config))
                 continue
             # SRS-655 priority 3: scan-by-dir.
             if entry_scan_by_dir(lang_config) and qualifying_roots:
                 if identity not in seen_dir_identities:
                     seen_dir_identities.add(identity)
-                    dir_scan_entries.append(lang_config)
+                    dir_scan_entries.append((lang, lang_config))
                 continue
             # SRS-655 priority 4: per-file dispatch.
+            entry_records: list[dict[str, Any]] | None = [] if as_json else None
             rc = dispatch_static_check_for_file(
                 filepath,
                 lang_config,
                 report_commands=True,
                 project_base=project_base,
+                records=entry_records,
             )
+            if entry_records is not None:
+                _record_checker_invocations(lang_states, lang, lang_config, entry_records)
             if rc != 0:
                 overall = 1
 
     # SRS-796 execution order: per-file (above), then dir, crate, config, fallback.
-    for lang_config in dir_scan_entries:
+    for lang, lang_config in dir_scan_entries:
+        entry_records = [] if as_json else None
         rc = dispatch_static_check_for_directories(
             [str(root) for root in qualifying_roots],
             lang_config,
             report_commands=True,
             project_base=project_base,
             exclude_dirs=existing_fixture_roots,
+            records=entry_records,
         )
+        if entry_records is not None:
+            _record_checker_invocations(lang_states, lang, lang_config, entry_records)
         if rc != 0:
             overall = 1
 
-    for lang_config in crate_scan_entries:
+    for lang, lang_config in crate_scan_entries:
+        entry_records = [] if as_json else None
         rc = dispatch_static_check_for_crate(
             lang_config,
             report_commands=True,
             project_base=project_base,
             exclude_dirs=existing_fixture_roots,
+            records=entry_records,
         )
+        if entry_records is not None:
+            _record_checker_invocations(lang_states, lang, lang_config, entry_records)
         if rc != 0:
             overall = 1
 
-    for lang_config in config_scan_entries:
+    for lang, lang_config in config_scan_entries:
+        entry_records = [] if as_json else None
         rc = dispatch_static_check_config_file(
             lang_config,
             report_commands=True,
             project_base=project_base,
+            records=entry_records,
         )
+        if entry_records is not None:
+            _record_checker_invocations(lang_states, lang, lang_config, entry_records)
         if rc != 0:
             overall = 1
 
@@ -5902,19 +6322,42 @@ def run_project_static_check_cmd(args: Namespace) -> int:
         spec = entry_config_scan_spec(lang_config)
         config_file = str((spec or {}).get("config-file") or "tsconfig.json")
         cmd_name = str(lang_config.get("cmd", "")).strip()
-        print(
-            f"  Warning: static-check config file '{config_file}' not found for "
-            f"checker '{cmd_name}' in language '{lang}'; falling back to per-file scan.",
-            file=sys.stderr,
-        )
+        if as_json:
+            _append_unique(
+                reasons,
+                f"Config file '{config_file}' not found for '{cmd_name}' in language '{lang}'; fell back to per-file scan.",
+            )
+        else:
+            print(
+                f"  Warning: static-check config file '{config_file}' not found for "
+                f"checker '{cmd_name}' in language '{lang}'; falling back to per-file scan.",
+                file=sys.stderr,
+            )
+        entry_records = [] if as_json else None
         rc = dispatch_static_check_fallback_files(
             bucket["files"],
             lang_config,
             report_commands=True,
             project_base=project_base,
+            records=entry_records,
         )
+        if entry_records is not None:
+            _record_checker_invocations(lang_states, lang, lang_config, entry_records)
         if rc != 0:
             overall = 1
+
+    if as_json:
+        payload, effective_exit = _build_static_check_json_payload(
+            command="static-check",
+            project_base=project_base,
+            filters=filters_payload,
+            candidate_file_count=candidate_file_count,
+            selected_file_count=selected_file_count,
+            lang_states=lang_states,
+            reasons=reasons,
+        )
+        print(json.dumps(payload, indent=2))
+        return effective_exit
     return overall
 
 
@@ -6346,9 +6789,18 @@ def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
 def run_context(args: Namespace) -> int:
     """!
     @brief Execute `context`: print resolved dynamic project context without writing config.
-    @satisfies SRS-392, SRS-803
+    @details Resolves project/git roots, configured directories, detected languages,
+      guidelines, canonical docs, CLI version, normalized bundled prompts version, and
+      supported workflow protocol versions strictly read-only.
+    @param args {Namespace} Parsed CLI namespace requiring `--prj-base`.
+    @return {int} Process exit code 0.
+    @satisfies SRS-392, SRS-803, SRS-819
     """
-    from .srs_tools import build_project_context
+    from .srs_tools import (
+        SUPPORTED_WORKFLOW_PROTOCOLS,
+        build_project_context,
+        load_prompts_version,
+    )
 
     project_base = _require_prj_base(args)
     git_base_raw = getattr(args, "git_base", None)
@@ -6361,6 +6813,9 @@ def run_context(args: Namespace) -> int:
             cfg,
             templates_dir(),
             guidelines_dir(),
+            cli_version=load_package_version(),
+            prompts_version=load_prompts_version(),
+            workflow_protocols=SUPPORTED_WORKFLOW_PROTOCOLS,
         )
     except ProjectScanError as exc:
         raise ReqError(f"Error: {exc}", 1) from exc
@@ -6377,9 +6832,63 @@ def run_context(args: Namespace) -> int:
             "guidelines_dir",
             "languages",
             "source_file_count",
+            "cli_version",
+            "prompts_version",
+            "workflow_protocols",
         ):
             print(f"{key}: {payload[key]}")
     return 0
+
+
+def run_workflow_state(args: Namespace) -> int:
+    """!
+    @brief Execute `workflow-state`: print read-only Git workflow state and content hash.
+    @details Requires `--prj-base`, runs strictly read-only NUL-delimited Git porcelain
+      and HEAD probes plus deterministic length/NUL-framed SHA-256 content hashing over
+      contained non-ignored working-tree files, and fails closed outside Git.
+    @param args {Namespace} Parsed CLI namespace requiring `--prj-base`.
+    @return {int} Exit code 0 on success.
+    @throws {ReqError} Raised with exit code 1 when `--prj-base` is invalid or outside Git.
+    @satisfies SRS-396, SRS-817, SRS-818
+    """
+    from .workflow_state import collect_workflow_state, format_workflow_state_text
+
+    project_base = _require_prj_base(args)
+    try:
+        report = collect_workflow_state(project_base)
+    except ValueError as exc:
+        raise ReqError(f"Error: {exc}", 1) from exc
+    if getattr(args, "as_json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_workflow_state_text(report))
+    return 0
+
+
+def run_catalog_check(args: Namespace) -> int:
+    """!
+    @brief Execute `catalog-check`: validate a prompt/template catalog offline without writes.
+    @details Does not require `--prj-base`. Validates canonical prompts and templates,
+      dry-renders across all 7 providers in memory, emits schema-v1 JSON or text summary,
+      and returns exit code 0 when valid or 1 on validation errors.
+    @param args {Namespace} Parsed CLI namespace carrying `--source`, optional `--tag`, `--json`.
+    @return {int} Exit code 0 if `report['ok']` is True, 1 otherwise.
+    @satisfies SRS-820, SRS-821
+    """
+    from .catalog_check import format_catalog_check_text, validate_catalog
+
+    source_dir = Path(str(getattr(args, "source"))).expanduser()
+    tag = getattr(args, "tag", None)
+    report = validate_catalog(
+        source_dir,
+        tag=str(tag) if tag is not None else None,
+        cli_version=load_package_version(),
+    )
+    if getattr(args, "as_json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_catalog_check_text(report))
+    return 0 if report["ok"] else 1
 
 
 def run_init(args: Namespace) -> int:
@@ -6638,6 +7147,8 @@ _KNOWN_SUBCOMMAND_TOKENS = frozenset(
         "srs-diff",
         "impact",
         "srs-renumber",
+        "workflow-state",
+        "catalog-check",
     }
 )
 
@@ -6817,6 +7328,10 @@ def main(argv: list[str] | None = None) -> int:
                 return run_impact(args)
             elif command == "srs-renumber":
                 return run_srs_renumber(args)
+            elif command == "workflow-state":
+                return run_workflow_state(args)
+            elif command == "catalog-check":
+                return run_catalog_check(args)
             return 0
         # Implicit install flow: user-level only, never requires --prj-base (SRS-381, SRS-447).
         run(args)

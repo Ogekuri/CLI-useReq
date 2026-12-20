@@ -16,10 +16,12 @@ import json
 import os
 import re
 import subprocess  # nosec B404
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import __version__ as _PACKAGE_VERSION
 from .config_schema import normalize_relative_dir
 from .generate_markdown import (
     EXT_LANG_MAP,
@@ -83,6 +85,37 @@ _EXCLUDED_WALK_DIRS = frozenset(
         "tmp",
     }
 )
+
+SUPPORTED_WORKFLOW_PROTOCOLS: tuple[str, ...] = ("1",)
+"""! @brief Supported workflow protocol version tokens advertised by `context --json` (SRS-819)."""
+
+
+def load_prompts_version(prompts_version_file: Path | None = None) -> str:
+    """!
+    @brief Read and normalize the bundled prompts version from `prompts-version.txt`.
+    @details Reads `prompts_version_file` (defaulting to packaged
+      `resources/prompts-version.txt`) strictly read-only, strips surrounding whitespace
+      and any optional leading `v`/`V` prefix (e.g. `v0.41.1` -> `0.41.1`), and falls
+      back to `"unknown"` whenever the file is missing, unreadable, or empty.
+      Complexity: O(1). Side effects: none (read-only file read).
+    @param prompts_version_file {Path | None} Optional override path to `prompts-version.txt`.
+    @return {str} Normalized prompts version string, or `"unknown"` on fallback.
+    @satisfies SRS-819
+    """
+    target = (
+        prompts_version_file
+        if prompts_version_file is not None
+        else Path(__file__).resolve().parent / "resources" / "prompts-version.txt"
+    )
+    try:
+        raw = target.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return "unknown"
+    if not raw:
+        return "unknown"
+    if raw[0] in {"v", "V"} and len(raw) > 1:
+        raw = raw[1:].strip()
+    return raw or "unknown"
 
 
 @dataclass
@@ -1065,17 +1098,28 @@ def build_project_context(
     config: dict[str, Any],
     templates_path: Path,
     guidelines_path: Path,
+    *,
+    cli_version: str | None = None,
+    prompts_version: str | None = None,
+    workflow_protocols: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """!
     @brief Build dynamic resolved project context payload for global LLM skills.
-    @details Resolves git root (auto-detected if omitted), configured docs/src/tests paths, detected project programming languages, language-filtered guideline paths, and canonical documentation presence/line counts.
-    @param project_base Resolved project base directory.
-    @param git_base Optional explicit git base directory.
-    @param config Effective project configuration mapping (`docs-dir`, `src-dir`, `tests-dir`).
-    @param templates_path Packaged templates directory path.
-    @param guidelines_path Packaged guidelines directory path.
-    @return JSON-serializable context dictionary.
-    @satisfies SRS-803
+    @details Resolves git root (auto-detected if omitted), configured docs/src/tests paths,
+      detected project programming languages, language-filtered guideline paths, canonical
+      documentation presence/line counts, CLI version, normalized bundled prompts version,
+      and supported workflow protocol versions without mutating disk or bundled resources.
+      Complexity: O(N) over N source files. Side effects: none (read-only).
+    @param project_base {Path} Resolved project base directory.
+    @param git_base {Path | None} Optional explicit git base directory.
+    @param config {dict[str, Any]} Effective project configuration mapping (`docs-dir`, `src-dir`, `tests-dir`).
+    @param templates_path {Path} Packaged templates directory path.
+    @param guidelines_path {Path} Packaged guidelines directory path.
+    @param cli_version {str | None} Optional CLI version override; defaults to package `__version__`.
+    @param prompts_version {str | None} Optional prompts version override; defaults to `load_prompts_version()`.
+    @param workflow_protocols {Sequence[str] | None} Optional supported protocol list; defaults to `SUPPORTED_WORKFLOW_PROTOCOLS`.
+    @return {dict[str, Any]} JSON-serializable context dictionary.
+    @satisfies SRS-803, SRS-819
     """
     resolved_prj = project_base.resolve()
     resolved_git: str | None = str(git_base.resolve()) if git_base is not None else None
@@ -1170,6 +1214,16 @@ def build_project_context(
         else:
             docs_files[fname] = {"exists": False, "path": str(fpath), "lines": 0}
 
+    resolved_cli_version = cli_version if cli_version is not None else (_PACKAGE_VERSION or "unknown")
+    resolved_prompts_version = (
+        prompts_version if prompts_version is not None else load_prompts_version()
+    )
+    resolved_protocols = (
+        list(workflow_protocols)
+        if workflow_protocols is not None
+        else list(SUPPORTED_WORKFLOW_PROTOCOLS)
+    )
+
     return {
         "prj_base": str(resolved_prj),
         "git_base": resolved_git,
@@ -1184,6 +1238,9 @@ def build_project_context(
         "guidelines_files": relevant_guidelines,
         "docs_files": docs_files,
         "source_file_count": len(src_files),
+        "cli_version": resolved_cli_version,
+        "prompts_version": resolved_prompts_version,
+        "workflow_protocols": resolved_protocols,
     }
 
 
