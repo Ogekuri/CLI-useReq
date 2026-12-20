@@ -3834,7 +3834,10 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         self.assertEqual(result, expected)
 
     def test_load_static_check_returns_defaults_when_no_config_file(self) -> None:
-        """SRS-424/SRS-771/SRS-798: missing .usereq.conf resolves and persists defaults."""
+        """!
+        @brief SRS-424/SRS-771/SRS-797/SRS-798: missing .usereq.conf resolves defaults strictly in memory.
+        @satisfies SRS-424, SRS-771, SRS-797, SRS-798
+        """
         from usereq.cli import DEFAULT_STATIC_CHECK, load_static_check_from_config
 
         expected = {
@@ -3844,12 +3847,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         # No .usereq.conf written in setUp for this test
         result = load_static_check_from_config(self.tmp)
         self.assertEqual(result, expected)
-        self.assertTrue(self.config_path.is_file())
-        stored = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.assertEqual(stored["docs-dir"], "usereq/docs")
-        self.assertEqual(stored["tests-dir"], "tests")
-        self.assertEqual(stored["src-dir"], ["src"])
-        self.assertEqual(stored["static-check"], expected)
+        self.assertFalse(self.config_path.exists())
 
     def test_enable_static_check_deduplicates_identical_entries_same_invocation(
         self,

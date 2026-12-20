@@ -77,7 +77,7 @@ from .cli import main
 
 ---
 
-# cli.py | Python | 6579L | 210 symbols | 52 imports | 297 comments
+# cli.py | Python | 6561L | 209 symbols | 52 imports | 296 comments
 > Path: `src/usereq/cli.py`
 - @brief CLI entry point implementing the useReq initialization flow.
 - @details Handles argument parsing, configuration management, and execution of useReq commands.
@@ -612,24 +612,25 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @return {dict[str, dict[str, Any]]} Complete per-language static-check mapping.
 - @satisfies SRS-424, SRS-781, SRS-791
 
-### fn `def _sync_project_payload(project_base: Path, *, raw: dict[str, Any] | None = None,) -> dict[str, Any]` `priv` (L2363-2421)
-- @brief Read `<prj-base>/.usereq.conf` and persist any missing hardcoded defaults.
-- @details Validates existing JSON/object structure via `_read_project_payload` (exit 11 on malformed JSON, SRS-790) and validates any stored `"static-check"` section via `validate_static_check_config` (exit 1 on SRS-781/SRS-782 violations) BEFORE writing so invalid files are never mutated (SRS-799). When the file already exists and every canonical project parameter and `static-check` language field is present, returns the stored mapping without rewriting disk (SRS-799). Otherwise fills only missing defaults while preserving all pre-existing values and unknown top-level keys (SRS-789) and writes atomically with trailing `\n` (SRS-387, SRS-531, SRS-771, SRS-787, SRS-798). Complexity: O(K + L + E). Side effects: at most one atomic write when defaults are absent.
+### fn `def _sync_project_payload(project_base: Path, *, raw: dict[str, Any] | None = None, persist: bool = False,) -> dict[str, Any]` `priv` (L2363-2426)
+- @brief Resolve `<prj-base>/.usereq.conf` with missing defaults strictly in memory by default.
+- @details Validates existing JSON/object structure via `_read_project_payload` (exit 11 on malformed JSON or non-object root, SRS-790, SRS-799) and validates any stored `"static-check"` section via `validate_static_check_config` (exit 1 on SRS-781/SRS-782 violations) BEFORE resolving or writing so invalid files are never mutated (SRS-799). Resolves missing canonical defaults strictly in memory while preserving pre-existing values and unknown top-level keys (SRS-771, SRS-789, SRS-798). Only when `persist` is explicitly True and the file is absent or missing canonical defaults does it write atomically with trailing `\n` (SRS-387, SRS-531, SRS-787). Complexity: O(K + L + E). Side effects: none when `persist` is False; at most one atomic write when `persist` is True.
 - @param project_base {Path} Absolute project base resolved from `--prj-base`.
 - @param raw {Optional[dict[str, Any]]} Pre-read raw payload when already loaded by caller.
+- @param persist {bool} When True, persist missing defaults back to disk (default False).
 - @return {dict[str, Any]} Complete project payload including all canonical keys.
-- @throws {ReqError} Exit 11 on invalid JSON/write error; exit 1 on `static-check` schema error.
+- @throws {ReqError} Exit 11 on invalid JSON/non-object/write error; exit 1 on `static-check` schema error.
 - @satisfies SRS-310, SRS-387, SRS-531, SRS-768, SRS-771, SRS-781, SRS-782, SRS-787, SRS-789, SRS-790, SRS-791, SRS-798, SRS-799
 
-### fn `def load_full_config(project_base: Path) -> dict` (L2424-2437)
-- @brief Load ALL parameters stored in `<prj-base>/.usereq.conf`, backfilling missing defaults.
-- @details Reads `<project_base>/.usereq.conf`, validates stored structure, persists any missing hardcoded project defaults without altering pre-existing values or rewriting complete files (SRS-771, SRS-798, SRS-799), and returns the full dictionary including unknown keys (SRS-310, SRS-789). Complexity: O(K + L + E). Side effects: at most one atomic write when defaults are missing.
+### fn `def load_full_config(project_base: Path) -> dict` (L2429-2442)
+- @brief Load ALL parameters from `<prj-base>/.usereq.conf` strictly read-only in memory.
+- @details Reads `<project_base>/.usereq.conf`, validates JSON/object structure and any stored `static-check` section, resolves missing hardcoded project defaults in memory without creating or rewriting `<prj-base>/.usereq.conf` (SRS-771, SRS-798, SRS-799), and returns the full dictionary including unknown keys (SRS-310, SRS-789). Complexity: O(K + L + E). Side effects: none (read-only).
 - @param project_base {Path} Absolute project base resolved from `--prj-base`.
-- @return {dict} Full dictionary of every key-value pair in `<project_base>/.usereq.conf`.
-- @throws {ReqError} Exit 11 on invalid JSON/non-object/write failure; exit 1 on `static-check` schema error.
+- @return {dict} Full dictionary of resolved project parameters and unknown keys.
+- @throws {ReqError} Exit 11 on invalid JSON/non-object; exit 1 on `static-check` schema error.
 - @satisfies SRS-310, SRS-768, SRS-771, SRS-789, SRS-798, SRS-799
 
-### fn `def save_config(project_base: Path, doc_dir_value: str, test_dir_value: str, src_dir_values: list[str], static_check_config: dict | None = None, providers: list[str] | None = None,) -> None` (L2440-2479)
+### fn `def save_config(project_base: Path, doc_dir_value: str, test_dir_value: str, src_dir_values: list[str], static_check_config: dict | None = None, providers: list[str] | None = None,) -> None` (L2445-2484)
 - @brief Persist directory and static-check parameters in the project-local configuration file.
 - @details Read-modify-write of `<prj-base>/.usereq.conf`: replaces `docs-dir`, `tests-dir`, `src-dir`, and `static-check` (when supplied), preserves every other stored project-scoped key and unknown key, and persists all canonical project defaults including all 20 `static-check` languages without omitting default-equal values (SRS-768, SRS-769, SRS-770, SRS-798). `providers` (when truthy) is written to `~/.config/cli-usereq/config.json`. `--prj-base` and `--git-base` are never written (SRS-394). Complexity: O(K + L + E). Side effects: atomic configuration file write(s).
 - @param project_base {Path} Absolute project base resolved from `--prj-base`.
@@ -642,7 +643,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws ReqError If a configuration file holds invalid JSON or the atomic write fails.
 - @satisfies SRS-279, SRS-288, SRS-394, SRS-768, SRS-769, SRS-770, SRS-798
 
-### fn `def update_directory_config(project_base: Path, docs_dir_value: str | None = None, tests_dir_value: str | None = None, src_dir_values: list[str] | None = None,) -> None` (L2482-2511)
+### fn `def update_directory_config(project_base: Path, docs_dir_value: str | None = None, tests_dir_value: str | None = None, src_dir_values: list[str] | None = None,) -> None` (L2487-2516)
 - @brief Persist one or more directory configuration keys while preserving unrelated keys.
 - @details Loads the existing raw payload of `<prj-base>/.usereq.conf` when present, replaces only the supplied directory keys, fills missing canonical project defaults, and atomically writes the complete project configuration without omitting default-equal values (SRS-394, SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-798). Complexity: O(K + L + E). Side effects: atomic project-local file write.
 - @param project_base {Path} Absolute project base resolved from `--prj-base`.
@@ -653,24 +654,24 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws ReqError If the project-local configuration file holds invalid JSON or the atomic write fails.
 - @satisfies SRS-394, SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-798
 
-### fn `def load_config(project_base: Path | None) -> dict[str, str | list[str]]` (L2514-2567)
-- @brief Loads directory parameters from the project-local configuration file.
-- @details Reads `<prj-base>/.usereq.conf`; when `project_base` is None, every key falls back to its in-memory default (`usereq/docs`, `tests`, `src`) (SRS-359, SRS-361, SRS-362). When `project_base` is provided, validates present directory values first so invalid files fail with `ReqError` exit 11 without mutation (SRS-799), then persists any missing hardcoded project defaults into `<prj-base>/.usereq.conf` without altering pre-existing values (SRS-771, SRS-798). Present values are normalized via `normalize_relative_dir` (SRS-788). Project-scoped keys are never read from the user-global file (SRS-388) and `--prj-base`/`--git-base` are never read from any file (SRS-394). Complexity: O(K + L + E + s). Side effects: filesystem read and at most one atomic write when defaults are missing.
+### fn `def load_config(project_base: Path | None) -> dict[str, str | list[str]]` (L2519-2571)
+- @brief Load directory parameters from `<prj-base>/.usereq.conf` strictly read-only in memory.
+- @details Reads `<prj-base>/.usereq.conf`; when `project_base` is None or the file/keys are absent, resolves missing keys strictly in memory to defaults (`usereq/docs`, `tests`, `src`) without creating or mutating `<prj-base>/.usereq.conf` (SRS-359, SRS-361, SRS-362, SRS-771, SRS-798, SRS-799). Rejects invalid JSON, non-object root payloads, or invalid directory values with `ReqError` exit 11 without mutating disk. Present values are normalized via `normalize_relative_dir` (SRS-788). Project-scoped keys are never read from the user-global file (SRS-388) and `--prj-base`/`--git-base` are never read from any file (SRS-394). Complexity: O(K + L + E + s). Side effects: none (read-only).
 - @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or None when the caller carries no project context.
 - @return {dict[str, str | list[str]]} Normalized `docs-dir`, `tests-dir`, and `src-dir`.
 - @throws {ReqError} Exit 11 if the project-local file or any directory value is invalid.
 - @satisfies SRS-359, SRS-361, SRS-362, SRS-388, SRS-394, SRS-771, SRS-788, SRS-798, SRS-799
 
-### fn `def load_static_check_from_config(project_base: Path | None = None, *, persist_missing: bool = True,) -> dict` (L2570-2609)
-- @brief Load the effective `"static-check"` overlay merged over packaged defaults.
-- @details Reads `<prj-base>/.usereq.conf` through `_read_project_payload` so malformed JSON or non-object files raise `ReqError` with exit code 11 without mutation (SRS-790, SRS-799). Seeds from `default_static_check_map()` (all 20 packaged defaults, SRS-424) and overlays each stored per-language entry validated through `validate_static_check_config` (SRS-781, SRS-782): an omitted `"checkers"` inherits the language's packaged default and an omitted `"enabled"` derives `"enable"` if non-empty else `"disable"` (SRS-791). When `project_base` is provided and `persist_missing` is True, backfills any missing project defaults (including absent file or absent canonical languages) into `<prj-base>/.usereq.conf` without altering pre-existing values (SRS-771, SRS-798, SRS-799). The user-global file is never consulted (SRS-388). Complexity: O(L + E). Side effects: filesystem read and at most one atomic write when `persist_missing` is True and defaults are missing.
+### fn `def load_static_check_from_config(project_base: Path | None = None, *, persist_missing: bool = False,) -> dict` (L2574-2611)
+- @brief Load the effective `"static-check"` overlay merged over packaged defaults in memory.
+- @details Reads `<prj-base>/.usereq.conf` through `_read_project_payload` so malformed JSON or non-object files raise `ReqError` with exit code 11 without mutation (SRS-790, SRS-799). Seeds from `default_static_check_map()` (all 20 packaged defaults, SRS-424) and overlays each stored per-language entry validated through `validate_static_check_config` (SRS-781, SRS-782): an omitted `"checkers"` inherits the language's packaged default and an omitted `"enabled"` derives `"enable"` if non-empty else `"disable"` (SRS-791). Strictly read-only by default (`persist_missing=False`, SRS-771, SRS-798, SRS-799); never creates or rewrites `<prj-base>/.usereq.conf` unless a caller explicitly passes `persist_missing=True`. The user-global file is never consulted (SRS-388). Complexity: O(L + E). Side effects: none by default.
 - @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or None when no project context exists (`audit` without `--prj-base`).
-- @param persist_missing {bool} When True and `project_base` is provided, persist missing project defaults back to `<prj-base>/.usereq.conf`.
+- @param persist_missing {bool} When True and `project_base` is provided, explicitly persist missing project defaults back to `<prj-base>/.usereq.conf` (default False).
 - @return {dict} Effective mapping of canonical language name to `{"enabled": "enable"|"disable", "checkers": list[dict]}`.
 - @throws {ReqError} Exit 11 on invalid JSON/non-object file (SRS-790); exit 1 on SRS-781/SRS-782 schema violations.
 - @satisfies SRS-388, SRS-424, SRS-771, SRS-781, SRS-782, SRS-790, SRS-791, SRS-798, SRS-799
 
-### fn `def _static_check_entry_identity(canonical_lang: str, entry: Mapping[str, Any]) -> tuple[str, str, str | None, tuple[str, ...]]` `priv` (L2612-2633)
+### fn `def _static_check_entry_identity(canonical_lang: str, entry: Mapping[str, Any]) -> tuple[str, str, str | None, tuple[str, ...]]` `priv` (L2614-2635)
 - @brief Build the canonical identity tuple for one static-check entry.
 - @details Identity is defined strictly by language, module, cmd, and params. Unknown/additional keys in ``entry`` are ignored; ``params`` is normalized to a tuple preserving order, and non-list params are treated as empty.
 - @param canonical_lang Canonical language key that owns the entry.
@@ -678,29 +679,21 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @return Tuple ``(canonical_lang, module, cmd, params_tuple)``.
 - @satisfies SRS-301
 
-### fn `def _backfill_missing_global_defaults(config_path: Path, payload: dict | None) -> None` `priv` (L2636-2671)
-- @brief Persist missing global-scoped defaults without altering valid pre-existing values.
-- @details Writes `~/.config/cli-usereq/config.json` atomically with trailing `\n` when the file is absent or lacks any canonical global key (`providers`, `auto-install`), keeping pre-existing valid values intact and skipping rewrites when every canonical global key is already present or when a stored canonical value fails type validation (SRS-387, SRS-531, SRS-787, SRS-798, SRS-799). Complexity: O(P) over P stored providers. Side effects: at most one atomic user-global configuration file write.
-- @param config_path {Path} Absolute user-global configuration file path.
-- @param payload {Optional[dict]} Parsed JSON object when the file exists, or None if absent.
-- @return {None} Function return value.
-- @satisfies SRS-387, SRS-531, SRS-787, SRS-798, SRS-799
-
-### fn `def load_persisted_providers() -> list[str]` (L2674-2719)
-- @brief Load persisted provider names from the user-global configuration file.
-- @details Reads the ``"providers"`` key from `~/.config/cli-usereq/config.json` (SRS-064, SRS-279). When the file is absent or is a valid JSON object omitting any canonical global key (`providers`, `auto-install`), persists missing hardcoded defaults atomically without altering pre-existing valid values or unreadable/invalid files (SRS-387, SRS-531, SRS-787, SRS-798, SRS-799). When every canonical global key is already present, the file is never rewritten (SRS-799). Foreign entries (non-string values or unknown provider names) are dropped with one English stderr warning each; returns `[]` on any read or parse error rather than raising. Complexity: O(P) over P stored provider tokens. Side effects: at most one atomic write when global defaults are missing.
-- @return {list[str]} List of valid provider names; empty list if key is missing, config is unreadable, or no persisted entry is a valid provider name.
+### fn `def load_persisted_providers() -> list[str]` (L2638-2678)
+- @brief Load persisted provider names from `~/.config/cli-usereq/config.json` strictly read-only.
+- @details Reads the ``"providers"`` key from `~/.config/cli-usereq/config.json` strictly in memory without ever creating or rewriting the global configuration file (SRS-064, SRS-279, SRS-529, SRS-798, SRS-799). Foreign entries (non-string values or unknown provider names) are dropped with one English stderr warning each; returns `[]` on any read or parse error rather than raising. Complexity: O(P) over P stored provider tokens. Side effects: none (read-only; optional stderr warnings for invalid entries).
+- @return {list[str]} List of valid provider names; empty list if file or key is missing, config is unreadable/invalid, or no persisted entry is a valid provider name.
 - @see SRS-279, SRS-064, SRS-416, SRS-419
-- @satisfies SRS-064, SRS-279, SRS-798, SRS-799
+- @satisfies SRS-064, SRS-279, SRS-529, SRS-798, SRS-799
 
-### fn `def _read_config_payload() -> dict` `priv` (L2722-2741)
+### fn `def _read_config_payload() -> dict` `priv` (L2681-2706)
 - @brief Read the raw user-global configuration payload without key filtering.
-- @details Single read path for global-scoped configuration commands performing read-modify-write updates (SRS-279, SRS-288, SRS-387, SRS-413, SRS-420). Only `providers` and `auto-install` are global-scoped (SRS-774).
-- @return {dict} Raw JSON dictionary; empty dict when the file is absent or is not an object.
-- @throws {ReqError} Raised when the file exists but holds invalid JSON (exit code 11).
-- @satisfies SRS-288, SRS-387
+- @details Single read path for global-scoped configuration commands performing read-modify-write updates (SRS-279, SRS-288, SRS-387, SRS-413, SRS-420, SRS-799). Only `providers` and `auto-install` are global-scoped (SRS-774).
+- @return {dict} Raw JSON dictionary; empty dict when the file is absent.
+- @throws {ReqError} Raised when the file exists but holds invalid JSON or a non-object root payload (exit code 11, SRS-799).
+- @satisfies SRS-288, SRS-387, SRS-799
 
-### fn `def _write_config_payload(payload: dict) -> None` `priv` (L2744-2768)
+### fn `def _write_config_payload(payload: dict) -> None` `priv` (L2709-2733)
 - @brief Write the user-global configuration payload filtered to global-scoped keys.
 - @details Creates missing parent directories on first write (SRS-387), always persists all canonical global keys (`providers` defaulting to `[]` and `auto-install` defaulting to `DEFAULT_AUTO_INSTALL` when absent), writes atomically with trailing `\n` via `config_cli.write_config` (SRS-531, SRS-787), never writes `--prj-base`/`--git-base` (SRS-394), and drops every project-scoped key (SRS-288, SRS-769, SRS-798). Complexity: O(P) over P providers. Side effects: atomic user-global config file write.
 - @param payload {dict} Full payload; only `GLOBAL_CONFIG_KEYS` entries are written.
@@ -708,7 +701,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Exit 11 if the atomic write fails.
 - @satisfies SRS-288, SRS-387, SRS-394, SRS-420, SRS-531, SRS-769, SRS-787, SRS-798
 
-### fn `def _read_project_payload(project_base: Path) -> dict` `priv` (L2771-2797)
+### fn `def _read_project_payload(project_base: Path) -> dict` `priv` (L2736-2762)
 - @brief Read the raw project-local configuration payload without key filtering.
 - @details Single read path for project-scoped configuration commands performing read-modify-write updates (SRS-310, SRS-398, SRS-399, SRS-400, SRS-401, SRS-414).
 - @param project_base {Path} Absolute project base resolved from `--prj-base`.
@@ -716,7 +709,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Raised when the file holds invalid JSON or is not a JSON object (exit code 11).
 - @satisfies SRS-310, SRS-768, SRS-771
 
-### fn `def _write_project_payload(project_base: Path, payload: dict) -> None` `priv` (L2800-2819)
+### fn `def _write_project_payload(project_base: Path, payload: dict) -> None` `priv` (L2765-2784)
 - @brief Write the complete project-local configuration payload with all canonical defaults.
 - @details Delegates to `config_cli.write_project_config`: persists all canonical project defaults without omitting default-equal values or deleting the file (SRS-768, SRS-770, SRS-798), preserves unknown keys (SRS-789), and never persists `--prj-base`/`--git-base` (SRS-394).
 - @param project_base {Path} Absolute project base resolved from `--prj-base`.
@@ -725,13 +718,13 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Raised when the existing file is unreadable or the atomic write fails (exit code 11); the original file is preserved.
 - @satisfies SRS-394, SRS-768, SRS-769, SRS-770, SRS-789, SRS-798
 
-### fn `def load_auto_install_enabled() -> bool` (L2822-2845)
-- @brief Resolve the persisted auto-install flag with enabled default.
-- @details `auto-install` defaults to enabled; unreadable or invalid configuration falls back to the default without mutation (SRS-420, SRS-421, SRS-799). When the global config file is absent or omits canonical global keys, missing hardcoded defaults are persisted atomically while preserving pre-existing valid values (SRS-798, SRS-799). Complexity: O(P) over P stored providers. Side effects: at most one atomic write when global defaults are missing.
+### fn `def load_auto_install_enabled() -> bool` (L2787-2806)
+- @brief Resolve the persisted auto-install flag strictly read-only with enabled default.
+- @details `auto-install` defaults to enabled; absent, unreadable, or invalid configuration falls back to the in-memory default without ever creating or mutating `~/.config/cli-usereq/config.json` (SRS-420, SRS-421, SRS-529, SRS-798, SRS-799). Complexity: O(1). Side effects: none (read-only).
 - @return {bool} True unless the configuration stores exactly `false`.
-- @satisfies SRS-420, SRS-421, SRS-798, SRS-799
+- @satisfies SRS-420, SRS-421, SRS-529, SRS-798, SRS-799
 
-### fn `def apply_enabled_providers(names: list[str]) -> None` (L2848-2875)
+### fn `def apply_enabled_providers(names: list[str]) -> None` (L2809-2836)
 - @brief Persist ``--enable PROVIDER`` names replacing the named providers' entries.
 - @details Validates every token through `validate_provider_name` (SRS-275, SRS-278), removes all previously persisted entries of the named providers, appends the new names deduplicated in CLI order, and preserves every other provider (SRS-279). No artifact is installed (SRS-276).
 - @param names {list[str]} Raw provider name tokens in CLI order.
@@ -739,7 +732,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Raised on invalid provider tokens with exit code 1 (SRS-278).
 - @satisfies SRS-275, SRS-276, SRS-278, SRS-279
 
-### fn `def apply_disabled_providers(names: list[str]) -> None` (L2878-2902)
+### fn `def apply_disabled_providers(names: list[str]) -> None` (L2839-2863)
 - @brief Remove the named providers from the persisted `"providers"` array.
 - @details Removes every persisted entry of each named provider; absent entries leave the stored list unchanged; when emptied, persists `"providers": []` rather than removing the key (SRS-413, SRS-798). Complexity: O(P). Side effects: atomic user-global config write.
 - @param names {list[str]} Provider names supplied via `--disable`.
@@ -747,7 +740,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Raised on unknown provider tokens with exit code 1 (SRS-422).
 - @satisfies SRS-413, SRS-422, SRS-798
 
-### fn `def apply_enable_static_check_specs(project_base: Path, specs: list[str]) -> None` (L2905-2953)
+### fn `def apply_enable_static_check_specs(project_base: Path, specs: list[str]) -> None` (L2866-2914)
 - @brief Persist `--enable-static-check` entries merged onto effective defaults and overrides.
 - @details Parses each SPEC (SRS-260), deduplicates within the invocation (SRS-251), validates Command executables (SRS-250, SRS-671), loads effective merged defaults plus stored overrides via `load_static_check_from_config(..., persist_missing=False)` (SRS-424, SRS-781, SRS-782), forces each target language `"enabled"` to `"enable"`, appends only non-duplicate `(language, module, cmd, params)` tuples (SRS-301), preserves unrelated keys (SRS-401, SRS-789), and persists the complete project configuration (including all 20 canonical languages and missing project defaults) to `<prj-base>/.usereq.conf` in one atomic write (SRS-248, SRS-768, SRS-770, SRS-798). Complexity: O(S + L + E). Side effects: one atomic project-local config write.
 - @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
@@ -756,7 +749,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Exit 1 on invalid language/module, missing executable, or schema error; exit 11 on malformed `.usereq.conf`.
 - @satisfies SRS-248, SRS-250, SRS-251, SRS-301, SRS-415, SRS-768, SRS-769, SRS-770, SRS-772, SRS-781, SRS-798
 
-### fn `def apply_disable_static_check_specs(project_base: Path, specs: list[str]) -> None` (L2956-3014)
+### fn `def apply_disable_static_check_specs(project_base: Path, specs: list[str]) -> None` (L2917-2975)
 - @brief Disable static-check languages or remove specific checker entries.
 - @details Validates every SPEC before mutating storage (SRS-422). Loads effective merged defaults plus stored overrides via `load_static_check_from_config(..., persist_missing=False)` (SRS-424, SRS-781). Bare `LANG` sets the language object to `{"enabled": "disable", "checkers": []}`; `LANG=SPEC` removes matching identity tuples and sets `"enabled"` to `"disable"` when the language's `"checkers"` list becomes empty (SRS-414). Writes through `_write_project_payload` so the complete project configuration (all 20 languages, missing project defaults, and preserved unrelated/unknown keys) is persisted atomically (SRS-401, SRS-768, SRS-769, SRS-770, SRS-789, SRS-798). Complexity: O(S + L + E). Side effects: one atomic project-local config write.
 - @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
@@ -765,7 +758,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Exit 1 on unknown language/module or schema violation; exit 11 on malformed `.usereq.conf`.
 - @satisfies SRS-414, SRS-415, SRS-422, SRS-424, SRS-768, SRS-769, SRS-770, SRS-772, SRS-781, SRS-798
 
-### fn `def apply_reset_static_check(project_base: Path) -> None` (L3017-3036)
+### fn `def apply_reset_static_check(project_base: Path) -> None` (L2978-2997)
 - @brief Reset all static-check language configurations in `<prj-base>/.usereq.conf` to packaged defaults.
 - @details Reads `<prj-base>/.usereq.conf` (empty dict if absent; exit 11 on malformed JSON without mutation, SRS-790, SRS-799), replaces the entire `"static-check"` section with `default_static_check_map()` covering all 20 canonical languages with `"enabled": "enable"` and packaged default `"checkers"` (SRS-424, SRS-742), preserves pre-existing non-`static-check` keys (`docs-dir`, `tests-dir`, `src-dir`, and unknown keys, SRS-743, SRS-789), and persists the complete project configuration including missing canonical project defaults atomically with trailing `\n` (SRS-744, SRS-768, SRS-770, SRS-787, SRS-798). Complexity: O(K + L + E). Side effects: one atomic project-local config write.
 - @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
@@ -773,7 +766,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Exit 11 on malformed `.usereq.conf` or atomic write failure.
 - @satisfies SRS-415, SRS-424, SRS-741, SRS-742, SRS-743, SRS-744, SRS-768, SRS-769, SRS-770, SRS-772, SRS-787, SRS-789, SRS-798
 
-### fn `def apply_auto_install_config(enabled: bool) -> None` (L3039-3053)
+### fn `def apply_auto_install_config(enabled: bool) -> None` (L3000-3014)
 - @brief Persist the auto-install enabled flag in the user-global configuration file.
 - @details Read-modify-write of `~/.config/cli-usereq/config.json` preserving all unrelated global-scoped keys and persisting missing canonical global defaults (SRS-288, SRS-420, SRS-798). Complexity: O(P) over P stored providers. Side effects: one atomic global configuration write.
 - @param enabled {bool} Value persisted under `"auto-install"`.
@@ -781,13 +774,13 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Exit 11 if the global config is invalid JSON or cannot be written.
 - @satisfies SRS-288, SRS-420, SRS-798
 
-### fn `def _is_provider_config_command(args: Namespace) -> bool` `priv` (L3056-3074)
+### fn `def _is_provider_config_command(args: Namespace) -> bool` `priv` (L3017-3035)
 - @brief Check if args request a provider, static-check, or auto-install configuration command.
 - @details Provider and auto-install configuration commands only update `~/.config/cli-usereq/config.json`; static-check configuration commands update `<prj-base>/.usereq.conf` and never install artifacts (SRS-276, SRS-413, SRS-414, SRS-415, SRS-420, SRS-741..SRS-744, SRS-769). Complexity: O(1). Side effects: none.
 - @param args {Namespace} Parsed CLI namespace.
 - @return {bool} True when any configuration flag is present.
 
-### fn `def run_config_commands(args: Namespace) -> None` (L3077-3111)
+### fn `def run_config_commands(args: Namespace) -> None` (L3038-3072)
 - @brief Apply every provider, static-check, and auto-install configuration command.
 - @details Application order: `--enable`, `--disable`, `--enable-static-check`, `--disable-static-check`, `--reset-static-check`, `--enable-auto-install`, `--disable-auto-install`; each step persists immediately (SRS-275, SRS-413, SRS-414, SRS-420, SRS-741..SRS-744). The static-check steps resolve the mandatory `--prj-base` before any mutation and write `<prj-base>/.usereq.conf` (SRS-415, SRS-772). Complexity: O(P + S + L + E). Side effects: updates global or project config.
 - @param args {Namespace} Parsed CLI namespace carrying the configuration flag values.
@@ -795,38 +788,38 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} If a static-check flag is present and `--prj-base` is absent or invalid.
 - @satisfies SRS-275, SRS-276, SRS-413, SRS-414, SRS-415, SRS-420, SRS-741, SRS-742, SRS-743, SRS-744, SRS-772
 
-### fn `def _non_symlink_regular_files(directory: Path) -> list[Path]` `priv` (L3114-3134)
+### fn `def _non_symlink_regular_files(directory: Path) -> list[Path]` `priv` (L3075-3095)
 - @brief List non-hidden regular files in one directory without following symbolic links.
 - @details Scans ``directory`` with ``os.scandir`` and ``follow_symlinks=False`` so symbolic-link entries are never followed or resolved: symlinked files, symlinked subdirectories, and broken links are excluded, and only entries whose own inode is a regular file are kept (SRS-504). Hidden names starting with ``.`` are excluded. When ``directory`` is itself a symbolic link or is absent, returns an empty list so callers apply their absent-directory fallback instead of reading through the link.
 - @param directory {Path} Absolute directory to enumerate.
 - @return {list[Path]} Sorted paths of non-symlink regular files.
 - @satisfies SRS-504
 
-### fn `def generate_guidelines_file_list() -> str` (L3137-3155)
+### fn `def generate_guidelines_file_list() -> str` (L3098-3116)
 - @brief Build the `%%GUIDELINES_FILES%%` substitution payload from GUIDELINES_DIR.
 - @details Enumerates non-hidden non-symlink regular files in :func:`guidelines_dir` (packaged `resources/guidelines` of the running installation, SRS-360) in deterministic sorted order without following symbolic links (SRS-504) and renders each as a backticked home-relative path (SRS-402). When the directory is absent, symlinked, or empty, renders the home-relative directory itself with a trailing slash.
 - @return {str} Comma-separated backticked home-relative paths, or the directory fallback.
 - @satisfies SRS-403, SRS-504
 
-### fn `def generate_guidelines_file_names() -> list[str]` (L3158-3170)
+### fn `def generate_guidelines_file_names() -> list[str]` (L3119-3131)
 - @brief List the bare guideline file names reported after installation.
 - @details Returns one bare file name per non-hidden non-symlink regular file in :func:`guidelines_dir` (packaged `resources/guidelines` of the running installation) without following symbolic links (SRS-504, SRS-516); names carry no directory components, and an absent, symlinked, or empty directory yields an empty list.
 - @return {list[str]} Bare guideline file names in deterministic sorted order.
 - @satisfies SRS-360, SRS-513, SRS-516
 
-### fn `def generate_templates_file_names() -> list[str]` (L3173-3183)
+### fn `def generate_templates_file_names() -> list[str]` (L3134-3144)
 - @brief List the bare template file names reported after installation.
 - @details Returns one bare file name per non-hidden non-symlink regular file in :func:`templates_dir` (packaged `resources/templates` of the running installation) without following symbolic links (SRS-516); names carry no directory components, and an absent, symlinked, or empty directory yields an empty list.
 - @return {list[str]} Bare template file names in deterministic sorted order.
 - @satisfies SRS-498, SRS-514, SRS-516
 
-### fn `def _print_resource_report() -> None` `priv` (L3186-3205)
+### fn `def _print_resource_report() -> None` `priv` (L3147-3166)
 - @brief Print the compact post-installation packaged-resource report.
 - @details Prints the home-relative lexical guidelines directory path ending with `/`, then one comma-separated line of bare guideline file names (SRS-513), then the home-relative lexical templates directory path ending with `/`, then one comma-separated line of bare template file names (SRS-514). Every printed path is composed lexically without resolving symbolic links (SRS-515); an empty enumeration emits no file-name line (SRS-516).
 - @return {None} Function return value.
 - @satisfies SRS-513, SRS-514, SRS-515, SRS-516
 
-### fn `def ensure_relative(value: str, name: str, code: int) -> None` (L3208-3221)
+### fn `def ensure_relative(value: str, name: str, code: int) -> None` (L3169-3182)
 - @brief Validates that the path is not absolute and raises an error otherwise.
 - @details Implements the ensure_relative function behavior with deterministic control flow.
 - @param value Input parameter `value`.
@@ -834,21 +827,21 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @param code Input parameter `code`.
 - @return {None} Function return value.
 
-### fn `def apply_replacements(text: str, replacements: Mapping[str, str]) -> str` (L3224-3234)
+### fn `def apply_replacements(text: str, replacements: Mapping[str, str]) -> str` (L3185-3195)
 - @brief Returns text with token replacements applied.
 - @details Implements the apply_replacements function behavior with deterministic control flow.
 - @param text Input parameter `text`.
 - @param replacements Input parameter `replacements`.
 - @return {str} Function return value.
 
-### fn `def write_text_file(dst: Path, text: str) -> None` (L3237-3246)
+### fn `def write_text_file(dst: Path, text: str) -> None` (L3198-3207)
 - @brief Writes text to disk, ensuring the destination folder exists.
 - @details Implements the write_text_file function behavior with deterministic control flow.
 - @param dst Input parameter `dst`.
 - @param text Input parameter `text`.
 - @return {None} Function return value.
 
-### fn `def copy_with_replacements(src: Path, dst: Path, replacements: Mapping[str, str]) -> None` (L3249-3262)
+### fn `def copy_with_replacements(src: Path, dst: Path, replacements: Mapping[str, str]) -> None` (L3210-3223)
 - @brief Copies a file substituting the indicated tokens with their values.
 - @details Implements the copy_with_replacements function behavior with deterministic control flow.
 - @param src Input parameter `src`.
@@ -856,13 +849,13 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @param replacements Input parameter `replacements`.
 - @return {None} Function return value.
 
-### fn `def extract_frontmatter(content: str) -> tuple[str, str]` (L3265-3276)
+### fn `def extract_frontmatter(content: str) -> tuple[str, str]` (L3226-3237)
 - @brief Extracts front matter and body from Markdown.
 - @details Implements the extract_frontmatter function behavior with deterministic control flow.
 - @param content Input parameter `content`.
 - @return {tuple[str, str]} Function return value.
 
-### fn `def extract_frontmatter_entry(frontmatter: str, key: str) -> str` (L3279-3308)
+### fn `def extract_frontmatter_entry(frontmatter: str, key: str) -> str` (L3240-3269)
 - @brief Extract the verbatim text block of one top-level front matter entry.
 - @details Scans `frontmatter` line by line for the first line whose leading token equals `key` at column zero (`^<key>\\s*:`), so a key nested inside another mapping never matches. The block spans the matched line plus every following line that is blank or indentation-prefixed (the nested mapping body); trailing blank lines are dropped, so a `version: "0.39.0"` scalar and a `compatibility:` mapping block both return as written in the prompt (SRS-752, SRS-753). Complexity: O(L) over L front matter lines. Side effects: none (pure text extraction).
 - @param frontmatter {str} YAML front matter text without the `---` delimiters.
@@ -870,20 +863,20 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @return {str} Verbatim entry block without a trailing newline; empty string when the top-level key is absent (SRS-754).
 - @satisfies SRS-752, SRS-753, SRS-754
 
-### fn `def _version_text(value: object) -> str` `priv` (L3311-3319)
+### fn `def _version_text(value: object) -> str` `priv` (L3272-3280)
 - @brief Normalize one parsed YAML version scalar to a stripped string.
 - @details None resolves to an empty string and every other value resolves to its whitespace-stripped string form (SRS-759). Complexity: O(1). Side effects: none.
 - @param value {object} Parsed YAML scalar or None.
 - @return {str} Stripped version text; empty string when the value is absent.
 
-### fn `def read_skill_version_pair(frontmatter: str) -> tuple[str, str]` (L3322-3352)
+### fn `def read_skill_version_pair(frontmatter: str) -> tuple[str, str]` (L3283-3313)
 - @brief Read the `version` and `compatibility.cli-usereq` string values of one front matter.
 - @details Parses `frontmatter` with `yaml.safe_load`; a YAML error or a non-mapping payload resolves to an empty pair, a non-mapping `compatibility` value resolves the cli-usereq element to an empty string, and absent keys resolve the affected element to an empty string, so absent installed and expected values compare equal (SRS-759). Complexity: O(L) over L front matter lines. Side effects: none.
 - @param frontmatter {str} YAML front matter text without the `---` delimiters.
 - @return {tuple[str, str]} `(prompt_version, cli_usereq_version)` pair holding the stripped `version` and `compatibility.cli-usereq` values; each element is empty when absent.
 - @satisfies SRS-759, SRS-809
 
-### fn `def format_skill_version_pair(prompt_version: str, cli_version: str) -> str` (L3355-3364)
+### fn `def format_skill_version_pair(prompt_version: str, cli_version: str) -> str` (L3316-3325)
 - @brief Render one `<version> (cli-usereq <version>)` cell of the `check` table.
 - @details Each empty value renders as `-` (SRS-761). Complexity: O(1). Side effects: none.
 - @param prompt_version {str} Prompt `version` value; empty when absent.
@@ -891,40 +884,40 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @return {str} Rendered pair such as `0.39.0 (cli-usereq 0.76.12)`.
 - @satisfies SRS-761
 
-### fn `def extract_purpose_first_bullet(body: str) -> str` (L3367-3389)
+### fn `def extract_purpose_first_bullet(body: str) -> str` (L3328-3350)
 - @brief Returns the first bullet of the Purpose section.
 - @details Implements the extract_purpose_first_bullet function behavior with deterministic control flow.
 - @param body Input parameter `body`.
 - @return {str} Function return value.
 
-### fn `def _extract_section_text(body: str, section_name: str) -> str` `priv` (L3392-3417)
+### fn `def _extract_section_text(body: str, section_name: str) -> str` `priv` (L3353-3378)
 - @brief Extracts and collapses the text content of a named ## section.
 - @details Scans `body` line by line for a heading matching `## <section_name>` (case-insensitive). Collects all subsequent non-empty lines until the next `##`-level heading (or end of string). Strips each line, joins with a single space, and returns the collapsed single-line result.
 - @param[in] body str -- Full prompt body text (after front matter removal).
 - @param[in] section_name str -- Target section name without `##` prefix (case-insensitive match).
 - @return str -- Single-line collapsed text of the section; empty string if section absent or empty.
 
-### fn `def extract_skill_description(frontmatter: str) -> str` (L3420-3438)
+### fn `def extract_skill_description(frontmatter: str) -> str` (L3381-3399)
 - @brief Extracts the skill description from YAML front matter as a single YAML-safe line.
 - @details Parses the YAML front matter and prefers the `description` field (which carries the `.usereq.conf` activation guard), falling back to `usage` when `description` is absent. All whitespace is normalized to a single line. Returns an empty string if neither is present.
 - @param[in] frontmatter str -- YAML front matter text (without the leading/trailing `---` delimiters).
 - @return str -- Single-line description text; empty string if absent.
 - @satisfies SRS-809
 
-### fn `def yaml_double_quote_escape(value: str) -> str` (L3441-3448)
+### fn `def yaml_double_quote_escape(value: str) -> str` (L3402-3409)
 - @brief Minimal escape for a double-quoted string in YAML.
 - @details Implements the yaml_double_quote_escape function behavior with deterministic control flow.
 - @param value Input parameter `value`.
 - @return {str} Function return value.
 
-### fn `def list_docs_templates() -> list[Path]` (L3451-3469)
+### fn `def list_docs_templates() -> list[Path]` (L3412-3430)
 - @brief Returns non-hidden files available in resources/templates.
 - @details Implements the list_docs_templates function behavior with deterministic control flow.
 - @return Sorted list of file paths under resources/templates.
 - @throws ReqError If resources/templates does not exist or has no non-hidden files.
 - @satisfies SRS-495
 
-### fn `def find_requirements_template(docs_templates: list[Path]) -> Path` (L3472-3487)
+### fn `def find_requirements_template(docs_templates: list[Path]) -> Path` (L3433-3448)
 - @brief Returns the packaged Requirements template file.
 - @details Implements the find_requirements_template function behavior with deterministic control flow.
 - @param docs_templates Runtime template file list from resources/templates.
@@ -932,7 +925,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws ReqError If `Requirements_Template.md` is not present.
 - @satisfies SRS-495
 
-### fn `def ensure_wrapped(target: Path, project_base: Path, code: int) -> None` (L3490-3503)
+### fn `def ensure_wrapped(target: Path, project_base: Path, code: int) -> None` (L3451-3464)
 - @brief Verifies that the path is under the project root.
 - @details Implements the ensure_wrapped function behavior with deterministic control flow.
 - @param target Input parameter `target`.
@@ -940,13 +933,13 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @param code Input parameter `code`.
 - @return {None} Function return value.
 
-### fn `def prune_empty_dirs(root: Path) -> None` (L3506-3521)
+### fn `def prune_empty_dirs(root: Path) -> None` (L3467-3482)
 - @brief Removes empty directories under the specified root.
 - @details Implements the prune_empty_dirs function behavior with deterministic control flow.
 - @param root Input parameter `root`.
 - @return {None} Function return value.
 
-### fn `def remove_generated_resources(*, all_providers: bool = False) -> None` (L3524-3557)
+### fn `def remove_generated_resources(*, all_providers: bool = False) -> None` (L3485-3518)
 - @brief Removes `req-*` skill artifacts generated by the tool from user-level provider directories.
 - @details Loads the persisted `providers` array from the user-global configuration file (or iterates all known providers when `all_providers=True`), resolves each provider user-level skills root via :func:`provider_skills_root`, and deletes only `req-*` skill directories and files. Empty user-level skills roots are pruned afterwards; unrelated user content is never touched (SRS-381, SRS-419).
 - @param all_providers {bool} When True, removes `req-*` artifacts across all supported providers.
@@ -954,29 +947,29 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @throws {ReqError} Raised if a persisted provider name is invalid.
 - @satisfies SRS-381, SRS-419
 
-### fn `def _render_simple_table(headers: list[str], rows: list[list[str]]) -> str` `priv` (L3560-3583)
+### fn `def _render_simple_table(headers: list[str], rows: list[list[str]]) -> str` `priv` (L3521-3544)
 - @brief Render one Unicode box-drawing table from headers and rows.
 - @details Pure deterministic formatting used by the `show` subcommand (SRS-416, SRS-417).
 - @param headers {list[str]} Column header labels.
 - @param rows {list[list[str]]} Cell values per row; every row matches the header count.
 - @return {str} Multi-line table with rounded `╭`/`╮`/`╰`/`╯` borders, `│` separators, and the double-line `╞`/`═`/`╪`/`╡` header separator (SRS-636, SRS-637), no ANSI styling.
 
-### fn `def _line(cells: list[str]) -> str` `priv` (L3573-3578)
+### fn `def _line(cells: list[str]) -> str` `priv` (L3534-3539)
 - @brief Render one Unicode box-drawing table from headers and rows.
 - @details Pure deterministic formatting used by the `show` subcommand (SRS-416, SRS-417).
 - @param headers {list[str]} Column header labels.
 - @param rows {list[list[str]]} Cell values per row; every row matches the header count.
 - @return {str} Multi-line table with rounded `╭`/`╮`/`╰`/`╯` borders, `│` separators, and the double-line `╞`/`═`/`╪`/`╡` header separator (SRS-636, SRS-637), no ANSI styling.
 
-- var `AUDIT_STATIC_CHECK_WRAP_WIDTH = 120` (L3586)
-### fn `def _wrap_audit_static_check_cell(value: str) -> list[str]` `priv` (L3589-3611)
+- var `AUDIT_STATIC_CHECK_WRAP_WIDTH = 120` (L3547)
+### fn `def _wrap_audit_static_check_cell(value: str) -> list[str]` `priv` (L3550-3572)
 - @brief Wrap one audit-table Static-Check cell payload into physical cell lines.
 - @details Splits on explicit newlines first, then wraps every segment at AUDIT_STATIC_CHECK_WRAP_WIDTH display characters with ``break_long_words=True`` and ``break_on_hyphens=False`` so very long checker command lines split onto two or more physical cell lines while no physical line exceeds the width limit (SRS-734). Empty payloads resolve to one empty line. Complexity: O(n) over the payload length. Side effects: none (pure formatting).
 - @param value {str} Complete checker command label rendered per SRS-627.
 - @return {list[str]} Physical cell lines, each at most AUDIT_STATIC_CHECK_WRAP_WIDTH characters.
 - @satisfies SRS-734
 
-### fn `def _render_wrapped_table(headers: list[str], rows: list[list[list[str]]]) -> str` `priv` (L3614-3657)
+### fn `def _render_wrapped_table(headers: list[str], rows: list[list[list[str]]]) -> str` `priv` (L3575-3618)
 - @brief Render one Unicode box-drawing table whose cells span multiple physical lines.
 - @details Column widths derive from the maximum line length of every header and wrapped cell; each logical row expands to the maximum wrapped cell line count with left-aligned padding and empty filler lines for shorter cells, and borders use the rounded-corner plus double-line header separator style (SRS-636, SRS-637). The table body emits no inter-row separator lines between content rows: content rows are separated only by the header separator above the first row and the bottom border below the last row (SRS-625). Used by the `audit` subcommand so wrapped `Static-Check` command lines keep the `Language` and `Installed` cells vertically aligned on the first physical line of their logical row (SRS-734). Complexity: O(R * (C + W)) over R logical rows, C columns, and W wrapped cell lines. Side effects: none (pure formatting).
 - @param headers {list[str]} Column header labels; every header renders on one line.
@@ -984,7 +977,7 @@ endpoint; PyPI is the sole source for version verification and default self-upgr
 - @return {str} Multi-line table ready for printing.
 - @satisfies SRS-625, SRS-734, SRS-636, SRS-637
 
-### fn `def _physical_lines(cells: list[list[str]], height: int) -> list[str]` `priv` (L3641-3649)
+### fn `def _physical_lines(cells: list[list[str]], height: int) -> list[str]` `priv` (L3602-3610)
 - @brief Render one Unicode box-drawing table whose cells span multiple physical lines.
 - @details Column widths derive from the maximum line length of every header and wrapped
 cell; each logical row expands to the maximum wrapped cell line count with left-aligned
@@ -1002,7 +995,7 @@ Side effects: none (pure formatting).
 - @return {str} Multi-line table ready for printing.
 - @satisfies SRS-625, SRS-734, SRS-636, SRS-637
 
-### fn `def _provider_skill_installed(provider: str, skill_name: str) -> bool` `priv` (L3660-3675)
+### fn `def _provider_skill_installed(provider: str, skill_name: str) -> bool` `priv` (L3621-3636)
 - @brief Detect whether one named skill artifact exists for a provider under HOME.
 - @details Per-skill installation-status detection for the `show` `Installation Status` table (SRS-381, SRS-417, SRS-490); unknown providers and absent roots report `False`. Complexity: O(1). Side effects: none (read-only filesystem probe).
 - @param provider {str} Provider selector from `{antigravity, claude, codex, copilot, openclaw, opencode, pi}`.
@@ -1010,13 +1003,13 @@ Side effects: none (pure formatting).
 - @return {bool} True when the skill path exists under the user-level provider skills root.
 - @satisfies SRS-381, SRS-417, SRS-490
 
-### fn `def _packaged_prompt_names() -> list[str]` `priv` (L3678-3690)
+### fn `def _packaged_prompt_names() -> list[str]` `priv` (L3639-3651)
 - @brief List the packaged prompt stem names defining installable skills.
 - @details Enumeration source for the `show` `Installation Status` rows (SRS-489); returns an empty list when the packaged prompts directory is absent. Complexity: O(P log P) over P packaged prompts. Side effects: none (read-only).
 - @return {list[str]} Sorted prompt file stems under the packaged `resources/prompts` directory.
 - @satisfies SRS-489
 
-### fn `def _read_installed_skill_version_pair(skill_file: Path) -> tuple[str, str]` `priv` (L3693-3715)
+### fn `def _read_installed_skill_version_pair(skill_file: Path) -> tuple[str, str]` `priv` (L3654-3676)
 - @brief Read the version pair recorded in one installed `SKILL.md` front matter.
 - @details Reads `skill_file` as UTF-8 and parses its leading front matter; an I/O error, a missing `---` block (`ReqError` from `extract_frontmatter`), or a YAML defect resolves to an empty pair, which never equals a declared expected pair and therefore reports as a version mismatch (SRS-759). Complexity: O(S) over S file bytes. Side effects: none (read-only filesystem probe).
 - @param skill_file {Path} Absolute `{skills_root}/req-<prompt_name>/SKILL.md` path.
@@ -1024,7 +1017,7 @@ Side effects: none (pure formatting).
 - @see read_skill_version_pair
 - @satisfies SRS-759
 
-### fn `def collect_skill_check_anomalies(prompt_names: list[str], enabled_providers: list[str], cli_version: str,) -> list[list[str]]` (L3718-3779)
+### fn `def collect_skill_check_anomalies(prompt_names: list[str], enabled_providers: list[str], cli_version: str,) -> list[list[str]]` (L3679-3740)
 - @brief Build the `check` anomaly rows of every packaged prompt and enabled provider pair.
 - @details Resolves the expected prompt `version` of each packaged prompt from `resources/prompts/<prompt_name>.md` (an unreadable prompt resolves to an empty expected version), then evaluates every pair in prompt-name then provider-name order (SRS-757) against `{skills_root}/req-<prompt_name>/SKILL.md` under user HOME: a pair whose `SKILL.md` is not a regular file yields a `MISSING` row whose `Installed` cell is `-` (SRS-758); a pair whose installed `version` or `compatibility.cli-usereq` differs from the expected prompt version or `cli_version` yields a `VERSION MISMATCH` row (SRS-759); a conforming pair yields no row. Every row renders the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` cells per SRS-761. Complexity: O(P * V) filesystem probes over P packaged prompts and V enabled providers. Side effects: read-only filesystem probes under HOME; no write.
 - @param prompt_names {list[str]} Sorted packaged prompt stem names.
@@ -1034,10 +1027,10 @@ Side effects: none (pure formatting).
 - @see read_skill_version_pair, format_skill_version_pair, provider_skills_root
 - @satisfies SRS-381, SRS-757, SRS-758, SRS-759, SRS-761
 
-- var `SKILL_CHECK_TABLE_TITLE = "Skills Check"` (L3782)
-- var `SKILL_CHECK_TABLE_COLUMNS = ("Type", "Name", "CLI", "Status", "Installed", "Expected")` (L3785)
+- var `SKILL_CHECK_TABLE_TITLE = "Skills Check"` (L3743)
+- var `SKILL_CHECK_TABLE_COLUMNS = ("Type", "Name", "CLI", "Status", "Installed", "Expected")` (L3746)
 - @brief Title of the single table printed by the `check` subcommand (SRS-760).
-### fn `def run_check(args: Namespace) -> int` (L3789-3830)
+### fn `def run_check(args: Namespace) -> int` (L3750-3791)
 - @brief Column headers of the `Skills Check` table in rendering order (SRS-760).
 - @brief Execute check: report missing and non-conforming installed skills as one table.
 - @details Loads the persisted `"providers"` names (SRS-064) and requires at least one enabled provider, raising `ReqError` exit code 4 otherwise (SRS-756); resolves the running cli-usereq version through `load_package_version()` and delegates evaluation to `collect_skill_check_anomalies` over every packaged prompt and enabled provider pair under user HOME (SRS-381, SRS-757, SRS-758, SRS-759); prints one blank line, the `Skills Check` title, then either the anomaly table rendered by `_render_simple_table` or `(none)` (SRS-760, SRS-636, SRS-637). Returns 0 when no anomaly is reported and 1 otherwise (SRS-762). No file is written and no base argument is consumed (SRS-755). Complexity: O(P * V) filesystem probes over P packaged prompts and V enabled providers. Side effects: one stdout report emission.
@@ -1047,7 +1040,7 @@ Side effects: none (pure formatting).
 - @see collect_skill_check_anomalies, _render_simple_table
 - @satisfies SRS-381, SRS-636, SRS-637, SRS-755, SRS-756, SRS-757, SRS-758, SRS-759, SRS-760, SRS-761, SRS-762
 
-### fn `def run_install(args: Namespace) -> None` (L3833-3846)
+### fn `def run_install(args: Namespace) -> None` (L3794-3807)
 - @brief Execute install: install or update the persisted providers globally under HOME.
 - @details Delegates to :func:`run` (SRS-035, SRS-064, SRS-381, SRS-418, SRS-447, SRS-448) which requires at least one enabled provider, installs skills strictly under user HOME, and prints the installation summary report (SRS-049). Install performs no project-side operations and does not consume `--prj-base` (SRS-447, SRS-448). Complexity: O(P * V). Side effects: writes user-level skill files and stdout.
 - @param args {Namespace} Parsed CLI namespace.
@@ -1055,7 +1048,7 @@ Side effects: none (pure formatting).
 - @throws {ReqError} If no provider is enabled.
 - @satisfies SRS-035, SRS-064, SRS-381, SRS-418, SRS-447, SRS-448
 
-### fn `def run_uninstall_providers(args: Namespace) -> None` (L3849-3865)
+### fn `def run_uninstall_providers(args: Namespace) -> None` (L3810-3826)
 - @brief Execute uninstall: remove user-level skill artifacts of configured providers under HOME.
 - @details Requires the user-global configuration file for persisted `"providers"` (unless `--all` is passed) and removes `req-*` skill artifacts under user HOME (SRS-381, SRS-419).
 - @param args {Namespace} Parsed CLI namespace.
@@ -1063,7 +1056,7 @@ Side effects: none (pure formatting).
 - @throws {ReqError} If the global configuration file is missing (code 11) and `--all` is not set.
 - @satisfies SRS-381, SRS-419, SRS-810
 
-### fn `def run_show(args: Namespace) -> None` (L3868-3972)
+### fn `def run_show(args: Namespace) -> None` (L3829-3933)
 - @brief Execute show: print active global/project configuration and user-level skill status tables.
 - @details Resolves optional `--prj-base` via :func:`_optional_prj_base` (SRS-773), then prints the `Active Configuration` table (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), the `Providers` table listing every configurable provider with `CLI`, `Enabled`, and home-relative `Skills Path` columns in alphabetical order (SRS-462, SRS-463, SRS-485, SRS-488), exactly one `Installation Status` table with `Type`, `Name`, `CLI`, `Enabled`, and `Installed` columns probing user HOME per packaged prompt and enabled provider pair ordered by prompt name then provider name (SRS-381, SRS-417, SRS-489, SRS-490, SRS-491), and the enabled `Static Checks` table from `<prj-base>/.usereq.conf` when `--prj-base` is supplied or schema defaults otherwise (SRS-416, SRS-773). Complexity: O(P * V + E). Side effects: stdout table emission.
 - @param args {Namespace} Parsed CLI namespace carrying optional `prj_base`.
@@ -1071,7 +1064,7 @@ Side effects: none (pure formatting).
 - @throws {ReqError} If a supplied `--prj-base` is invalid (code 2) or persisted providers/config are invalid.
 - @satisfies SRS-381, SRS-416, SRS-417, SRS-462, SRS-463, SRS-485, SRS-488, SRS-489, SRS-490, SRS-491, SRS-773
 
-### fn `def run_audit(args: Namespace) -> None` (L3975-4031)
+### fn `def run_audit(args: Namespace) -> None` (L3936-3992)
 - @brief Execute audit: audit configured static-check tool installation as a table.
 - @details Resolves the optional `--prj-base` through the SRS-395 existence validation when provided and never requires it (SRS-621, SRS-622); loads the static-check entries from `<prj-base>/.usereq.conf` when `--prj-base` is supplied and the SRS-424 default configuration otherwise (SRS-623, SRS-771); audits only `Command` entries through `shutil.which(cmd)` with the SRS-643 `<prj-base>/node_modules/.bin/<cmd>` fallback (SRS-624) and prints exactly one audit table with `Language`, `Static-Check`, and `Installed` columns whose `Static-Check` cells render the complete checker command (`cmd` followed by every `params` element in stored order, SRS-627) wrapped onto subsequent table lines at a maximum display width of 120 characters (SRS-734) and whose `Installed` cells render `yes`/`no` per SRS-643 resolution (SRS-640); the audit table body emits no inter-row separator lines between content rows (SRS-625) (SRS-625, SRS-626). Every configured entry is a `Command` entry resolved through `shutil.which(cmd)` on the user `PATH`; no checker subprocess executes, so individual unavailable binaries never change the exit code (SRS-628). Complexity: O(E) over E configured entries. Side effects: one stdout audit-table emission.
 - @param args Parsed CLI namespace carrying the optional `--prj-base` value.
@@ -1079,14 +1072,14 @@ Side effects: none (pure formatting).
 - @throws ReqError If a provided `--prj-base` is absent or does not exist (SRS-395).
 - @satisfies SRS-621, SRS-622, SRS-623, SRS-624, SRS-625, SRS-626, SRS-627, SRS-628, SRS-640, SRS-643, SRS-675, SRS-734
 
-### fn `def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None` `priv` (L4034-4057)
+### fn `def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None` `priv` (L3995-4018)
 - @brief Run the provider installation flow after a successful `--upgrade`.
 - @details Executes the `install` flow with persisted providers when `auto-install` is enabled (SRS-420, SRS-421) regardless of `--prj-base` presence; prints an English stderr warning and skips when no provider is enabled (SRS-450). Complexity: O(P * V) when triggered. Side effects: installs user-level skills or prints a stderr warning.
 - @param argv_list {list[str]} Raw CLI argument vector of the `--upgrade` invocation.
 - @return {None} Function return value.
 - @satisfies SRS-420, SRS-421, SRS-450
 
-### fn `def run_set_directories(args: Namespace) -> None` (L4060-4125)
+### fn `def run_set_directories(args: Namespace) -> None` (L4021-4086)
 - @brief Persist `set-docs-dir`, `set-src-dir`, and `set-tests-dir` positional values.
 - @details Requires `--prj-base` (SRS-396), normalizes each supplied path against the project base, rejects absolute or escaping paths, and writes the supplied keys plus any missing canonical project defaults to `<prj-base>/.usereq.conf` while preserving pre-existing unrelated and unknown keys and retaining default-equal values (SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-789, SRS-798). No project directory is created and no provider artifact is generated.
 - @param args Parsed CLI namespace carrying the `set_docs_dir`, `set_src_dir`, and `set_tests_dir` values.
@@ -1094,7 +1087,7 @@ Side effects: none (pure formatting).
 - @throws ReqError If `--prj-base` is absent or a supplied path escapes the project base.
 - @satisfies SRS-396, SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-769, SRS-770, SRS-772, SRS-798
 
-### fn `def _validate_enable_static_check_command_executables(static_check_config: Mapping[str, list[dict[str, Any]]], *, enforce: bool,) -> None` `priv` (L4128-4157)
+### fn `def _validate_enable_static_check_command_executables(static_check_config: Mapping[str, list[dict[str, Any]]], *, enforce: bool,) -> None` `priv` (L4089-4118)
 - @brief Validate Command-module executables in `--enable-static-check` parsed entries.
 - @details Validation scope is limited to Command entries coming from CLI specs. Each Command `cmd` is resolved with `shutil.which`; on miss, raises `ReqError(code=1)` before any configuration persistence.
 - @param static_check_config Parsed static-check entries grouped by canonical language.
@@ -1103,7 +1096,7 @@ Side effects: none (pure formatting).
 - @throws ReqError If a Command entry references a non-executable `cmd` on this system.
 - @see SRS-250
 
-### fn `def run(args: Namespace) -> None` (L4160-4442)
+### fn `def run(args: Namespace) -> None` (L4121-4403)
 - @brief Handles the main installation flow installing user-level skills for persisted providers.
 - @details Loads the persisted `"providers"` names from `~/.config/cli-usereq/config.json` (SRS-064, SRS-279) requiring at least one enabled provider (SRS-035), resolves schema default `docs-dir`/`src-dir`/`tests-dir` values via `load_config(None)` because install never consumes `--prj-base` (SRS-359, SRS-361, SRS-362, SRS-447, SRS-500..SRS-502, SRS-506), and installs `req-<prompt_name>/SKILL.md` skill artifacts exclusively into user-level CLI configuration directories under user HOME (SRS-381..SRS-386, SRS-354, SRS-464, SRS-486, SRS-493) without ever touching project or git-repository directories. Substitutes `%%CLIUSEREQVERSION%%` before front matter extraction (SRS-751), copies top-level `version` and `compatibility` front matter entries verbatim (SRS-752..SRS-754), renders packaged guidelines/templates paths lexically without following symlinks (SRS-360, SRS-402, SRS-403, SRS-498, SRS-504, SRS-505), never creates project directories or persists project directory values (SRS-448), and prints the home-relative completion path, resource report, and installation summary table (SRS-036, SRS-049, SRS-290, SRS-291, SRS-513..SRS-516). Complexity: O(P * V) over P packaged prompts and V enabled providers. Side effects: creates user-level skills directories/files under HOME and writes stdout.
 - @param args {Namespace} Parsed CLI namespace.
@@ -1111,7 +1104,7 @@ Side effects: none (pure formatting).
 - @throws {ReqError} If no provider is enabled (code 4) or packaged prompts are missing (code 9).
 - @satisfies SRS-035, SRS-064, SRS-279, SRS-354, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754
 
-- var `VERBOSE = getattr(args, "verbose", False)` (L4185)
+- var `VERBOSE = getattr(args, "verbose", False)` (L4146)
 - @brief Handles the main installation flow installing user-level skills for persisted providers.
 - @details Loads the persisted `"providers"` names from `~/.config/cli-usereq/config.json`
 (SRS-064, SRS-279) requiring at least one enabled provider (SRS-035), resolves schema
@@ -1133,8 +1126,8 @@ Side effects: creates user-level skills directories/files under HOME and writes 
 - @return {None} Function return value.
 - @throws {ReqError} If no provider is enabled (code 4) or packaged prompts are missing (code 9).
 - @satisfies SRS-035, SRS-064, SRS-279, SRS-354, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754
-- var `DEBUG = getattr(args, "debug", False)` (L4186)
-### fn `def _format_install_table(skills_map: dict[str, set[str]],) -> list[str]` `priv` (L4333-4425)
+- var `DEBUG = getattr(args, "debug", False)` (L4147)
+### fn `def _format_install_table(skills_map: dict[str, set[str]],) -> list[str]` `priv` (L4294-4386)
 - @brief Format the Unicode installation summary table.
 - @details Builds a deterministic box-drawing table with exactly the `Provider` and `Skills Installed` columns (SRS-291). Rows are rendered only for providers whose skills were installed during the current invocation (SRS-036), in alphabetical order. `Skills Installed` wraps overflowing content onto subsequent lines at a maximum width of 50 characters (SRS-290). Borders use rounded corner glyphs, the double-line header separator, single-line inter-row separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @param skills_map {dict[str, set[str]]} Mapping: provider name -> installed skill identifiers.
@@ -1143,7 +1136,7 @@ Side effects: creates user-level skills directories/files under HOME and writes 
 - @note Side effects: None (pure formatting).
 - @satisfies SRS-036, SRS-049, SRS-290, SRS-291, SRS-636, SRS-637, SRS-638
 
-### fn `def _wrap_cell(value: str, width: int, allow_wrap: bool) -> list[str]` `priv` (L4366-4387)
+### fn `def _wrap_cell(value: str, width: int, allow_wrap: bool) -> list[str]` `priv` (L4327-4348)
 - @brief Format the Unicode installation summary table.
 - @brief Normalize one table cell to printable lines.
 - @details Builds a deterministic box-drawing table with exactly the `Provider`
@@ -1164,36 +1157,36 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @note Side effects: None (pure formatting).
 - @satisfies SRS-036, SRS-049, SRS-290, SRS-291, SRS-636, SRS-637, SRS-638
 
-### fn `def _render_row(provider: str, skills: str) -> list[str]` `priv` (L4389-4409)
+### fn `def _render_row(provider: str, skills: str) -> list[str]` `priv` (L4350-4370)
 - @brief Render one logical table row into one or more physical lines.
 - @details Applies per-cell wrapping and left alignment, then expands the row height to the maximum wrapped cell line count.
 - @param provider {str} Provider cell text.
 - @param skills {str} Skills Installed cell text.
 - @return {list[str]} Physical row lines encoded with box-drawing separators.
 
-### fn `def _colorize_table_border(line: str) -> str` `priv` (L4427-4438)
+### fn `def _colorize_table_border(line: str) -> str` `priv` (L4388-4399)
 - @brief Colorize box-drawing border glyphs with bright-red ANSI style.
 - @details Applies color to border characters while preserving cell payload text color.
 - @param line {str} One already-rendered table line.
 - @return {str} Line with border glyphs wrapped in ANSI bright-red and reset sequences.
 
-- var `SUPPORTED_EXTENSIONS = frozenset(` (L4452)
-- var `EMPTY_REFERENCES_DIRECTIVE = """<system_directive>` (L4491)
-- var `EMPTY_STATIC_CHECK_DIRECTIVE = """<system_directive>` (L4505)
-### fn `def _collect_source_files(src_dirs: list[str], project_base: Path) -> list[str]` `priv` (L4520-4596)
+- var `SUPPORTED_EXTENSIONS = frozenset(` (L4413)
+- var `EMPTY_REFERENCES_DIRECTIVE = """<system_directive>` (L4452)
+- var `EMPTY_STATIC_CHECK_DIRECTIVE = """<system_directive>` (L4466)
+### fn `def _collect_source_files(src_dirs: list[str], project_base: Path) -> list[str]` `priv` (L4481-4557)
 - @brief Collect source files from git-indexed project paths (with non-git walk fallback).
 - @details Uses `git ls-files -z --cached --others --exclude-standard` in project root (handling spaces and non-ASCII filenames safely), falling back to a filtered filesystem walk when `project_base` is outside a git repository. Filters by `src_dirs`, excludes `EXCLUDED_DIRS`, and keeps only `SUPPORTED_EXTENSIONS`.
 - @param src_dirs Input parameter `src_dirs`.
 - @param project_base Input parameter `project_base`.
 - @return {list[str]} Sorted absolute paths of matching source files.
 
-### fn `def _build_ascii_tree(paths: list[str]) -> str` `priv` (L4599-4642)
+### fn `def _build_ascii_tree(paths: list[str]) -> str` `priv` (L4560-4603)
 - @brief Build a deterministic tree string from project-relative paths.
 - @details Implements the _build_ascii_tree function behavior with deterministic control flow.
 - @param paths Project-relative file paths.
 - @return Rendered tree rooted at '.'.
 
-### fn `def _emit(branch: dict[str, dict[str, Any] | None], prefix: str = "",) -> None` `priv` (L4623-4639)
+### fn `def _emit(branch: dict[str, dict[str, Any] | None], prefix: str = "",) -> None` `priv` (L4584-4600)
 - @brief Build a deterministic tree string from project-relative paths.
 - @brief Emit one subtree in deterministic ASCII-tree order.
 - @details Implements the _build_ascii_tree function behavior with deterministic control flow.
@@ -1204,32 +1197,32 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return Rendered tree rooted at '.'.
 - @return {None} This helper mutates closure variable `lines` with formatted rows.
 
-### fn `def _format_files_structure_markdown(files: list[str], project_base: Path) -> str` `priv` (L4645-4657)
+### fn `def _format_files_structure_markdown(files: list[str], project_base: Path) -> str` `priv` (L4606-4618)
 - @brief Format markdown section containing the scanned files tree.
 - @details Implements the _format_files_structure_markdown function behavior with deterministic control flow.
 - @param files Absolute file paths selected for references processing.
 - @param project_base Project root used to normalize relative paths.
 - @return Markdown section with heading and fenced tree.
 
-### fn `def _is_standalone_command(args: Namespace) -> bool` `priv` (L4660-4670)
+### fn `def _is_standalone_command(args: Namespace) -> bool` `priv` (L4621-4631)
 - @brief Check if the parsed args select the standalone static-check testbed command.
 - @details The standalone group contains only the bare `test-static-check` subcommand (SRS-240, SRS-657); the legacy `--test-static-check` flag form is not parsed (SRS-658). The former `--files-*` and project-scan analysis flags were converted to bare subcommands (SRS-408) whose base requirements follow SRS-396 and SRS-410.
 - @param args Parsed CLI namespace.
 - @return True when the bare `test-static-check` subcommand token is selected.
 
-### fn `def _is_project_scan_command(args: Namespace) -> bool` `priv` (L4673-4689)
+### fn `def _is_project_scan_command(args: Namespace) -> bool` `priv` (L4634-4650)
 - @brief Check if the parsed args select a project-scan command.
 - @details Project-scan bare subcommands: `git-check`, `docs-check`, `git-wt-name`, `git-wt-create`, and `git-wt-delete` (SRS-657); the legacy `--`-prefixed flag forms are not parsed (SRS-658). The analysis commands were converted to bare subcommands (SRS-408) and `--git-path` was removed (SRS-333, SRS-334).
 - @param args Parsed CLI namespace.
 - @return True when any project-scan subcommand token is selected.
 
-### fn `def _is_directory_config_command(args: Namespace) -> bool` `priv` (L4692-4706)
+### fn `def _is_directory_config_command(args: Namespace) -> bool` `priv` (L4653-4667)
 - @brief Check if args select a directory configuration subcommand.
 - @details Configuration subcommands persist project-relative directories and therefore require `--prj-base` without activating the installation flow (SRS-396, SRS-398, SRS-399, SRS-400, SRS-657); the legacy `--`-prefixed flag forms are not parsed (SRS-658).
 - @param args Parsed CLI namespace.
 - @return True when any bare `set-*-dir` subcommand token is selected.
 
-### fn `def _require_prj_base(args: Namespace) -> Path` `priv` (L4709-4729)
+### fn `def _require_prj_base(args: Namespace) -> Path` `priv` (L4670-4690)
 - @brief Return the mandatory absolute project base directory for the current command.
 - @details `--prj-base` is command-line only and is never loaded from configuration (SRS-392, SRS-394, SRS-395, SRS-396). It locates `<prj-base>/.usereq.conf`, the sole source of `docs-dir`, `tests-dir`, `src-dir`, and `static-check` (SRS-388, SRS-768). Complexity: O(1).
 - @param args {Namespace} Parsed CLI namespace.
@@ -1237,7 +1230,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws {ReqError} Exit code 1 if `--prj-base` is absent; exit code 2 if missing or not a directory.
 - @satisfies SRS-392, SRS-394, SRS-395, SRS-396, SRS-768
 
-### fn `def _optional_prj_base(args: Namespace) -> Path | None` `priv` (L4732-4745)
+### fn `def _optional_prj_base(args: Namespace) -> Path | None` `priv` (L4693-4706)
 - @brief Return the validated optional project base of a display command.
 - @details Absence never raises; a supplied value is validated exactly like :func:`_require_prj_base`.
 - @param args Parsed CLI namespace carrying an optional `prj_base` value.
@@ -1245,7 +1238,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If a supplied `--prj-base` does not exist (exit code 2, SRS-395).
 - @satisfies SRS-395, SRS-773, SRS-775
 
-### fn `def _require_git_base_value(args: Namespace) -> Path` `priv` (L4748-4765)
+### fn `def _require_git_base_value(args: Namespace) -> Path` `priv` (L4709-4726)
 - @brief Validate and return the `--git-base` argument value without repository resolution.
 - @details Performs presence and existence validation only (SRS-395); git-integration commands reach this level through `_require_git_base` because they are the only commands that execute git operations through `--git-base` (SRS-397).
 - @param args Parsed CLI namespace.
@@ -1253,7 +1246,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--git-base` is absent or does not exist.
 - @satisfies SRS-393, SRS-394, SRS-395, SRS-397
 
-### fn `def _require_git_base(args: Namespace) -> Path` `priv` (L4768-4779)
+### fn `def _require_git_base(args: Namespace) -> Path` `priv` (L4729-4740)
 - @brief Return the mandatory absolute git repository base for the current command.
 - @details `--git-base` is command-line only and is never loaded from configuration; the returned path is the repository root reported by `git rev-parse --show-toplevel` executed in `--git-base` (SRS-393, SRS-394, SRS-395, SRS-397).
 - @param args Parsed CLI namespace.
@@ -1261,7 +1254,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--git-base` is absent, does not exist, or is not inside a git work tree.
 - @satisfies SRS-393, SRS-394, SRS-395, SRS-397
 
-### fn `def run_git_check(args: Namespace) -> None` (L4782-4840)
+### fn `def run_git_check(args: Namespace) -> None` (L4743-4801)
 - @brief Execute git-check: verify clean git status and valid HEAD.
 - @details On failure prints `ERROR: Git status unclear!` to stdout per SRS-312 before raising; `main()` additionally forwards the message to stderr via ReqError handling.
 - @param args Parsed CLI namespace.
@@ -1269,20 +1262,20 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError On git status unclear or when `--git-base` is outside a git repository.
 - @satisfies SRS-311, SRS-312, SRS-391, SRS-397, SRS-814
 
-### fn `def run_docs_check(args: Namespace) -> None` (L4843-4870)
+### fn `def run_docs_check(args: Namespace) -> None` (L4804-4831)
 - @brief Execute docs-check: verify existence of REQUIREMENTS.md, WORKFLOW.md, REFERENCES.md.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @throws ReqError If any required doc file is missing.
 - @satisfies SRS-313, SRS-314, SRS-315, SRS-316, SRS-317, SRS-396
 
-### fn `def run_git_wt_name(args: Namespace) -> None` (L4873-4907)
+### fn `def run_git_wt_name(args: Namespace) -> None` (L4834-4868)
 - @brief Execute git-wt-name: print standardized worktree name.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @satisfies SRS-318, SRS-319, SRS-391, SRS-397, SRS-814
 
-### fn `def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool` `priv` (L4910-4938)
+### fn `def _worktree_path_exists_exact(git_path: Path, target_path: Path) -> bool` `priv` (L4871-4899)
 - @brief Check whether a git worktree exists at the exact target path.
 - @details Parses `git worktree list --porcelain` output by `worktree <path>` records and performs exact path comparison to prevent partial-name or substring matches.
 - @param git_path Absolute git root path used as command cwd.
@@ -1290,7 +1283,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return {bool} True only when target_path is listed as an exact worktree path.
 - @throws ReqError On git command execution errors.
 
-### fn `def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> None` `priv` (L4941-4977)
+### fn `def _rollback_worktree_create(git_path: Path, wt_path: Path, wt_name: str) -> None` `priv` (L4902-4938)
 - @brief Roll back worktree and branch created by git-wt-create on post-create failure.
 - @details Uses `git worktree remove <path> --force` and `git branch -D <name>` to restore a clean git state when post-create copy/chdir operations fail.
 - @param git_path Absolute git root path used as command cwd.
@@ -1299,49 +1292,49 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return {None} Function return value.
 - @throws ReqError If rollback cannot remove the exact target worktree and branch.
 
-### fn `def run_git_wt_create(args: Namespace) -> None` (L4980-5042)
+### fn `def run_git_wt_create(args: Namespace) -> None` (L4941-5003)
 - @brief Execute git-wt-create: create a git worktree, branch, and .venv/node_modules seeding from --prj-base.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @throws ReqError On invalid name, missing or invalid `--prj-base` (SRS-395), git command failure, or when CWD is outside a git repository.
 - @satisfies SRS-320, SRS-321, SRS-322, SRS-331, SRS-335, SRS-664, SRS-391, SRS-395, SRS-397, SRS-460, SRS-814
 
-### fn `def run_git_wt_delete(args: Namespace) -> None` (L5045-5135)
+### fn `def run_git_wt_delete(args: Namespace) -> None` (L5006-5096)
 - @brief Execute git-wt-delete: remove a git worktree and branch by name.
 - @param args Parsed CLI namespace.
 - @return {None} Function return value.
 - @throws ReqError On invalid name or git removal failure.
 - @satisfies SRS-326, SRS-327, SRS-328, SRS-332, SRS-391, SRS-397, SRS-814
 
-### fn `def run_files_tokens(files: list[str]) -> None` (L5138-5159)
+### fn `def run_files_tokens(files: list[str]) -> None` (L5099-5120)
 - @brief Execute files-tokens: count tokens for arbitrary files.
 - @details Implements the run_files_tokens function behavior with deterministic control flow.
 - @param files Input parameter `files`.
 - @return {None} Function return value.
 - @satisfies SRS-408
 
-### fn `def run_files_summarize(files: list[str]) -> None` (L5162-5177)
+### fn `def run_files_summarize(files: list[str]) -> None` (L5123-5138)
 - @brief Execute files-summarize: generate markdown for arbitrary files.
 - @details Implements the run_files_summarize function behavior with deterministic control flow.
 - @param files Input parameter `files`.
 - @return {None} Function return value.
 - @satisfies SRS-234, SRS-408
 
-### fn `def run_files_compress(files: list[str]) -> None` (L5180-5195)
+### fn `def run_files_compress(files: list[str]) -> None` (L5141-5156)
 - @brief Execute files-compress: compress arbitrary files with line-numbered output.
 - @details Renders output header paths relative to current working directory. Line numbers are always emitted (SRS-605); no line-number option exists (SRS-606).
 - @param files {List[str]} List of source file paths to compress.
 - @return {None} Function return value.
 - @satisfies SRS-408, SRS-605, SRS-606
 
-### fn `def run_files_find(args_list: list[str]) -> None` (L5198-5223)
+### fn `def run_files_find(args_list: list[str]) -> None` (L5159-5184)
 - @brief Execute files-find: find constructs in arbitrary files with as-is line-numbered extracts.
 - @details Line numbers are always emitted (SRS-605); extracted code is copied as-is without comment stripping (SRS-609).
 - @param args_list {List[str]} Combined list: [TAG, PATTERN, FILE1, FILE2, ...].
 - @return {None} Function return value.
 - @satisfies SRS-236, SRS-408, SRS-605, SRS-609
 
-### fn `def run_summarize(args: Namespace) -> None` (L5226-5257)
+### fn `def run_summarize(args: Namespace) -> None` (L5187-5218)
 - @brief Execute summarize: generate markdown for project source files.
 - @details Resolves the mandatory ``--prj-base`` project base and the configured ``src-dir`` entries, selects supported source files from the git index, and prints the files-structure section followed by generated references markdown. When the selection is empty, prints the canonical :data:`EMPTY_REFERENCES_DIRECTIVE` payload instead and returns successfully so documentation-only repositories produce a deterministic empty-references marker (SRS-581, SRS-582). Complexity: O(F) file analysis over F selected files. Side effects: stdout writes.
 - @param args {Namespace} Parsed CLI namespace carrying the mandatory ``--prj-base`` value.
@@ -1349,7 +1342,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws {ReqError} Raised when ``--prj-base`` is absent or a configured directory value is invalid.
 - @satisfies SRS-177, SRS-180, SRS-181, SRS-235, SRS-396, SRS-408, SRS-581, SRS-582
 
-### fn `def run_references(args: Namespace) -> None` (L5260-5298)
+### fn `def run_references(args: Namespace) -> None` (L5221-5259)
 - @brief Execute references: run summarize and overwrite REFERENCES.md with its output.
 - @details Resolves the mandatory ``--prj-base`` project base, executes the ``summarize`` pipeline through :func:`run_summarize` while capturing its stdout payload, then resolves the ``docs-dir`` value from ``<prj-base>/.usereq.conf`` (SRS-359 default when absent) under the project base and overwrites ``<docs-dir>/REFERENCES.md`` with the exact captured payload before printing the literal ``success`` line (SRS-705, SRS-706, SRS-707). A zero-source selection follows SRS-581 semantics: the captured payload is the canonical empty-references directive and is still written to ``REFERENCES.md`` and still reported as ``success`` (SRS-708). An invalid ``docs-dir`` or a failing file write raises ``ReqError`` so stdout never carries ``success`` for a failed operation (SRS-709). Complexity: O(F) file analysis over F selected files plus O(P) payload write. Side effects: ``REFERENCES.md`` file write and one stdout line.
 - @param args {Namespace} Parsed CLI namespace carrying the mandatory ``--prj-base`` value.
@@ -1357,14 +1350,14 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws {ReqError} Raised when ``--prj-base`` is absent or nonexistent, a configured directory value is invalid, ``docs-dir`` is missing or is not a directory, or the ``REFERENCES.md`` write fails.
 - @satisfies SRS-705, SRS-706, SRS-707, SRS-708, SRS-709
 
-### fn `def run_compress_cmd(args: Namespace) -> None` (L5301-5320)
+### fn `def run_compress_cmd(args: Namespace) -> None` (L5262-5281)
 - @brief Execute compress: compress project source files.
 - @details Implements the run_compress_cmd function behavior with deterministic control flow.
 - @param args Parsed CLI arguments namespace.
 - @return {None} Function return value.
 - @satisfies SRS-179, SRS-180, SRS-181, SRS-396, SRS-408
 
-### fn `def run_find(args: Namespace) -> None` (L5323-5351)
+### fn `def run_find(args: Namespace) -> None` (L5284-5312)
 - @brief Execute find: find constructs in project source files.
 - @details Implements the run_find function behavior with deterministic control flow.
 - @param args Parsed CLI arguments namespace.
@@ -1372,7 +1365,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If no source files found or no constructs match criteria with available TAGs listing.
 - @satisfies SRS-180, SRS-237, SRS-396, SRS-408
 
-### fn `def run_tokens(args: Namespace) -> None` (L5354-5381)
+### fn `def run_tokens(args: Namespace) -> None` (L5315-5342)
 - @brief Execute tokens on the canonical documentation files in --docs-dir.
 - @details Uses the mandatory `--prj-base` project base joined with the docs-dir value from `<prj-base>/.usereq.conf` (SRS-359 default when absent), selects only REQUIREMENTS.md/WORKFLOW.md/REFERENCES.md as direct regular files in fixed order, and delegates summary rendering to run_files_tokens.
 - @param args Parsed CLI arguments namespace.
@@ -1380,7 +1373,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @exception ReqError Raised when no canonical documentation file exists in configured docs-dir.
 - @satisfies SRS-387, SRS-392, SRS-396, SRS-408, SRS-388, SRS-771
 
-### fn `def run_files_static_check_cmd(files: list[str], args: Namespace) -> int` (L5384-5523)
+### fn `def run_files_static_check_cmd(files: list[str], args: Namespace) -> int` (L5345-5484)
 - @brief Execute `files-static-check`: run static analysis on an explicit file list.
 - @details Loads effective static-check configuration from `<prj-base>/.usereq.conf` merged over packaged SRS-424 defaults (SRS-254, SRS-424, SRS-771). For each valid file, resolves language via `STATIC_CHECK_EXT_TO_LANG`, skips disabled languages silently (SRS-783), probes executable availability before dispatch-mode selection (emitting at most one stderr skip warning per unavailable checker per run, SRS-428, SRS-795), deduplicates `scan-by-crate` entries once per run from `--prj-base` (SRS-632, SRS-785), batches `scan-by-config` entries into one SRS-654 fallback invocation carrying effective `config-fallback-args` (SRS-591, SRS-653, SRS-654), and dispatches remaining entries (ignoring `scan-by-dir`) per explicit file (SRS-253, SRS-591). Complexity: O(F * C) plus external checker execution. Side effects: stdout command-report blocks, stderr warnings, external subprocesses.
 - @param files {list[str]} Raw file paths supplied by the caller.
@@ -1388,7 +1381,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @return {int} Exit code: 0 if all executed checks pass or none run; 1 on failure.
 - @satisfies SRS-253, SRS-254, SRS-255, SRS-396, SRS-408, SRS-428, SRS-591, SRS-632, SRS-653, SRS-654, SRS-673, SRS-674, SRS-783, SRS-785, SRS-795
 
-### fn `def run_project_static_check_cmd(args: Namespace) -> int` (L5526-5803)
+### fn `def run_project_static_check_cmd(args: Namespace) -> int` (L5487-5764)
 - @brief Execute `static-check`: run static analysis on project source and test files.
 - @details Collects files from configured `src-dir` directories plus `tests-dir` (SRS-256, SRS-336), excludes `tests/fixtures` and `<tests-dir>/fixtures`, and emits `EMPTY_STATIC_CHECK_DIRECTIVE` with exit 0 when zero supported files remain (SRS-614..SRS-617). Probes executable availability before mode selection (emitting at most one stderr skip warning per unavailable checker per run, SRS-428, SRS-795), routes each available checker by descending priority `scan-by-config` > `scan-by-crate` > `scan-by-dir` > `scan-by-file` (SRS-655), and executes blocks in order: per-file, `scan-by-dir` (one multi-root invocation from `--prj-base` with project-relative fixture exclusions, SRS-588..SRS-590, SRS-702, SRS-703), `scan-by-crate` (from `--prj-base` with fixture-root evidence filtering, SRS-632, SRS-785, SRS-792), `scan-by-config` (from `--prj-base`, SRS-649..SRS-652, SRS-786, SRS-793), and `scan-by-config` batched fallbacks (with availability-gated stderr warning, SRS-653, SRS-654, SRS-794, SRS-796). Complexity: O(F * C + D) plus external checker cost. Side effects: stdout blocks, stderr warnings, external subprocesses.
 - @param args {Namespace} Parsed CLI namespace requiring `--prj-base`.
@@ -1396,7 +1389,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws {ReqError} Raised when `--prj-base` or configuration is invalid.
 - @satisfies SRS-256, SRS-257, SRS-336, SRS-396, SRS-408, SRS-428, SRS-584, SRS-585, SRS-587, SRS-588, SRS-589, SRS-590, SRS-592, SRS-614, SRS-615, SRS-616, SRS-617, SRS-632, SRS-634, SRS-646, SRS-647, SRS-649, SRS-650, SRS-651, SRS-652, SRS-653, SRS-654, SRS-655, SRS-673, SRS-674, SRS-702, SRS-703, SRS-783, SRS-785, SRS-786, SRS-792, SRS-793, SRS-794, SRS-795, SRS-796, SRS-812
 
-### fn `def _resolve_project_base(args: Namespace) -> Path` `priv` (L5806-5816)
+### fn `def _resolve_project_base(args: Namespace) -> Path` `priv` (L5767-5777)
 - @brief Resolve the mandatory project base path for project-level commands.
 - @details The project base is never derived from the current working directory and is never loaded from configuration (SRS-392, SRS-394, SRS-395, SRS-396).
 - @param args Parsed CLI arguments namespace.
@@ -1404,7 +1397,7 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--prj-base` is missing or the resolved path does not exist.
 - @satisfies SRS-392, SRS-394, SRS-395, SRS-396
 
-### fn `def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]` `priv` (L5819-5847)
+### fn `def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]` `priv` (L5780-5808)
 - @brief Resolve project base and src-dirs for project source commands.
 - @details Loads the `src-dir` list from the project-local configuration file (`<prj-base>/.usereq.conf`; SRS-362 default when absent) and resolves it against the mandatory `--prj-base` project base (SRS-392, SRS-396, SRS-388, SRS-771).
 - @param args Input parameter `args`.
@@ -1412,20 +1405,20 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError If `--prj-base` is missing or `src-dir` is invalid.
 - @satisfies SRS-392, SRS-396
 
-### fn `def _is_config_schema_command(args: Namespace) -> bool` `priv` (L5850-5867)
+### fn `def _is_config_schema_command(args: Namespace) -> bool` `priv` (L5811-5828)
 - @brief Detect the canonical configuration CLI command path.
 - @details Configuration schema commands are `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset` (SRS-519, SRS-593); they never trigger provider installation.
 - @param args {Namespace} Parsed CLI namespace.
 - @return {bool} True when any configuration schema command flag is present.
 
-### fn `def _config_path_scope(path: str) -> str` `priv` (L5870-5884)
+### fn `def _config_path_scope(path: str) -> str` `priv` (L5831-5845)
 - @brief Resolve the storage scope addressed by one canonical configuration path.
 - @details The second path token names the top-level parameter whose schema scope selects the persisted file (SRS-774, SRS-776); an unknown token resolves as global so the schema resolver reports it with its own diagnostic. Complexity: O(K). No side effects.
 - @param path {str} Canonical colon-separated configuration path; empty for the full tree.
 - @return {str} `SCOPE_PROJECT` when the addressed top-level parameter is project-scoped, `SCOPE_GLOBAL` when it is global-scoped or unknown, `"root"` for the root section.
 - @satisfies SRS-774, SRS-776
 
-### fn `def _config_write_store(args: Namespace, path: str, config_path: Path, project_path: Path | None) -> tuple[Path, tuple[str, ...]]` `priv` (L5887-5913)
+### fn `def _config_write_store(args: Namespace, path: str, config_path: Path, project_path: Path | None) -> tuple[Path, tuple[str, ...]]` `priv` (L5848-5874)
 - @brief Resolve the write target of one `--set` or `--unset` path.
 - @details Project-scoped paths address `<prj-base>/.usereq.conf` and require `--prj-base`; root-section paths address `<prj-base>/.usereq.conf` when `--prj-base` is supplied and `~/.config/cli-usereq/config.json` otherwise; global-scoped paths address `~/.config/cli-usereq/config.json` (SRS-529, SRS-772, SRS-776, SRS-777). Complexity: O(K). No side effects beyond the `--prj-base` validation.
 - @param args {Namespace} Parsed CLI namespace carrying the optional `prj_base` value.
@@ -1436,75 +1429,78 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 - @throws ReqError When a project-scoped path is written without a valid `--prj-base` (SRS-395, SRS-772).
 - @satisfies SRS-529, SRS-772, SRS-776, SRS-777
 
-### fn `def run_config_schema_command(args: Namespace) -> int` (L5916-6030)
+### fn `def run_config_schema_command(args: Namespace) -> int` (L5877-5988)
 - @brief Execute one configuration schema command.
-- @details Dispatches `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset`, writes payloads to stdout, and reports every diagnostic on stderr (SRS-519, SRS-532, SRS-597). Storage routing (SRS-776): `--print-raw` and `--write-config` address only `~/.config/cli-usereq/config.json` and ignore `--prj-base` (SRS-778); `--print`, `--info`, and `--get` accept optional `--prj-base`, resolve project-scoped parameters from `<prj-base>/.usereq.conf` when supplied (persisting missing hardcoded defaults without altering pre-existing values, SRS-771, SRS-798, SRS-799) and from in-memory schema defaults otherwise (SRS-775); `--set` and `--unset` write global-scoped paths to `~/.config/cli-usereq/config.json` and project-scoped paths to `<prj-base>/.usereq.conf`, requiring `--prj-base` exactly for project-scoped paths through the SRS-395 error (SRS-772) and persisting all canonical keys of the addressed scope (SRS-768, SRS-770, SRS-798); a root-section write addresses the project-local file when `--prj-base` is supplied and the user-global file otherwise, persisting only addressed-scope keys (SRS-777). `--write-config` persists the global-scoped schema default of every canonical top-level parameter missing from the stored payload without altering stored values (SRS-593, SRS-594) through the validated atomic writer (SRS-595, SRS-596).
+- @details Dispatches `--print`, `--info`, `--print-raw`, `--write-config`, `--get`, `--set`, and `--unset`, writes payloads to stdout, and reports every diagnostic on stderr (SRS-519, SRS-532, SRS-597). Storage routing (SRS-776): `--print-raw` and `--write-config` address only `~/.config/cli-usereq/config.json` and ignore `--prj-base` (SRS-778); `--print`, `--info`, `--print-raw`, and `--get` are strictly read-only, resolving missing defaults in memory without creating or rewriting either configuration file (SRS-529, SRS-771, SRS-775, SRS-798, SRS-799); `--set` and `--unset` write global-scoped paths to `~/.config/cli-usereq/config.json` and project-scoped paths to `<prj-base>/.usereq.conf`, requiring `--prj-base` exactly for project-scoped paths through the SRS-395 error (SRS-772) and persisting all canonical keys of the addressed scope (SRS-768, SRS-770); a root-section write addresses the project-local file when `--prj-base` is supplied and the user-global file otherwise, persisting only addressed-scope keys (SRS-777). `--write-config` persists the global-scoped schema default of every canonical top-level parameter missing from the stored payload without altering stored values (SRS-593, SRS-594) through the validated atomic writer (SRS-595, SRS-596).
 - @param args {Namespace} Parsed CLI namespace carrying the configuration flag values and the optional `--prj-base` value.
 - @return {int} Process exit code: 0 on success, 1 on any configuration failure.
 - @satisfies SRS-519, SRS-527, SRS-528, SRS-529, SRS-530, SRS-531, SRS-532, SRS-593, SRS-594, SRS-595, SRS-596, SRS-597, SRS-768, SRS-770, SRS-771, SRS-772, SRS-775, SRS-776, SRS-777, SRS-778, SRS-798, SRS-799
 
-### fn `def _collect_git_changed_files(project_base: Path, *, since_ref: str | None = None,) -> set[str]` `priv` (L6033-6088)
+### fn `def _collect_git_changed_files(project_base: Path, *, since_ref: str | None = None,) -> set[str]` `priv` (L5991-6046)
 - @brief Collect absolute paths of files modified in git relative to HEAD or `since_ref`.
 - @param project_base Project root directory inside a git repository.
 - @param since_ref Optional git ref (e.g. `HEAD~1`, `main`); when None, inspects working tree + index vs HEAD plus untracked files.
 - @return {set[str]} Set of resolved absolute file paths.
 - @throws ReqError When git cannot resolve the repository or ref.
 
-### fn `def _load_project_config_readonly(project_base: Path) -> dict[str, Any]` `priv` (L6091-6119)
+### fn `def _load_project_config_readonly(project_base: Path) -> dict[str, Any]` `priv` (L6049-6101)
 - @brief Read project directory configuration from `<prj-base>/.usereq.conf` without mutating disk.
-- @param project_base Resolved project base directory.
+- @details Resolves absent file or missing directory keys strictly in memory to defaults (`usereq/docs`, `["src"]`, `tests`) while normalizing present relative paths (SRS-771, SRS-788, SRS-798). Rejects invalid JSON, unreadable files, or non-object root JSON payloads with `ReqError` exit 11 without mutating disk (SRS-799, SRS-803). Complexity: O(S) over `src-dir` entries. Side effects: none (read-only).
+- @param project_base {Path} Resolved project base directory.
 - @return {dict[str, Any]} Effective `docs-dir`, `src-dir`, and `tests-dir` mapping.
+- @throws {ReqError} Exit 11 on unreadable file, invalid JSON, or non-object root payload.
+- @satisfies SRS-771, SRS-788, SRS-798, SRS-799, SRS-803
 
-### fn `def run_context(args: Namespace) -> int` (L6122-6155)
+### fn `def run_context(args: Namespace) -> int` (L6104-6137)
 - @brief Execute `context`: print resolved dynamic project context without writing config.
 - @satisfies SRS-803
 
-### fn `def run_init(args: Namespace) -> int` (L6158-6185)
+### fn `def run_init(args: Namespace) -> int` (L6140-6167)
 - @brief Execute `init`: bootstrap `.usereq.conf`, docs directory, and `REQUIREMENTS.md`.
 - @satisfies SRS-804
 
-### fn `def run_srs_lint(args: Namespace) -> int` (L6188-6205)
+### fn `def run_srs_lint(args: Namespace) -> int` (L6170-6187)
 - @brief Execute `srs-lint`: deterministically validate REQUIREMENTS.md.
 - @satisfies SRS-805
 
-### fn `def run_trace(args: Namespace) -> int` (L6208-6236)
+### fn `def run_trace(args: Namespace) -> int` (L6190-6218)
 - @brief Execute `trace`: build bidirectional SRS-to-code/tests traceability matrix.
 - @satisfies SRS-806
 
-### fn `def run_srs_diff(args: Namespace) -> int` (L6239-6270)
+### fn `def run_srs_diff(args: Namespace) -> int` (L6221-6252)
 - @brief Execute `srs-diff`: diff REQUIREMENTS.md against git ref and show impacted code/tests.
 - @satisfies SRS-807
 
-### fn `def run_impact(args: Namespace) -> int` (L6273-6304)
+### fn `def run_impact(args: Namespace) -> int` (L6255-6286)
 - @brief Execute `impact`: resolve impacted source and test symbols for requirement IDs.
 - @satisfies SRS-807
 
-### fn `def run_srs_renumber(args: Namespace) -> int` (L6307-6345)
+### fn `def run_srs_renumber(args: Namespace) -> int` (L6289-6327)
 - @brief Execute `srs-renumber`: deterministically renumber REQUIREMENTS.md and optional `
 - @satisfies ` tags.
 - @satisfies SRS-808
 
-### fn `def _top_level_flags_before_subcommand(argv_list: list[str]) -> list[str]` `priv` (L6386-6422)
+### fn `def _top_level_flags_before_subcommand(argv_list: list[str]) -> list[str]` `priv` (L6368-6404)
 - @brief Extract leading top-level option tokens appearing before any subcommand or `--set`/`--get` value.
 - @details Prevents positional values such as `req find FUNCTION --upgrade` or `req test-static-check command echo --version` from hijacking execution via pre-parse substring checks.
 - @param argv_list Raw CLI argument tokens.
 - @return {list[str]} Leading top-level tokens eligible for early `--upgrade`/`--uninstall`/`--ver` handling.
 - @satisfies SRS-811
 
-### fn `def main(argv: list[str] | None = None) -> int` (L6425-6575)
+### fn `def main(argv: list[str] | None = None) -> int` (L6407-6557)
 - @brief CLI entry point for console_scripts and `-m` execution.
 - @details Returns an exit code (0 success, non-zero on error).
 - @param argv Input parameter `argv`.
 - @return {int} Function return value.
 
-- var `FORCE_ONLINE_RELEASE_CHECK = force_online_release_check` (L6442)
+- var `FORCE_ONLINE_RELEASE_CHECK = force_online_release_check` (L6424)
 - @brief CLI entry point for console_scripts and `-m` execution.
 - @details Returns an exit code (0 success, non-zero on error).
 - @param argv Input parameter `argv`.
 - @return {int} Function return value.
-- var `FORCE_ONLINE_RELEASE_CHECK = previous_force_online_release_check` (L6449)
-- var `VERBOSE = getattr(args, "verbose", False)` (L6466)
-- var `DEBUG = getattr(args, "debug", False)` (L6467)
+- var `FORCE_ONLINE_RELEASE_CHECK = previous_force_online_release_check` (L6431)
+- var `VERBOSE = getattr(args, "verbose", False)` (L6448)
+- var `DEBUG = getattr(args, "debug", False)` (L6449)
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
 |---|---|---|---|---|
@@ -1593,131 +1589,130 @@ separators, and bright-red ANSI styling (SRS-049, SRS-636, SRS-637, SRS-638).
 |`validate_wt_name`|fn|pub|2293-2302|def validate_wt_name(wt_name: str) -> bool|
 |`_project_payload_missing_defaults`|fn|priv|2305-2332|def _project_payload_missing_defaults(raw: Mapping[str, A...|
 |`_merge_project_static_check`|fn|priv|2335-2360|def _merge_project_static_check(raw_sc: Mapping[str, Any]...|
-|`_sync_project_payload`|fn|priv|2363-2421|def _sync_project_payload(project_base: Path, *, raw: dic...|
-|`load_full_config`|fn|pub|2424-2437|def load_full_config(project_base: Path) -> dict|
-|`save_config`|fn|pub|2440-2479|def save_config(project_base: Path, doc_dir_value: str, t...|
-|`update_directory_config`|fn|pub|2482-2511|def update_directory_config(project_base: Path, docs_dir_...|
-|`load_config`|fn|pub|2514-2567|def load_config(project_base: Path | None) -> dict[str, s...|
-|`load_static_check_from_config`|fn|pub|2570-2609|def load_static_check_from_config(project_base: Path | No...|
-|`_static_check_entry_identity`|fn|priv|2612-2633|def _static_check_entry_identity(canonical_lang: str, ent...|
-|`_backfill_missing_global_defaults`|fn|priv|2636-2671|def _backfill_missing_global_defaults(config_path: Path, ...|
-|`load_persisted_providers`|fn|pub|2674-2719|def load_persisted_providers() -> list[str]|
-|`_read_config_payload`|fn|priv|2722-2741|def _read_config_payload() -> dict|
-|`_write_config_payload`|fn|priv|2744-2768|def _write_config_payload(payload: dict) -> None|
-|`_read_project_payload`|fn|priv|2771-2797|def _read_project_payload(project_base: Path) -> dict|
-|`_write_project_payload`|fn|priv|2800-2819|def _write_project_payload(project_base: Path, payload: d...|
-|`load_auto_install_enabled`|fn|pub|2822-2845|def load_auto_install_enabled() -> bool|
-|`apply_enabled_providers`|fn|pub|2848-2875|def apply_enabled_providers(names: list[str]) -> None|
-|`apply_disabled_providers`|fn|pub|2878-2902|def apply_disabled_providers(names: list[str]) -> None|
-|`apply_enable_static_check_specs`|fn|pub|2905-2953|def apply_enable_static_check_specs(project_base: Path, s...|
-|`apply_disable_static_check_specs`|fn|pub|2956-3014|def apply_disable_static_check_specs(project_base: Path, ...|
-|`apply_reset_static_check`|fn|pub|3017-3036|def apply_reset_static_check(project_base: Path) -> None|
-|`apply_auto_install_config`|fn|pub|3039-3053|def apply_auto_install_config(enabled: bool) -> None|
-|`_is_provider_config_command`|fn|priv|3056-3074|def _is_provider_config_command(args: Namespace) -> bool|
-|`run_config_commands`|fn|pub|3077-3111|def run_config_commands(args: Namespace) -> None|
-|`_non_symlink_regular_files`|fn|priv|3114-3134|def _non_symlink_regular_files(directory: Path) -> list[P...|
-|`generate_guidelines_file_list`|fn|pub|3137-3155|def generate_guidelines_file_list() -> str|
-|`generate_guidelines_file_names`|fn|pub|3158-3170|def generate_guidelines_file_names() -> list[str]|
-|`generate_templates_file_names`|fn|pub|3173-3183|def generate_templates_file_names() -> list[str]|
-|`_print_resource_report`|fn|priv|3186-3205|def _print_resource_report() -> None|
-|`ensure_relative`|fn|pub|3208-3221|def ensure_relative(value: str, name: str, code: int) -> ...|
-|`apply_replacements`|fn|pub|3224-3234|def apply_replacements(text: str, replacements: Mapping[s...|
-|`write_text_file`|fn|pub|3237-3246|def write_text_file(dst: Path, text: str) -> None|
-|`copy_with_replacements`|fn|pub|3249-3262|def copy_with_replacements(src: Path, dst: Path, replacem...|
-|`extract_frontmatter`|fn|pub|3265-3276|def extract_frontmatter(content: str) -> tuple[str, str]|
-|`extract_frontmatter_entry`|fn|pub|3279-3308|def extract_frontmatter_entry(frontmatter: str, key: str)...|
-|`_version_text`|fn|priv|3311-3319|def _version_text(value: object) -> str|
-|`read_skill_version_pair`|fn|pub|3322-3352|def read_skill_version_pair(frontmatter: str) -> tuple[st...|
-|`format_skill_version_pair`|fn|pub|3355-3364|def format_skill_version_pair(prompt_version: str, cli_ve...|
-|`extract_purpose_first_bullet`|fn|pub|3367-3389|def extract_purpose_first_bullet(body: str) -> str|
-|`_extract_section_text`|fn|priv|3392-3417|def _extract_section_text(body: str, section_name: str) -...|
-|`extract_skill_description`|fn|pub|3420-3438|def extract_skill_description(frontmatter: str) -> str|
-|`yaml_double_quote_escape`|fn|pub|3441-3448|def yaml_double_quote_escape(value: str) -> str|
-|`list_docs_templates`|fn|pub|3451-3469|def list_docs_templates() -> list[Path]|
-|`find_requirements_template`|fn|pub|3472-3487|def find_requirements_template(docs_templates: list[Path]...|
-|`ensure_wrapped`|fn|pub|3490-3503|def ensure_wrapped(target: Path, project_base: Path, code...|
-|`prune_empty_dirs`|fn|pub|3506-3521|def prune_empty_dirs(root: Path) -> None|
-|`remove_generated_resources`|fn|pub|3524-3557|def remove_generated_resources(*, all_providers: bool = F...|
-|`_render_simple_table`|fn|priv|3560-3583|def _render_simple_table(headers: list[str], rows: list[l...|
-|`_line`|fn|priv|3573-3578|def _line(cells: list[str]) -> str|
-|`AUDIT_STATIC_CHECK_WRAP_WIDTH`|var|pub|3586||
-|`_wrap_audit_static_check_cell`|fn|priv|3589-3611|def _wrap_audit_static_check_cell(value: str) -> list[str]|
-|`_render_wrapped_table`|fn|priv|3614-3657|def _render_wrapped_table(headers: list[str], rows: list[...|
-|`_physical_lines`|fn|priv|3641-3649|def _physical_lines(cells: list[list[str]], height: int) ...|
-|`_provider_skill_installed`|fn|priv|3660-3675|def _provider_skill_installed(provider: str, skill_name: ...|
-|`_packaged_prompt_names`|fn|priv|3678-3690|def _packaged_prompt_names() -> list[str]|
-|`_read_installed_skill_version_pair`|fn|priv|3693-3715|def _read_installed_skill_version_pair(skill_file: Path) ...|
-|`collect_skill_check_anomalies`|fn|pub|3718-3779|def collect_skill_check_anomalies(prompt_names: list[str]...|
-|`SKILL_CHECK_TABLE_TITLE`|var|pub|3782||
-|`SKILL_CHECK_TABLE_COLUMNS`|var|pub|3785||
-|`run_check`|fn|pub|3789-3830|def run_check(args: Namespace) -> int|
-|`run_install`|fn|pub|3833-3846|def run_install(args: Namespace) -> None|
-|`run_uninstall_providers`|fn|pub|3849-3865|def run_uninstall_providers(args: Namespace) -> None|
-|`run_show`|fn|pub|3868-3972|def run_show(args: Namespace) -> None|
-|`run_audit`|fn|pub|3975-4031|def run_audit(args: Namespace) -> None|
-|`_maybe_auto_install_after_upgrade`|fn|priv|4034-4057|def _maybe_auto_install_after_upgrade(argv_list: list[str...|
-|`run_set_directories`|fn|pub|4060-4125|def run_set_directories(args: Namespace) -> None|
-|`_validate_enable_static_check_command_executables`|fn|priv|4128-4157|def _validate_enable_static_check_command_executables(sta...|
-|`run`|fn|pub|4160-4442|def run(args: Namespace) -> None|
-|`VERBOSE`|var|pub|4185||
-|`DEBUG`|var|pub|4186||
-|`_format_install_table`|fn|priv|4333-4425|def _format_install_table(skills_map: dict[str, set[str]]...|
-|`_wrap_cell`|fn|priv|4366-4387|def _wrap_cell(value: str, width: int, allow_wrap: bool) ...|
-|`_render_row`|fn|priv|4389-4409|def _render_row(provider: str, skills: str) -> list[str]|
-|`_colorize_table_border`|fn|priv|4427-4438|def _colorize_table_border(line: str) -> str|
-|`SUPPORTED_EXTENSIONS`|var|pub|4452||
-|`EMPTY_REFERENCES_DIRECTIVE`|var|pub|4491||
-|`EMPTY_STATIC_CHECK_DIRECTIVE`|var|pub|4505||
-|`_collect_source_files`|fn|priv|4520-4596|def _collect_source_files(src_dirs: list[str], project_ba...|
-|`_build_ascii_tree`|fn|priv|4599-4642|def _build_ascii_tree(paths: list[str]) -> str|
-|`_emit`|fn|priv|4623-4639|def _emit(branch: dict[str, dict[str, Any] | None], prefi...|
-|`_format_files_structure_markdown`|fn|priv|4645-4657|def _format_files_structure_markdown(files: list[str], pr...|
-|`_is_standalone_command`|fn|priv|4660-4670|def _is_standalone_command(args: Namespace) -> bool|
-|`_is_project_scan_command`|fn|priv|4673-4689|def _is_project_scan_command(args: Namespace) -> bool|
-|`_is_directory_config_command`|fn|priv|4692-4706|def _is_directory_config_command(args: Namespace) -> bool|
-|`_require_prj_base`|fn|priv|4709-4729|def _require_prj_base(args: Namespace) -> Path|
-|`_optional_prj_base`|fn|priv|4732-4745|def _optional_prj_base(args: Namespace) -> Path | None|
-|`_require_git_base_value`|fn|priv|4748-4765|def _require_git_base_value(args: Namespace) -> Path|
-|`_require_git_base`|fn|priv|4768-4779|def _require_git_base(args: Namespace) -> Path|
-|`run_git_check`|fn|pub|4782-4840|def run_git_check(args: Namespace) -> None|
-|`run_docs_check`|fn|pub|4843-4870|def run_docs_check(args: Namespace) -> None|
-|`run_git_wt_name`|fn|pub|4873-4907|def run_git_wt_name(args: Namespace) -> None|
-|`_worktree_path_exists_exact`|fn|priv|4910-4938|def _worktree_path_exists_exact(git_path: Path, target_pa...|
-|`_rollback_worktree_create`|fn|priv|4941-4977|def _rollback_worktree_create(git_path: Path, wt_path: Pa...|
-|`run_git_wt_create`|fn|pub|4980-5042|def run_git_wt_create(args: Namespace) -> None|
-|`run_git_wt_delete`|fn|pub|5045-5135|def run_git_wt_delete(args: Namespace) -> None|
-|`run_files_tokens`|fn|pub|5138-5159|def run_files_tokens(files: list[str]) -> None|
-|`run_files_summarize`|fn|pub|5162-5177|def run_files_summarize(files: list[str]) -> None|
-|`run_files_compress`|fn|pub|5180-5195|def run_files_compress(files: list[str]) -> None|
-|`run_files_find`|fn|pub|5198-5223|def run_files_find(args_list: list[str]) -> None|
-|`run_summarize`|fn|pub|5226-5257|def run_summarize(args: Namespace) -> None|
-|`run_references`|fn|pub|5260-5298|def run_references(args: Namespace) -> None|
-|`run_compress_cmd`|fn|pub|5301-5320|def run_compress_cmd(args: Namespace) -> None|
-|`run_find`|fn|pub|5323-5351|def run_find(args: Namespace) -> None|
-|`run_tokens`|fn|pub|5354-5381|def run_tokens(args: Namespace) -> None|
-|`run_files_static_check_cmd`|fn|pub|5384-5523|def run_files_static_check_cmd(files: list[str], args: Na...|
-|`run_project_static_check_cmd`|fn|pub|5526-5803|def run_project_static_check_cmd(args: Namespace) -> int|
-|`_resolve_project_base`|fn|priv|5806-5816|def _resolve_project_base(args: Namespace) -> Path|
-|`_resolve_project_src_dirs`|fn|priv|5819-5847|def _resolve_project_src_dirs(args: Namespace) -> tuple[P...|
-|`_is_config_schema_command`|fn|priv|5850-5867|def _is_config_schema_command(args: Namespace) -> bool|
-|`_config_path_scope`|fn|priv|5870-5884|def _config_path_scope(path: str) -> str|
-|`_config_write_store`|fn|priv|5887-5913|def _config_write_store(args: Namespace, path: str, confi...|
-|`run_config_schema_command`|fn|pub|5916-6030|def run_config_schema_command(args: Namespace) -> int|
-|`_collect_git_changed_files`|fn|priv|6033-6088|def _collect_git_changed_files(project_base: Path, *, sin...|
-|`_load_project_config_readonly`|fn|priv|6091-6119|def _load_project_config_readonly(project_base: Path) -> ...|
-|`run_context`|fn|pub|6122-6155|def run_context(args: Namespace) -> int|
-|`run_init`|fn|pub|6158-6185|def run_init(args: Namespace) -> int|
-|`run_srs_lint`|fn|pub|6188-6205|def run_srs_lint(args: Namespace) -> int|
-|`run_trace`|fn|pub|6208-6236|def run_trace(args: Namespace) -> int|
-|`run_srs_diff`|fn|pub|6239-6270|def run_srs_diff(args: Namespace) -> int|
-|`run_impact`|fn|pub|6273-6304|def run_impact(args: Namespace) -> int|
-|`run_srs_renumber`|fn|pub|6307-6345|def run_srs_renumber(args: Namespace) -> int|
-|`_top_level_flags_before_subcommand`|fn|priv|6386-6422|def _top_level_flags_before_subcommand(argv_list: list[st...|
-|`main`|fn|pub|6425-6575|def main(argv: list[str] | None = None) -> int|
-|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|6442||
-|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|6449||
-|`VERBOSE`|var|pub|6466||
-|`DEBUG`|var|pub|6467||
+|`_sync_project_payload`|fn|priv|2363-2426|def _sync_project_payload(project_base: Path, *, raw: dic...|
+|`load_full_config`|fn|pub|2429-2442|def load_full_config(project_base: Path) -> dict|
+|`save_config`|fn|pub|2445-2484|def save_config(project_base: Path, doc_dir_value: str, t...|
+|`update_directory_config`|fn|pub|2487-2516|def update_directory_config(project_base: Path, docs_dir_...|
+|`load_config`|fn|pub|2519-2571|def load_config(project_base: Path | None) -> dict[str, s...|
+|`load_static_check_from_config`|fn|pub|2574-2611|def load_static_check_from_config(project_base: Path | No...|
+|`_static_check_entry_identity`|fn|priv|2614-2635|def _static_check_entry_identity(canonical_lang: str, ent...|
+|`load_persisted_providers`|fn|pub|2638-2678|def load_persisted_providers() -> list[str]|
+|`_read_config_payload`|fn|priv|2681-2706|def _read_config_payload() -> dict|
+|`_write_config_payload`|fn|priv|2709-2733|def _write_config_payload(payload: dict) -> None|
+|`_read_project_payload`|fn|priv|2736-2762|def _read_project_payload(project_base: Path) -> dict|
+|`_write_project_payload`|fn|priv|2765-2784|def _write_project_payload(project_base: Path, payload: d...|
+|`load_auto_install_enabled`|fn|pub|2787-2806|def load_auto_install_enabled() -> bool|
+|`apply_enabled_providers`|fn|pub|2809-2836|def apply_enabled_providers(names: list[str]) -> None|
+|`apply_disabled_providers`|fn|pub|2839-2863|def apply_disabled_providers(names: list[str]) -> None|
+|`apply_enable_static_check_specs`|fn|pub|2866-2914|def apply_enable_static_check_specs(project_base: Path, s...|
+|`apply_disable_static_check_specs`|fn|pub|2917-2975|def apply_disable_static_check_specs(project_base: Path, ...|
+|`apply_reset_static_check`|fn|pub|2978-2997|def apply_reset_static_check(project_base: Path) -> None|
+|`apply_auto_install_config`|fn|pub|3000-3014|def apply_auto_install_config(enabled: bool) -> None|
+|`_is_provider_config_command`|fn|priv|3017-3035|def _is_provider_config_command(args: Namespace) -> bool|
+|`run_config_commands`|fn|pub|3038-3072|def run_config_commands(args: Namespace) -> None|
+|`_non_symlink_regular_files`|fn|priv|3075-3095|def _non_symlink_regular_files(directory: Path) -> list[P...|
+|`generate_guidelines_file_list`|fn|pub|3098-3116|def generate_guidelines_file_list() -> str|
+|`generate_guidelines_file_names`|fn|pub|3119-3131|def generate_guidelines_file_names() -> list[str]|
+|`generate_templates_file_names`|fn|pub|3134-3144|def generate_templates_file_names() -> list[str]|
+|`_print_resource_report`|fn|priv|3147-3166|def _print_resource_report() -> None|
+|`ensure_relative`|fn|pub|3169-3182|def ensure_relative(value: str, name: str, code: int) -> ...|
+|`apply_replacements`|fn|pub|3185-3195|def apply_replacements(text: str, replacements: Mapping[s...|
+|`write_text_file`|fn|pub|3198-3207|def write_text_file(dst: Path, text: str) -> None|
+|`copy_with_replacements`|fn|pub|3210-3223|def copy_with_replacements(src: Path, dst: Path, replacem...|
+|`extract_frontmatter`|fn|pub|3226-3237|def extract_frontmatter(content: str) -> tuple[str, str]|
+|`extract_frontmatter_entry`|fn|pub|3240-3269|def extract_frontmatter_entry(frontmatter: str, key: str)...|
+|`_version_text`|fn|priv|3272-3280|def _version_text(value: object) -> str|
+|`read_skill_version_pair`|fn|pub|3283-3313|def read_skill_version_pair(frontmatter: str) -> tuple[st...|
+|`format_skill_version_pair`|fn|pub|3316-3325|def format_skill_version_pair(prompt_version: str, cli_ve...|
+|`extract_purpose_first_bullet`|fn|pub|3328-3350|def extract_purpose_first_bullet(body: str) -> str|
+|`_extract_section_text`|fn|priv|3353-3378|def _extract_section_text(body: str, section_name: str) -...|
+|`extract_skill_description`|fn|pub|3381-3399|def extract_skill_description(frontmatter: str) -> str|
+|`yaml_double_quote_escape`|fn|pub|3402-3409|def yaml_double_quote_escape(value: str) -> str|
+|`list_docs_templates`|fn|pub|3412-3430|def list_docs_templates() -> list[Path]|
+|`find_requirements_template`|fn|pub|3433-3448|def find_requirements_template(docs_templates: list[Path]...|
+|`ensure_wrapped`|fn|pub|3451-3464|def ensure_wrapped(target: Path, project_base: Path, code...|
+|`prune_empty_dirs`|fn|pub|3467-3482|def prune_empty_dirs(root: Path) -> None|
+|`remove_generated_resources`|fn|pub|3485-3518|def remove_generated_resources(*, all_providers: bool = F...|
+|`_render_simple_table`|fn|priv|3521-3544|def _render_simple_table(headers: list[str], rows: list[l...|
+|`_line`|fn|priv|3534-3539|def _line(cells: list[str]) -> str|
+|`AUDIT_STATIC_CHECK_WRAP_WIDTH`|var|pub|3547||
+|`_wrap_audit_static_check_cell`|fn|priv|3550-3572|def _wrap_audit_static_check_cell(value: str) -> list[str]|
+|`_render_wrapped_table`|fn|priv|3575-3618|def _render_wrapped_table(headers: list[str], rows: list[...|
+|`_physical_lines`|fn|priv|3602-3610|def _physical_lines(cells: list[list[str]], height: int) ...|
+|`_provider_skill_installed`|fn|priv|3621-3636|def _provider_skill_installed(provider: str, skill_name: ...|
+|`_packaged_prompt_names`|fn|priv|3639-3651|def _packaged_prompt_names() -> list[str]|
+|`_read_installed_skill_version_pair`|fn|priv|3654-3676|def _read_installed_skill_version_pair(skill_file: Path) ...|
+|`collect_skill_check_anomalies`|fn|pub|3679-3740|def collect_skill_check_anomalies(prompt_names: list[str]...|
+|`SKILL_CHECK_TABLE_TITLE`|var|pub|3743||
+|`SKILL_CHECK_TABLE_COLUMNS`|var|pub|3746||
+|`run_check`|fn|pub|3750-3791|def run_check(args: Namespace) -> int|
+|`run_install`|fn|pub|3794-3807|def run_install(args: Namespace) -> None|
+|`run_uninstall_providers`|fn|pub|3810-3826|def run_uninstall_providers(args: Namespace) -> None|
+|`run_show`|fn|pub|3829-3933|def run_show(args: Namespace) -> None|
+|`run_audit`|fn|pub|3936-3992|def run_audit(args: Namespace) -> None|
+|`_maybe_auto_install_after_upgrade`|fn|priv|3995-4018|def _maybe_auto_install_after_upgrade(argv_list: list[str...|
+|`run_set_directories`|fn|pub|4021-4086|def run_set_directories(args: Namespace) -> None|
+|`_validate_enable_static_check_command_executables`|fn|priv|4089-4118|def _validate_enable_static_check_command_executables(sta...|
+|`run`|fn|pub|4121-4403|def run(args: Namespace) -> None|
+|`VERBOSE`|var|pub|4146||
+|`DEBUG`|var|pub|4147||
+|`_format_install_table`|fn|priv|4294-4386|def _format_install_table(skills_map: dict[str, set[str]]...|
+|`_wrap_cell`|fn|priv|4327-4348|def _wrap_cell(value: str, width: int, allow_wrap: bool) ...|
+|`_render_row`|fn|priv|4350-4370|def _render_row(provider: str, skills: str) -> list[str]|
+|`_colorize_table_border`|fn|priv|4388-4399|def _colorize_table_border(line: str) -> str|
+|`SUPPORTED_EXTENSIONS`|var|pub|4413||
+|`EMPTY_REFERENCES_DIRECTIVE`|var|pub|4452||
+|`EMPTY_STATIC_CHECK_DIRECTIVE`|var|pub|4466||
+|`_collect_source_files`|fn|priv|4481-4557|def _collect_source_files(src_dirs: list[str], project_ba...|
+|`_build_ascii_tree`|fn|priv|4560-4603|def _build_ascii_tree(paths: list[str]) -> str|
+|`_emit`|fn|priv|4584-4600|def _emit(branch: dict[str, dict[str, Any] | None], prefi...|
+|`_format_files_structure_markdown`|fn|priv|4606-4618|def _format_files_structure_markdown(files: list[str], pr...|
+|`_is_standalone_command`|fn|priv|4621-4631|def _is_standalone_command(args: Namespace) -> bool|
+|`_is_project_scan_command`|fn|priv|4634-4650|def _is_project_scan_command(args: Namespace) -> bool|
+|`_is_directory_config_command`|fn|priv|4653-4667|def _is_directory_config_command(args: Namespace) -> bool|
+|`_require_prj_base`|fn|priv|4670-4690|def _require_prj_base(args: Namespace) -> Path|
+|`_optional_prj_base`|fn|priv|4693-4706|def _optional_prj_base(args: Namespace) -> Path | None|
+|`_require_git_base_value`|fn|priv|4709-4726|def _require_git_base_value(args: Namespace) -> Path|
+|`_require_git_base`|fn|priv|4729-4740|def _require_git_base(args: Namespace) -> Path|
+|`run_git_check`|fn|pub|4743-4801|def run_git_check(args: Namespace) -> None|
+|`run_docs_check`|fn|pub|4804-4831|def run_docs_check(args: Namespace) -> None|
+|`run_git_wt_name`|fn|pub|4834-4868|def run_git_wt_name(args: Namespace) -> None|
+|`_worktree_path_exists_exact`|fn|priv|4871-4899|def _worktree_path_exists_exact(git_path: Path, target_pa...|
+|`_rollback_worktree_create`|fn|priv|4902-4938|def _rollback_worktree_create(git_path: Path, wt_path: Pa...|
+|`run_git_wt_create`|fn|pub|4941-5003|def run_git_wt_create(args: Namespace) -> None|
+|`run_git_wt_delete`|fn|pub|5006-5096|def run_git_wt_delete(args: Namespace) -> None|
+|`run_files_tokens`|fn|pub|5099-5120|def run_files_tokens(files: list[str]) -> None|
+|`run_files_summarize`|fn|pub|5123-5138|def run_files_summarize(files: list[str]) -> None|
+|`run_files_compress`|fn|pub|5141-5156|def run_files_compress(files: list[str]) -> None|
+|`run_files_find`|fn|pub|5159-5184|def run_files_find(args_list: list[str]) -> None|
+|`run_summarize`|fn|pub|5187-5218|def run_summarize(args: Namespace) -> None|
+|`run_references`|fn|pub|5221-5259|def run_references(args: Namespace) -> None|
+|`run_compress_cmd`|fn|pub|5262-5281|def run_compress_cmd(args: Namespace) -> None|
+|`run_find`|fn|pub|5284-5312|def run_find(args: Namespace) -> None|
+|`run_tokens`|fn|pub|5315-5342|def run_tokens(args: Namespace) -> None|
+|`run_files_static_check_cmd`|fn|pub|5345-5484|def run_files_static_check_cmd(files: list[str], args: Na...|
+|`run_project_static_check_cmd`|fn|pub|5487-5764|def run_project_static_check_cmd(args: Namespace) -> int|
+|`_resolve_project_base`|fn|priv|5767-5777|def _resolve_project_base(args: Namespace) -> Path|
+|`_resolve_project_src_dirs`|fn|priv|5780-5808|def _resolve_project_src_dirs(args: Namespace) -> tuple[P...|
+|`_is_config_schema_command`|fn|priv|5811-5828|def _is_config_schema_command(args: Namespace) -> bool|
+|`_config_path_scope`|fn|priv|5831-5845|def _config_path_scope(path: str) -> str|
+|`_config_write_store`|fn|priv|5848-5874|def _config_write_store(args: Namespace, path: str, confi...|
+|`run_config_schema_command`|fn|pub|5877-5988|def run_config_schema_command(args: Namespace) -> int|
+|`_collect_git_changed_files`|fn|priv|5991-6046|def _collect_git_changed_files(project_base: Path, *, sin...|
+|`_load_project_config_readonly`|fn|priv|6049-6101|def _load_project_config_readonly(project_base: Path) -> ...|
+|`run_context`|fn|pub|6104-6137|def run_context(args: Namespace) -> int|
+|`run_init`|fn|pub|6140-6167|def run_init(args: Namespace) -> int|
+|`run_srs_lint`|fn|pub|6170-6187|def run_srs_lint(args: Namespace) -> int|
+|`run_trace`|fn|pub|6190-6218|def run_trace(args: Namespace) -> int|
+|`run_srs_diff`|fn|pub|6221-6252|def run_srs_diff(args: Namespace) -> int|
+|`run_impact`|fn|pub|6255-6286|def run_impact(args: Namespace) -> int|
+|`run_srs_renumber`|fn|pub|6289-6327|def run_srs_renumber(args: Namespace) -> int|
+|`_top_level_flags_before_subcommand`|fn|priv|6368-6404|def _top_level_flags_before_subcommand(argv_list: list[st...|
+|`main`|fn|pub|6407-6557|def main(argv: list[str] | None = None) -> int|
+|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|6424||
+|`FORCE_ONLINE_RELEASE_CHECK`|var|pub|6431||
+|`VERBOSE`|var|pub|6448||
+|`DEBUG`|var|pub|6449||
 
 
 ---
@@ -1889,7 +1884,7 @@ import argparse
 
 ---
 
-# config_cli.py | Python | 1861L | 66 symbols | 14 imports | 69 comments
+# config_cli.py | Python | 1877L | 66 symbols | 14 imports | 69 comments
 > Path: `src/usereq/config_cli.py`
 - @brief Configuration CLI operations and deterministic tree rendering.
 - @details Implements the canonical configuration interface of the useReq CLI:
@@ -2020,39 +2015,39 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @return {dict[str, Any]} Complete payload ready for atomic persistence.
 - @satisfies SRS-424, SRS-770, SRS-771, SRS-788, SRS-789, SRS-791, SRS-798
 
-### fn `def sync_missing_defaults(config_path: Path, keys: Sequence[str] = CONFIG_KEYS, *, preserve_unknown: bool = False,) -> dict[str, Any]` (L479-512)
-- @brief Read, validate, and backfill missing hardcoded defaults into one configuration file.
-- @details Reads raw JSON from `config_path` (empty dict when absent), validates every stored canonical parameter of `keys` via `normalize_config` before any write so malformed or schema-invalid files are never mutated (SRS-530, SRS-799), skips disk writes when the file exists and every canonical key and `static-check` language field is already present (SRS-799), and otherwise atomically persists missing defaults while preserving pre-existing stored values and optional unknown keys (SRS-387, SRS-531, SRS-771, SRS-787, SRS-789, SRS-798). Complexity: O(K + L + E) plus optional file write. Side effects: at most one atomic configuration file write when defaults are missing.
+### fn `def sync_missing_defaults(config_path: Path, keys: Sequence[str] = CONFIG_KEYS, *, preserve_unknown: bool = False,) -> dict[str, Any]` (L479-513)
+- @brief Read, validate, and explicitly persist missing hardcoded defaults into one configuration file.
+- @details Invoked ONLY by explicit persistence commands (such as `--write-config`). Reads raw JSON from `config_path` (empty dict when absent), validates every stored canonical parameter of `keys` via `normalize_config` before any write so malformed or schema-invalid files are never mutated (SRS-530, SRS-799), skips disk writes when the file exists and every canonical key and `static-check` language field is already present, and otherwise atomically persists missing defaults while preserving pre-existing stored values and optional unknown keys (SRS-387, SRS-531, SRS-593, SRS-594, SRS-787, SRS-789). Complexity: O(K + L + E) plus optional file write. Side effects: at most one atomic configuration file write when defaults are missing.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
 - @param keys {Sequence[str]} Canonical keys owned by that storage scope.
 - @param preserve_unknown {bool} When True, retain keys outside `CONFIG_KEYS` (SRS-789).
 - @return {dict[str, Any]} Validated effective configuration holding every key in `keys`.
 - @throws {ConfigError} Raised when the file is unreadable, invalid JSON, schema-invalid, or cannot be written; no mutation occurs on validation failure.
-- @satisfies SRS-387, SRS-530, SRS-531, SRS-771, SRS-787, SRS-789, SRS-798, SRS-799
+- @satisfies SRS-387, SRS-530, SRS-531, SRS-593, SRS-594, SRS-595, SRS-596, SRS-787, SRS-789, SRS-799
 
-### fn `def load_effective_config(config_path: Path, keys: Sequence[str] = CONFIG_KEYS, *, persist_missing: bool = True, preserve_unknown: bool | None = None,) -> dict[str, Any]` (L515-546)
-- @brief Load and validate the effective configuration for one configuration command.
-- @details When `persist_missing` is True, delegates to `sync_missing_defaults` so missing hardcoded defaults (including an absent file) are persisted without altering pre-existing values or rewriting complete files (SRS-771, SRS-798, SRS-799). Write commands pass `persist_missing=False` prior to validating a requested mutation so rejected writes leave the file untouched (SRS-530). Complexity: O(K + L + E). Side effects: at most one atomic write when `persist_missing` is True and defaults are missing.
+### fn `def load_effective_config(config_path: Path, keys: Sequence[str] = CONFIG_KEYS, *, persist_missing: bool = False, preserve_unknown: bool | None = None,) -> dict[str, Any]` (L516-548)
+- @brief Load and validate the effective configuration strictly in memory by default.
+- @details Resolves absent keys and absent files strictly in memory without creating or rewriting `config_path` when `persist_missing` is False (default, SRS-771, SRS-798, SRS-799). Invalid JSON or non-object root payloads raise `ConfigError` without mutating disk (SRS-530, SRS-799). Only explicit callers passing `persist_missing=True` delegate to `sync_missing_defaults`. Complexity: O(K + L + E). Side effects: none by default; at most one atomic write when `persist_missing` is explicitly True.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
 - @param keys {Sequence[str]} Canonical keys owned by that storage scope.
-- @param persist_missing {bool} When True, persist missing defaults back to `config_path`.
+- @param persist_missing {bool} When True, explicitly persist missing defaults back to `config_path` (default False for read-only resolution).
 - @param preserve_unknown {Optional[bool]} Whether to keep non-canonical keys; defaults to True for `PROJECT_CONFIG_KEYS` and False otherwise.
-- @return {dict[str, Any]} Effective configuration with defaults applied.
+- @return {dict[str, Any]} Effective configuration with defaults applied in memory.
 - @throws {ConfigError} Raised when the file is unreadable, schema-invalid, or unwritable.
 - @satisfies SRS-530, SRS-771, SRS-798, SRS-799
 
-### fn `def load_merged_effective_config(global_path: Path, project_path: Path | None = None, *, sync_global: bool = True, sync_project: bool = True,) -> dict[str, Any]` (L549-594)
-- @brief Load the effective configuration merged over both storage scopes.
-- @details Resolution order: schema defaults of every canonical key, then global-scoped keys of `global_path`, then project-scoped keys of `project_path` when supplied; project-scoped keys keep in-memory defaults when `project_path` is None (SRS-773, SRS-775, SRS-771). Global-scoped keys are never read from `project_path` and project-scoped keys are never read from `global_path` (SRS-388, SRS-776). Missing hardcoded defaults are persisted to each synchronized scope file without altering pre-existing values (SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: at most one atomic write per synchronized scope file when defaults are missing.
+### fn `def load_merged_effective_config(global_path: Path, project_path: Path | None = None, *, sync_global: bool = False, sync_project: bool = False,) -> dict[str, Any]` (L551-597)
+- @brief Load the effective configuration merged over both storage scopes in memory.
+- @details Resolution order: schema defaults of every canonical key, then global-scoped keys of `global_path`, then project-scoped keys of `project_path` when supplied; project-scoped keys keep in-memory defaults when `project_path` is None (SRS-771, SRS-773, SRS-775). Global-scoped keys are never read from `project_path` and project-scoped keys are never read from `global_path` (SRS-388, SRS-776). Missing hardcoded defaults are resolved strictly in memory by default without creating or rewriting either file (SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: none by default.
 - @param global_path {Path} Absolute user-global configuration file path.
 - @param project_path {Optional[Path]} Absolute `<prj-base>/.usereq.conf` path, or None when no `--prj-base` was supplied.
-- @param sync_global {bool} When True, persist missing global defaults into `global_path`.
-- @param sync_project {bool} When True and `project_path` is not None, persist missing project defaults into `project_path`.
+- @param sync_global {bool} When True, explicitly persist missing global defaults into `global_path` (default False).
+- @param sync_project {bool} When True and `project_path` is not None, explicitly persist missing project defaults into `project_path` (default False).
 - @return {dict[str, Any]} Effective configuration holding every canonical key.
 - @throws {ConfigError} Raised when either file is unreadable, schema-invalid, or unwritable.
 - @satisfies SRS-388, SRS-771, SRS-773, SRS-775, SRS-776, SRS-798, SRS-799
 
-### fn `def write_config(config_path: Path, config: dict[str, Any], keys: Sequence[str] = CONFIG_KEYS, *, preserve_unknown: bool = False,) -> None` (L597-659)
+### fn `def write_config(config_path: Path, config: dict[str, Any], keys: Sequence[str] = CONFIG_KEYS, *, preserve_unknown: bool = False,) -> None` (L600-662)
 - @brief Atomically persist the configuration payload of one storage scope.
 - @details Creates missing parent directories, writes a same-directory temporary file formatted with two-space indentation and a trailing newline (`\n`, SRS-787), flushes and fsyncs it, preserves the existing file mode, atomically replaces the target, and fsyncs the parent directory (SRS-387, SRS-529, SRS-531). Canonical keys are filtered to `keys` so cross-scope canonical keys are never leaked (SRS-288, SRS-769); when `preserve_unknown` is True, non-canonical unknown keys outside `CONFIG_KEYS` are appended after canonical keys (SRS-789). Complexity: O(n) in serialized payload size. Side effects: filesystem directory creation and atomic file replacement.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
@@ -2063,7 +2058,7 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @throws {ConfigError} Raised when the write fails; the original file is preserved.
 - @satisfies SRS-288, SRS-387, SRS-529, SRS-531, SRS-769, SRS-787, SRS-789
 
-### fn `def ensure_config_file(config_path: Path, keys: Sequence[str] = CONFIG_KEYS) -> None` (L662-683)
+### fn `def ensure_config_file(config_path: Path, keys: Sequence[str] = CONFIG_KEYS) -> None` (L665-686)
 - @brief Bootstrap an absent configuration file from the schema defaults of `keys`.
 - @details Missing parent directories are created and the file is initialized from the canonical schema defaults of `keys`; an existing file is never overwritten (SRS-529). Complexity: O(K + L + E) on creation, O(1) when already present. Side effects: creates file and parent directories when absent.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
@@ -2072,7 +2067,7 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @throws {ConfigError} Raised when the path is a directory or the bootstrap write fails.
 - @satisfies SRS-387, SRS-529, SRS-531, SRS-787
 
-### fn `def write_project_config(config_path: Path, payload: Mapping[str, Any]) -> bool` (L686-722)
+### fn `def write_project_config(config_path: Path, payload: Mapping[str, Any]) -> bool` (L689-725)
 - @brief Persist the complete project-local configuration payload with all canonical defaults.
 - @details Merges `payload` over any existing stored keys in `config_path`, normalizes project-relative directory values (`docs-dir`, `tests-dir`, `src-dir`) via `normalize_relative_dir` (SRS-788), materializes every missing canonical key in `PROJECT_CONFIG_KEYS` and every missing canonical language in `static-check` from packaged defaults (SRS-768, SRS-770, SRS-798), preserves pre-existing values and unknown non-canonical keys outside `CONFIG_KEYS` (SRS-288, SRS-789), and never omits default-equal values or deletes the file. Skips redundant disk rewrites when the existing file already holds the identical complete payload; otherwise persists atomically with trailing `\n` (SRS-531, SRS-787). `--prj-base` and `--git-base` are never persisted (SRS-394). Complexity: O(K + L + E). Side effects: at most one atomic file write.
 - @param config_path {Path} Absolute `<prj-base>/.usereq.conf` path.
@@ -2081,27 +2076,27 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @throws {ConfigError} Raised when the existing file is unreadable or the atomic write fails; the original file is preserved on write failure.
 - @satisfies SRS-288, SRS-387, SRS-394, SRS-531, SRS-768, SRS-769, SRS-770, SRS-787, SRS-788, SRS-789, SRS-798
 
-### fn `def scope_argument_suffix(path: str) -> str` (L725-738)
+### fn `def scope_argument_suffix(path: str) -> str` (L728-741)
 - @brief Resolve the mandatory `--prj-base` suffix of one published write example path.
 - @details The second path token names the top-level parameter; its storage scope decides the suffix (SRS-772, SRS-779). Root-section paths carry no suffix because their scope depends on `--prj-base` presence (SRS-777). Complexity: O(K). No side effects.
 - @param path {str} Canonical colon-separated configuration path.
 - @return {str} ` --prj-base <path>` when the addressed top-level parameter is project-scoped; empty text otherwise.
 
-### fn `def _parse_index(token: str, path: str) -> int` `priv` (L741-754)
+### fn `def _parse_index(token: str, path: str) -> int` `priv` (L744-757)
 - @brief Parse one non-negative decimal array index token.
 - @param token {str} Raw path token.
 - @param path {str} Canonical path used inside diagnostics.
 - @return {int} Parsed zero-based index.
 - @throws {ConfigError} Raised for negative, signed, or non-decimal tokens.
 
-### fn `def _out_of_range(owner_path: str, index: int, length: int) -> ConfigError` `priv` (L757-769)
+### fn `def _out_of_range(owner_path: str, index: int, length: int) -> ConfigError` `priv` (L760-772)
 - @brief Build the out-of-range diagnostic for an array access.
 - @param owner_path {str} Canonical path of the owning array parameter.
 - @param index {int} Rejected index.
 - @param length {int} Current array length.
 - @return {ConfigError} English diagnostic describing the valid range and append option.
 
-### fn `def _child_of_section(spec: SchemaNode, token: str, path: str) -> SchemaNode` `priv` (L772-786)
+### fn `def _child_of_section(spec: SchemaNode, token: str, path: str) -> SchemaNode` `priv` (L775-789)
 - @brief Resolve one section/dictionary field token or raise an unknown-token error.
 - @param spec {SchemaNode} Section or dictionary node holding candidate fields.
 - @param token {str} Exact canonical field token.
@@ -2109,7 +2104,7 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @return {SchemaNode} Matching field node.
 - @throws {ConfigError} Raised when the token is not a canonical schema token.
 
-### fn `def resolve_target(config: dict[str, Any], path: str) -> Target` (L789-917)
+### fn `def resolve_target(config: dict[str, Any], path: str) -> Target` (L792-920)
 - @brief Resolve a canonical colon-separated path against the configuration schema.
 - @details Paths are resolved token by token against the schema, never against displayed strings; `append`, `+`, and `insert:<Idx>` are recognized only inside array paths (SRS-520, SRS-533, SRS-534).
 - @param config {dict[str, Any]} Effective configuration used as the resolution root.
@@ -2117,7 +2112,7 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @return {Target} Resolved operation target.
 - @throws {ConfigError} Raised for empty tokens, unknown tokens, invalid indices, out-of-range indices, and missing dynamic map keys.
 
-### fn `def parse_cli_value(spec: SchemaNode, text: str, path: str, reject_collections: bool = False) -> Any` (L920-965)
+### fn `def parse_cli_value(spec: SchemaNode, text: str, path: str, reject_collections: bool = False) -> Any` (L923-968)
 - @brief Parse one CLI value into the schema type of the target node.
 - @details Plain strings are taken verbatim; booleans, arrays, maps, dictionaries, and sections require JSON text so numbers and booleans stay typed (SRS-530, SRS-535).
 - @param spec {SchemaNode} Schema node governing the target value.
@@ -2127,14 +2122,14 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @return {Any} Parsed and validated typed value.
 - @throws {ConfigError} Raised for malformed JSON, invalid types, or schema violations.
 
-### fn `def get_value(config: dict[str, Any], path: str) -> Any` (L968-987)
+### fn `def get_value(config: dict[str, Any], path: str) -> Any` (L971-990)
 - @brief Read the effective value addressed by one canonical path.
 - @param config {dict[str, Any]} Effective configuration.
 - @param path {str} Canonical colon-separated configuration path.
 - @return {Any} JSON-serializable value addressed by the path.
 - @throws {ConfigError} Raised for invalid paths, absent values, and write-only operations.
 
-### fn `def apply_set(config: dict[str, Any], path: str, text: str) -> dict[str, Any]` (L990-1029)
+### fn `def apply_set(config: dict[str, Any], path: str, text: str) -> dict[str, Any]` (L993-1032)
 - @brief Apply one `--set` operation to a copy of the effective configuration.
 - @details Supports primitives, whole branches, whole arrays/maps, single array items, append and insert operations, dictionary fields, and dynamic map keys (SRS-530, SRS-533, SRS-534, SRS-535).
 - @param config {dict[str, Any]} Effective configuration.
@@ -2143,7 +2138,7 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @return {dict[str, Any]} New validated configuration payload.
 - @throws {ConfigError} Raised before mutation when the path or value is invalid.
 
-### fn `def apply_unset(config: dict[str, Any], path: str) -> dict[str, Any]` (L1032-1074)
+### fn `def apply_unset(config: dict[str, Any], path: str) -> dict[str, Any]` (L1035-1077)
 - @brief Apply one `--unset` operation to a copy of the effective configuration.
 - @details Restores declared schema defaults, deletes optional fields and map keys (restoring packaged per-language defaults for `static-check` language keys), and removes array elements while keeping indices contiguous (SRS-530, SRS-533, SRS-536, SRS-770).
 - @param config {dict[str, Any]} Effective configuration.
@@ -2151,24 +2146,24 @@ dispatcher so configuration failures never leak stack traces (SRS-532).
 - @return {dict[str, Any]} New validated configuration payload.
 - @throws {ConfigError} Raised for write-only operations, absent keys, and required fields.
 
-### fn `def _display_width(text: str) -> int` `priv` (L1077-1088)
+### fn `def _display_width(text: str) -> int` `priv` (L1080-1091)
 - @brief Measure the terminal display width of one table cell.
 - @param text {str} Sanitized cell text.
 - @return {int} Display column count honoring wide and combining characters.
 
-### fn `def _sanitize_cell(text: str) -> str` `priv` (L1091-1109)
+### fn `def _sanitize_cell(text: str) -> str` `priv` (L1094-1112)
 - @brief Escape control characters so one cell stays on one physical line.
 - @param text {str} Raw cell payload.
 - @return {str} Printable single-line cell text.
 
-### fn `def format_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]` (L1112-1143)
+### fn `def format_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]` (L1115-1146)
 - @brief Render one rectangular Unicode box-drawing table.
 - @details Column widths derive from the maximum display width of the header and every formatted cell; all borders share the same column boundaries (SRS-539). Borders use the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @param headers {Sequence[str]} Column header labels.
 - @param rows {Sequence[Sequence[str]]} Cell values matching the header count.
 - @return {list[str]} Physical table lines without structural tree prefixes.
 
-### fn `def line(cells: Sequence[str]) -> str` (L1132-1138)
+### fn `def line(cells: Sequence[str]) -> str` (L1135-1141)
 - @brief Render one rectangular Unicode box-drawing table.
 - @brief Build one padded table content line.
 - @details Column widths derive from the maximum display width of the header and every
@@ -2178,13 +2173,13 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @param rows {Sequence[Sequence[str]]} Cell values matching the header count.
 - @return {list[str]} Physical table lines without structural tree prefixes.
 
-### fn `def render_tree(root: RenderNode) -> list[str]` (L1146-1159)
+### fn `def render_tree(root: RenderNode) -> list[str]` (L1149-1162)
 - @brief Render one configuration tree with the mandatory prefix algorithm.
 - @details The display root has no structural marker and attached root details use a four-space indent; every real child is emitted by `_emit_node` (SRS-524, SRS-525).
 - @param root {RenderNode} Display root of the requested tree.
 - @return {list[str]} Complete physical output lines.
 
-### fn `def _emit_node(node: RenderNode, ancestor_has_next: list[bool], is_last: bool, lines: list[str],) -> None` `priv` (L1162-1191)
+### fn `def _emit_node(node: RenderNode, ancestor_has_next: list[bool], is_last: bool, lines: list[str],) -> None` `priv` (L1165-1194)
 - @brief Emit one real configuration node and its attached details recursively.
 - @details Heading prefix and detail prefix derive only from real sibling topology; details never receive a structural marker or additional depth (SRS-524, SRS-525).
 - @param node {RenderNode} Node to emit.
@@ -2193,39 +2188,39 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @param lines {list[str]} Accumulated output lines.
 - @return {None} Function return value.
 
-### fn `def render_text(root: RenderNode) -> str` (L1194-1200)
+### fn `def render_text(root: RenderNode) -> str` (L1197-1203)
 - @brief Render one configuration tree as newline-terminated text.
 - @param root {RenderNode} Display root of the requested tree.
 - @return {str} Complete output text without a trailing newline.
 
-### fn `def _json_value(value: Any) -> str` `priv` (L1203-1209)
+### fn `def _json_value(value: Any) -> str` `priv` (L1206-1212)
 - @brief Encode one value as JSON text for display.
 - @param value {Any} JSON-serializable value.
 - @return {str} JSON-encoded text with non-ASCII characters preserved.
 
-### fn `def _shell(value: str) -> str` `priv` (L1212-1218)
+### fn `def _shell(value: str) -> str` `priv` (L1215-1221)
 - @brief Shell-quote one literal value for a copyable command example.
 - @param value {str} Literal value.
 - @return {str} POSIX shell-quoted value.
 
-### fn `def _example_item(node: SchemaNode) -> str` `priv` (L1221-1229)
+### fn `def _example_item(node: SchemaNode) -> str` `priv` (L1224-1232)
 - @brief Choose a schema-valid example value for one collection item.
 - @param node {SchemaNode} Item schema node.
 - @return {str} Example value text.
 
-### fn `def _example_key(map_node: SchemaNode) -> str` `priv` (L1232-1240)
+### fn `def _example_key(map_node: SchemaNode) -> str` `priv` (L1235-1243)
 - @brief Choose a schema-valid example key for one dynamic map.
 - @param map_node {SchemaNode} Map schema node.
 - @return {str} Example key text.
 
-### fn `def _print_marker(spec: SchemaNode, value: Any) -> str` `priv` (L1250-1261)
+### fn `def _print_marker(spec: SchemaNode, value: Any) -> str` `priv` (L1253-1264)
 - @brief Schema-valid alternative example values for string parameters (SRS-541).
 - @brief Build the default/custom status marker of one primitive parameter.
 - @param spec {SchemaNode} Parameter schema node.
 - @param value {Any} Current typed value.
 - @return {str} Empty text for nodes without defaults, otherwise the status marker.
 
-### fn `def _collection_summary(spec: SchemaNode, value: Any, path: str) -> str` `priv` (L1264-1297)
+### fn `def _collection_summary(spec: SchemaNode, value: Any, path: str) -> str` `priv` (L1267-1300)
 - @brief Build the `--print` value summary of one collection parameter.
 - @details Empty collections emit a complete-path action hint instead of an empty table (SRS-537, SRS-539).
 - @param spec {SchemaNode} Collection schema node.
@@ -2233,18 +2228,18 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @param path {str} Canonical parameter path.
 - @return {str} Collection summary text.
 
-### fn `def _example_map_value(item: SchemaNode) -> str` `priv` (L1300-1312)
+### fn `def _example_map_value(item: SchemaNode) -> str` `priv` (L1303-1315)
 - @brief Build one schema-valid example JSON text for a map value.
 - @param item {SchemaNode} Map value schema node.
 - @return {str} JSON text accepted by the map value schema.
 
-### fn `def _value_cell(spec: SchemaNode, value: Any) -> str` `priv` (L1315-1327)
+### fn `def _value_cell(spec: SchemaNode, value: Any) -> str` `priv` (L1318-1330)
 - @brief Render one table cell value for a configuration value.
 - @param spec {SchemaNode} Schema node of the value.
 - @param value {Any} JSON-serializable value.
 - @return {str} Single-line cell text.
 
-### fn `def _print_parameter_details(spec: SchemaNode, value: Any, path: str) -> list[list[str]]` `priv` (L1330-1372)
+### fn `def _print_parameter_details(spec: SchemaNode, value: Any, path: str) -> list[list[str]]` `priv` (L1333-1375)
 - @brief Build the attached `--print` details of one parameter node.
 - @details Non-empty collections attach measured rectangular tables; scalars attach no details (SRS-537, SRS-539).
 - @param spec {SchemaNode} Parameter schema node.
@@ -2252,31 +2247,31 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @param path {str} Canonical parameter path.
 - @return {list[list[str]]} Attached detail blocks rendered with the owner prefix.
 
-### fn `def _dictionary_fields(spec: SchemaNode) -> tuple[SchemaNode, ...]` `priv` (L1375-1385)
+### fn `def _dictionary_fields(spec: SchemaNode) -> tuple[SchemaNode, ...]` `priv` (L1378-1388)
 - @brief Resolve the fixed field set documented by an `Item Schema` table.
 - @param spec {SchemaNode} Array or dictionary schema node.
 - @return {tuple[SchemaNode, ...]} Fixed fields, or an empty tuple for primitives.
 
-### fn `def _item_schema_table(fields: Sequence[SchemaNode]) -> list[str]` `priv` (L1388-1415)
+### fn `def _item_schema_table(fields: Sequence[SchemaNode]) -> list[str]` `priv` (L1391-1418)
 - @brief Render the `Item Schema` table of one fixed-field dictionary.
 - @param fields {Sequence[SchemaNode]} Fixed field schema nodes.
 - @return {list[str]} Table lines.
 
-### fn `def _array_examples(spec: SchemaNode, path: str) -> list[list[str]]` `priv` (L1418-1454)
+### fn `def _array_examples(spec: SchemaNode, path: str) -> list[list[str]]` `priv` (L1421-1457)
 - @brief Build the attached `--info` command examples of one array parameter.
 - @details Single-item operations receive exactly one JSON item; the whole-array overwrite receives a JSON array (SRS-535, SRS-541). Every command addressing a project-scoped parameter carries the mandatory `--prj-base <path>` suffix (SRS-779).
 - @param spec {SchemaNode} Array schema node.
 - @param path {str} Canonical array path.
 - @return {list[list[str]]} Detail blocks with complete copyable commands.
 
-### fn `def _info_parameter_details(spec: SchemaNode, path: str) -> list[list[str]]` `priv` (L1457-1538)
+### fn `def _info_parameter_details(spec: SchemaNode, path: str) -> list[list[str]]` `priv` (L1460-1541)
 - @brief Build the attached `--info` details of one parameter node.
 - @details Required dictionary fields without defaults never advertise a reset command (SRS-536, SRS-538, SRS-541). Every published `--set` or `--unset` command addressing a project-scoped parameter carries the mandatory `--prj-base <path>` suffix (SRS-779).
 - @param spec {SchemaNode} Parameter schema node.
 - @param path {str} Canonical parameter path.
 - @return {list[list[str]]} Attached detail blocks with defaults, commands, and tables.
 
-### fn `def _print_parameter_heading(spec: SchemaNode, value: Any, token: str, path: str) -> str` `priv` (L1541-1555)
+### fn `def _print_parameter_heading(spec: SchemaNode, value: Any, token: str, path: str) -> str` `priv` (L1544-1558)
 - @brief Build the `--print` heading of one parameter node.
 - @param spec {SchemaNode} Parameter schema node.
 - @param value {Any} Current typed value.
@@ -2284,13 +2279,13 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @param path {str} Canonical node path.
 - @return {str} Heading text without structural prefix.
 
-### fn `def _info_parameter_heading(spec: SchemaNode, token: str) -> str` `priv` (L1558-1568)
+### fn `def _info_parameter_heading(spec: SchemaNode, token: str) -> str` `priv` (L1561-1571)
 - @brief Build the `--info` heading of one parameter node.
 - @param spec {SchemaNode} Parameter schema node.
 - @param token {str} Exact canonical node token.
 - @return {str} `Token - [Type: constraints] Description` heading text.
 
-### fn `def _build_node(spec: SchemaNode, value: Any, token: str, path: str, info: bool,) -> RenderNode` `priv` (L1571-1620)
+### fn `def _build_node(spec: SchemaNode, value: Any, token: str, path: str, info: bool,) -> RenderNode` `priv` (L1574-1623)
 - @brief Build one real configuration node for the requested display mode.
 - @details Only sections expose real child nodes; metadata and tables stay attached details (SRS-522, SRS-525, SRS-540).
 - @param spec {SchemaNode} Schema node of the configuration value.
@@ -2300,19 +2295,19 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @param info {bool} True for `--info`; False for `--print`.
 - @return {RenderNode} Renderable node with attached details and real children.
 
-### fn `def _section_heading(path: str, info: bool) -> str` `priv` (L1623-1633)
+### fn `def _section_heading(path: str, info: bool) -> str` `priv` (L1626-1636)
 - @brief Build the section heading carrying the canonical path badge.
 - @param path {str} Canonical section path.
 - @param info {bool} True for `--info`; False for `--print`.
 - @return {str} `Token - [Path: <full canonical path>]` heading text.
 
-### fn `def build_full_tree(config: dict[str, Any], info: bool) -> RenderNode` (L1636-1654)
+### fn `def build_full_tree(config: dict[str, Any], info: bool) -> RenderNode` (L1639-1657)
 - @brief Build the complete configuration tree for `--print` or `--info`.
 - @param config {dict[str, Any]} Effective configuration.
 - @param info {bool} True for `--info`; False for `--print`.
 - @return {RenderNode} Virtual display root holding the `Configuration` section.
 
-### fn `def build_subtree(config: dict[str, Any], path: str, info: bool) -> RenderNode` (L1657-1678)
+### fn `def build_subtree(config: dict[str, Any], path: str, info: bool) -> RenderNode` (L1660-1681)
 - @brief Build the requested subtree or parameter display.
 - @details No ancestors are invented; the requested node becomes the display root with four-space-indented details and normally rendered real children (SRS-526).
 - @param config {dict[str, Any]} Effective configuration.
@@ -2321,7 +2316,7 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @return {RenderNode} Requested node as the unconnected display root.
 - @throws {ConfigError} Raised for unknown paths and non-displayable collection elements.
 
-### fn `def persist_config(config_path: Path, config: dict[str, Any], keys: Sequence[str],) -> None` (L1681-1703)
+### fn `def persist_config(config_path: Path, config: dict[str, Any], keys: Sequence[str],) -> None` (L1684-1706)
 - @brief Persist one mutated effective configuration into its storage scope.
 - @details Global scope writes the scope-filtered payload with materialized defaults (SRS-529, SRS-531); project scope writes through `write_project_config` persisting all canonical project keys and all 20 static-check languages plus preserved unknown keys (SRS-768, SRS-770, SRS-789, SRS-798). Complexity: O(K + L + E). Side effects: one atomic configuration file write.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
@@ -2331,19 +2326,19 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @throws {ConfigError} Raised when the atomic write fails; the original file is preserved.
 - @satisfies SRS-529, SRS-531, SRS-768, SRS-770, SRS-789, SRS-798
 
-### fn `def handle_get(config_path: Path, path: str, *, config: dict[str, Any] | None = None, keys: Sequence[str] = CONFIG_KEYS, persist_missing: bool = True,) -> str` (L1706-1734)
-- @brief Execute one `--get` read and return JSON text.
-- @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads `config_path` through `load_effective_config` and persists missing defaults when `persist_missing` is True (SRS-527, SRS-775, SRS-798). Complexity: O(K + L + E). Side effects: optional atomic default backfill when `config` is None.
+### fn `def handle_get(config_path: Path, path: str, *, config: dict[str, Any] | None = None, keys: Sequence[str] = CONFIG_KEYS, persist_missing: bool = False,) -> str` (L1709-1737)
+- @brief Execute one `--get` read and return JSON text without mutating disk.
+- @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads `config_path` through `load_effective_config` strictly in memory by default (SRS-527, SRS-775, SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: none by default.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
 - @param path {str} Canonical configuration path.
 - @param config {Optional[dict[str, Any]]} Preloaded effective configuration, e.g. the SRS-775 merge of both scopes; None loads `config_path`.
 - @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-- @param persist_missing {bool} True to persist missing defaults on read when `config` is None.
+- @param persist_missing {bool} When True, persist missing defaults when `config` is None (default False).
 - @return {str} JSON-encoded value text.
 - @throws {ConfigError} Raised for invalid paths or schema-invalid stored values.
-- @satisfies SRS-527, SRS-775, SRS-798
+- @satisfies SRS-527, SRS-775, SRS-798, SRS-799
 
-### fn `def handle_set(config_path: Path, path: str, text: str, *, keys: Sequence[str] = CONFIG_KEYS,) -> None` (L1737-1761)
+### fn `def handle_set(config_path: Path, path: str, text: str, *, keys: Sequence[str] = CONFIG_KEYS,) -> None` (L1740-1764)
 - @brief Execute one `--set` write with validate-before-write atomicity.
 - @details Loads the current effective configuration without disk mutation (`persist_missing=False`), validates the full resulting configuration via `apply_set` so rejected writes never mutate the stored file (SRS-530), and atomically persists the complete scope payload including all missing canonical defaults through `persist_config` (SRS-531, SRS-768, SRS-770, SRS-798). Complexity: O(K + L + E). Side effects: one atomic write on success.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
@@ -2354,7 +2349,7 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @throws {ConfigError} Raised before mutation when the operation is invalid.
 - @satisfies SRS-530, SRS-531, SRS-768, SRS-770, SRS-776, SRS-798
 
-### fn `def handle_unset(config_path: Path, path: str, *, keys: Sequence[str] = CONFIG_KEYS,) -> None` (L1764-1786)
+### fn `def handle_unset(config_path: Path, path: str, *, keys: Sequence[str] = CONFIG_KEYS,) -> None` (L1767-1789)
 - @brief Execute one `--unset` write with validate-before-write atomicity.
 - @details Loads the current effective configuration without disk mutation (`persist_missing=False`), validates the reset/removal via `apply_unset` so rejected operations never mutate the stored file (SRS-530, SRS-536), and atomically persists the complete scope payload including restored schema defaults through `persist_config` (SRS-531, SRS-768, SRS-770, SRS-798). Complexity: O(K + L + E). Side effects: one atomic write on success.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
@@ -2364,7 +2359,7 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @throws {ConfigError} Raised before mutation when the operation is invalid.
 - @satisfies SRS-530, SRS-531, SRS-536, SRS-768, SRS-770, SRS-776, SRS-798
 
-### fn `def handle_write_config(config_path: Path) -> None` (L1789-1808)
+### fn `def handle_write_config(config_path: Path) -> None` (L1792-1811)
 - @brief Persist schema defaults for global-scoped parameters missing from the stored payload.
 - @details Delegates to `sync_missing_defaults(config_path, GLOBAL_CONFIG_KEYS)` which bootstraps an absent user-global configuration file from global-scoped schema defaults (SRS-529), validates the complete resulting global-scoped configuration before any write (SRS-530), writes the merged payload through the SRS-531 atomic writer only when at least one global-scoped canonical top-level parameter is missing from the stored payload, and never alters the stored value of any parameter already present (SRS-593, SRS-594, SRS-595, SRS-596, SRS-597). Addresses only `~/.config/cli-usereq/config.json` and ignores `--prj-base`; project-scoped keys are never written (SRS-778). Complexity: O(K) over K global-scoped top-level keys. Side effects: at most one atomic configuration write; no write occurs when every global-scoped key is already present.
 - @param config_path {Path} Absolute user-global configuration file path.
@@ -2372,25 +2367,26 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 - @throws {ConfigError} Raised when the file is unreadable, a stored canonical value violates the schema, or the atomic write fails; the stored file is preserved.
 - @satisfies SRS-529, SRS-530, SRS-531, SRS-593, SRS-594, SRS-595, SRS-596, SRS-597, SRS-778
 
-### fn `def handle_print_raw(config_path: Path) -> bytes` (L1811-1826)
-- @brief Return the unmodified on-disk user-global configuration file bytes.
-- @details Never reformats, prepends a heading, or appends explanatory text (SRS-528); addresses only `~/.config/cli-usereq/config.json` and ignores `--prj-base` (SRS-778).
+### fn `def handle_print_raw(config_path: Path) -> bytes` (L1814-1842)
+- @brief Return the unmodified on-disk user-global configuration file bytes strictly read-only.
+- @details Never reformats, prepends a heading, or appends explanatory text (SRS-528); never creates or mutates `~/.config/cli-usereq/config.json` (SRS-529, SRS-798); addresses only `~/.config/cli-usereq/config.json` and ignores `--prj-base` (SRS-778). Complexity: O(N) in file size. Side effects: none (read-only).
 - @param config_path {Path} Absolute user-global configuration file path.
-- @return {bytes} Raw file bytes exactly as stored.
-- @throws {ConfigError} Raised when the bootstrapped file cannot be read.
+- @return {bytes} Raw file bytes as stored, or serialized global defaults in memory if absent.
+- @throws {ConfigError} Raised when the path is a directory or cannot be read.
+- @satisfies SRS-528, SRS-529, SRS-778, SRS-798
 
-### fn `def handle_display(config_path: Path, path: str | None, info: bool, *, config: dict[str, Any] | None = None, keys: Sequence[str] = CONFIG_KEYS, persist_missing: bool = True,) -> str` (L1829-1861)
-- @brief Execute one `--print` or `--info` display request.
-- @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads `config_path` through `load_effective_config` and persists missing defaults when `persist_missing` is True (SRS-526, SRS-775, SRS-798). Complexity: O(K + L + E). Side effects: optional atomic default backfill when `config` is None.
+### fn `def handle_display(config_path: Path, path: str | None, info: bool, *, config: dict[str, Any] | None = None, keys: Sequence[str] = CONFIG_KEYS, persist_missing: bool = False,) -> str` (L1845-1877)
+- @brief Execute one `--print` or `--info` display request strictly read-only by default.
+- @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads `config_path` through `load_effective_config` strictly in memory by default (SRS-526, SRS-775, SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: none by default.
 - @param config_path {Path} Absolute configuration file path of the addressed storage scope.
 - @param path {Optional[str]} Requested canonical path; None renders the full tree.
 - @param info {bool} True for `--info`; False for `--print`.
 - @param config {Optional[dict[str, Any]]} Preloaded effective configuration, e.g. the SRS-775 merge of both scopes; None loads `config_path`.
 - @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-- @param persist_missing {bool} True to persist missing defaults on read when `config` is None.
+- @param persist_missing {bool} When True, persist missing defaults when `config` is None (default False).
 - @return {str} Rendered tree text without a trailing newline.
 - @throws {ConfigError} Raised for invalid paths or schema-invalid stored values.
-- @satisfies SRS-526, SRS-775, SRS-798
+- @satisfies SRS-526, SRS-775, SRS-798, SRS-799
 
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
@@ -2413,54 +2409,54 @@ the rounded-corner and double-line header separator style (SRS-636, SRS-637).
 |`normalize_config`|fn|pub|366-394|def normalize_config(payload: dict[str, Any], keys: Seque...|
 |`_has_missing_defaults`|fn|priv|397-428|def _has_missing_defaults(raw: Mapping[str, Any], keys: S...|
 |`_build_complete_payload`|fn|priv|431-476|def _build_complete_payload(raw: Mapping[str, Any], keys:...|
-|`sync_missing_defaults`|fn|pub|479-512|def sync_missing_defaults(config_path: Path, keys: Sequen...|
-|`load_effective_config`|fn|pub|515-546|def load_effective_config(config_path: Path, keys: Sequen...|
-|`load_merged_effective_config`|fn|pub|549-594|def load_merged_effective_config(global_path: Path, proje...|
-|`write_config`|fn|pub|597-659|def write_config(config_path: Path, config: dict[str, Any...|
-|`ensure_config_file`|fn|pub|662-683|def ensure_config_file(config_path: Path, keys: Sequence[...|
-|`write_project_config`|fn|pub|686-722|def write_project_config(config_path: Path, payload: Mapp...|
-|`scope_argument_suffix`|fn|pub|725-738|def scope_argument_suffix(path: str) -> str|
-|`_parse_index`|fn|priv|741-754|def _parse_index(token: str, path: str) -> int|
-|`_out_of_range`|fn|priv|757-769|def _out_of_range(owner_path: str, index: int, length: in...|
-|`_child_of_section`|fn|priv|772-786|def _child_of_section(spec: SchemaNode, token: str, path:...|
-|`resolve_target`|fn|pub|789-917|def resolve_target(config: dict[str, Any], path: str) -> ...|
-|`parse_cli_value`|fn|pub|920-965|def parse_cli_value(spec: SchemaNode, text: str, path: st...|
-|`get_value`|fn|pub|968-987|def get_value(config: dict[str, Any], path: str) -> Any|
-|`apply_set`|fn|pub|990-1029|def apply_set(config: dict[str, Any], path: str, text: st...|
-|`apply_unset`|fn|pub|1032-1074|def apply_unset(config: dict[str, Any], path: str) -> dic...|
-|`_display_width`|fn|priv|1077-1088|def _display_width(text: str) -> int|
-|`_sanitize_cell`|fn|priv|1091-1109|def _sanitize_cell(text: str) -> str|
-|`format_table`|fn|pub|1112-1143|def format_table(headers: Sequence[str], rows: Sequence[S...|
-|`line`|fn|pub|1132-1138|def line(cells: Sequence[str]) -> str|
-|`render_tree`|fn|pub|1146-1159|def render_tree(root: RenderNode) -> list[str]|
-|`_emit_node`|fn|priv|1162-1191|def _emit_node(node: RenderNode, ancestor_has_next: list[...|
-|`render_text`|fn|pub|1194-1200|def render_text(root: RenderNode) -> str|
-|`_json_value`|fn|priv|1203-1209|def _json_value(value: Any) -> str|
-|`_shell`|fn|priv|1212-1218|def _shell(value: str) -> str|
-|`_example_item`|fn|priv|1221-1229|def _example_item(node: SchemaNode) -> str|
-|`_example_key`|fn|priv|1232-1240|def _example_key(map_node: SchemaNode) -> str|
-|`_print_marker`|fn|priv|1250-1261|def _print_marker(spec: SchemaNode, value: Any) -> str|
-|`_collection_summary`|fn|priv|1264-1297|def _collection_summary(spec: SchemaNode, value: Any, pat...|
-|`_example_map_value`|fn|priv|1300-1312|def _example_map_value(item: SchemaNode) -> str|
-|`_value_cell`|fn|priv|1315-1327|def _value_cell(spec: SchemaNode, value: Any) -> str|
-|`_print_parameter_details`|fn|priv|1330-1372|def _print_parameter_details(spec: SchemaNode, value: Any...|
-|`_dictionary_fields`|fn|priv|1375-1385|def _dictionary_fields(spec: SchemaNode) -> tuple[SchemaN...|
-|`_item_schema_table`|fn|priv|1388-1415|def _item_schema_table(fields: Sequence[SchemaNode]) -> l...|
-|`_array_examples`|fn|priv|1418-1454|def _array_examples(spec: SchemaNode, path: str) -> list[...|
-|`_info_parameter_details`|fn|priv|1457-1538|def _info_parameter_details(spec: SchemaNode, path: str) ...|
-|`_print_parameter_heading`|fn|priv|1541-1555|def _print_parameter_heading(spec: SchemaNode, value: Any...|
-|`_info_parameter_heading`|fn|priv|1558-1568|def _info_parameter_heading(spec: SchemaNode, token: str)...|
-|`_build_node`|fn|priv|1571-1620|def _build_node(spec: SchemaNode, value: Any, token: str,...|
-|`_section_heading`|fn|priv|1623-1633|def _section_heading(path: str, info: bool) -> str|
-|`build_full_tree`|fn|pub|1636-1654|def build_full_tree(config: dict[str, Any], info: bool) -...|
-|`build_subtree`|fn|pub|1657-1678|def build_subtree(config: dict[str, Any], path: str, info...|
-|`persist_config`|fn|pub|1681-1703|def persist_config(config_path: Path, config: dict[str, A...|
-|`handle_get`|fn|pub|1706-1734|def handle_get(config_path: Path, path: str, *, config: d...|
-|`handle_set`|fn|pub|1737-1761|def handle_set(config_path: Path, path: str, text: str, *...|
-|`handle_unset`|fn|pub|1764-1786|def handle_unset(config_path: Path, path: str, *, keys: S...|
-|`handle_write_config`|fn|pub|1789-1808|def handle_write_config(config_path: Path) -> None|
-|`handle_print_raw`|fn|pub|1811-1826|def handle_print_raw(config_path: Path) -> bytes|
-|`handle_display`|fn|pub|1829-1861|def handle_display(config_path: Path, path: str | None, i...|
+|`sync_missing_defaults`|fn|pub|479-513|def sync_missing_defaults(config_path: Path, keys: Sequen...|
+|`load_effective_config`|fn|pub|516-548|def load_effective_config(config_path: Path, keys: Sequen...|
+|`load_merged_effective_config`|fn|pub|551-597|def load_merged_effective_config(global_path: Path, proje...|
+|`write_config`|fn|pub|600-662|def write_config(config_path: Path, config: dict[str, Any...|
+|`ensure_config_file`|fn|pub|665-686|def ensure_config_file(config_path: Path, keys: Sequence[...|
+|`write_project_config`|fn|pub|689-725|def write_project_config(config_path: Path, payload: Mapp...|
+|`scope_argument_suffix`|fn|pub|728-741|def scope_argument_suffix(path: str) -> str|
+|`_parse_index`|fn|priv|744-757|def _parse_index(token: str, path: str) -> int|
+|`_out_of_range`|fn|priv|760-772|def _out_of_range(owner_path: str, index: int, length: in...|
+|`_child_of_section`|fn|priv|775-789|def _child_of_section(spec: SchemaNode, token: str, path:...|
+|`resolve_target`|fn|pub|792-920|def resolve_target(config: dict[str, Any], path: str) -> ...|
+|`parse_cli_value`|fn|pub|923-968|def parse_cli_value(spec: SchemaNode, text: str, path: st...|
+|`get_value`|fn|pub|971-990|def get_value(config: dict[str, Any], path: str) -> Any|
+|`apply_set`|fn|pub|993-1032|def apply_set(config: dict[str, Any], path: str, text: st...|
+|`apply_unset`|fn|pub|1035-1077|def apply_unset(config: dict[str, Any], path: str) -> dic...|
+|`_display_width`|fn|priv|1080-1091|def _display_width(text: str) -> int|
+|`_sanitize_cell`|fn|priv|1094-1112|def _sanitize_cell(text: str) -> str|
+|`format_table`|fn|pub|1115-1146|def format_table(headers: Sequence[str], rows: Sequence[S...|
+|`line`|fn|pub|1135-1141|def line(cells: Sequence[str]) -> str|
+|`render_tree`|fn|pub|1149-1162|def render_tree(root: RenderNode) -> list[str]|
+|`_emit_node`|fn|priv|1165-1194|def _emit_node(node: RenderNode, ancestor_has_next: list[...|
+|`render_text`|fn|pub|1197-1203|def render_text(root: RenderNode) -> str|
+|`_json_value`|fn|priv|1206-1212|def _json_value(value: Any) -> str|
+|`_shell`|fn|priv|1215-1221|def _shell(value: str) -> str|
+|`_example_item`|fn|priv|1224-1232|def _example_item(node: SchemaNode) -> str|
+|`_example_key`|fn|priv|1235-1243|def _example_key(map_node: SchemaNode) -> str|
+|`_print_marker`|fn|priv|1253-1264|def _print_marker(spec: SchemaNode, value: Any) -> str|
+|`_collection_summary`|fn|priv|1267-1300|def _collection_summary(spec: SchemaNode, value: Any, pat...|
+|`_example_map_value`|fn|priv|1303-1315|def _example_map_value(item: SchemaNode) -> str|
+|`_value_cell`|fn|priv|1318-1330|def _value_cell(spec: SchemaNode, value: Any) -> str|
+|`_print_parameter_details`|fn|priv|1333-1375|def _print_parameter_details(spec: SchemaNode, value: Any...|
+|`_dictionary_fields`|fn|priv|1378-1388|def _dictionary_fields(spec: SchemaNode) -> tuple[SchemaN...|
+|`_item_schema_table`|fn|priv|1391-1418|def _item_schema_table(fields: Sequence[SchemaNode]) -> l...|
+|`_array_examples`|fn|priv|1421-1457|def _array_examples(spec: SchemaNode, path: str) -> list[...|
+|`_info_parameter_details`|fn|priv|1460-1541|def _info_parameter_details(spec: SchemaNode, path: str) ...|
+|`_print_parameter_heading`|fn|priv|1544-1558|def _print_parameter_heading(spec: SchemaNode, value: Any...|
+|`_info_parameter_heading`|fn|priv|1561-1571|def _info_parameter_heading(spec: SchemaNode, token: str)...|
+|`_build_node`|fn|priv|1574-1623|def _build_node(spec: SchemaNode, value: Any, token: str,...|
+|`_section_heading`|fn|priv|1626-1636|def _section_heading(path: str, info: bool) -> str|
+|`build_full_tree`|fn|pub|1639-1657|def build_full_tree(config: dict[str, Any], info: bool) -...|
+|`build_subtree`|fn|pub|1660-1681|def build_subtree(config: dict[str, Any], path: str, info...|
+|`persist_config`|fn|pub|1684-1706|def persist_config(config_path: Path, config: dict[str, A...|
+|`handle_get`|fn|pub|1709-1737|def handle_get(config_path: Path, path: str, *, config: d...|
+|`handle_set`|fn|pub|1740-1764|def handle_set(config_path: Path, path: str, text: str, *...|
+|`handle_unset`|fn|pub|1767-1789|def handle_unset(config_path: Path, path: str, *, keys: S...|
+|`handle_write_config`|fn|pub|1792-1811|def handle_write_config(config_path: Path) -> None|
+|`handle_print_raw`|fn|pub|1814-1842|def handle_print_raw(config_path: Path) -> bytes|
+|`handle_display`|fn|pub|1845-1877|def handle_display(config_path: Path, path: str | None, i...|
 
 
 ---
@@ -3267,7 +3263,7 @@ from usereq.doxygen_parser import format_doxygen_fields_as_markdown
 
 ---
 
-# srs_tools.py | Python | 1235L | 18 symbols | 11 imports | 30 comments
+# srs_tools.py | Python | 1279L | 18 symbols | 12 imports | 30 comments
 > Path: `src/usereq/srs_tools.py`
 - @brief Deterministic SRS analysis, linting, traceability, diff/impact, renumbering, context, and project init tools.
 - @details Provides machine-reliable, zero-token-cost SRS engineering primitives for CLI-useReq:
@@ -3290,6 +3286,7 @@ import subprocess  # nosec B404
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from .config_schema import normalize_relative_dir
 from .doxygen_parser import parse_doxygen_comment
 from .generate_markdown import EXT_LANG_MAP, detect_language
 from .source_analyzer import (
@@ -3297,34 +3294,34 @@ from .source_analyzer import (
 
 ## Definitions
 
-### class `class SrsRequirement` `@dataclass` (L81-96)
+### class `class SrsRequirement` `@dataclass` (L82-97)
 - @brief Parsed single requirement bullet from REQUIREMENTS.md.
 
-### class `class SrsSection` `@dataclass` (L100-111)
+### class `class SrsSection` `@dataclass` (L101-112)
 - @brief Parsed Markdown heading section in REQUIREMENTS.md.
 
-### class `class SrsDocument` `@dataclass` (L115-126)
+### class `class SrsDocument` `@dataclass` (L116-127)
 - @brief Structured representation of a REQUIREMENTS.md SRS file.
 
-### fn `def _classify_status(text: str) -> str` `priv` (L129-139)
+### fn `def _classify_status(text: str) -> str` `priv` (L130-140)
 - @brief Determine lifecycle status of a requirement bullet from its text.
 - @param text Requirement body text after `ID:`.
 - @return One of `"removed"`, `"deprecated"`, or `"active"`.
 
-### fn `def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument` (L142-269)
+### fn `def parse_srs_text(text: str, path: Path | None = None) -> SrsDocument` (L143-270)
 - @brief Parse REQUIREMENTS.md Markdown content into a structured SrsDocument.
 - @details Scans headings, requirement bullets, inline cross-references, RFC 2119 keywords, word counts, frontmatter, and empty leaf sections while ignoring fenced code blocks and HTML comments.
 - @param text Raw UTF-8 text of REQUIREMENTS.md.
 - @param path Optional filesystem path for provenance.
 - @return Parsed SrsDocument instance.
 
-### fn `def parse_srs_document(srs_path: Path) -> SrsDocument` (L272-280)
+### fn `def parse_srs_document(srs_path: Path) -> SrsDocument` (L273-281)
 - @brief Read and parse an SRS file from disk.
 - @param srs_path Path to REQUIREMENTS.md.
 - @return Parsed SrsDocument instance.
 - @throws FileNotFoundError When srs_path does not exist.
 
-### fn `def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]` (L283-435)
+### fn `def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]` (L284-436)
 - @brief Deterministically validate an SRS REQUIREMENTS.md document.
 - @details Checks H1 title, YAML frontmatter, revision history, duplicate IDs, broken internal cross-references, RFC 2119 compliance, banned `shall`, unfilled template placeholders, word-count threshold, ID monotonicity, and empty leaf sections.
 - @param srs_path Path to REQUIREMENTS.md.
@@ -3332,7 +3329,7 @@ from .source_analyzer import (
 - @return Structured lint report dict with `ok`, `errors`, `warnings`, and `stats`.
 - @satisfies SRS-805
 
-### fn `def _walk_supported_files(project_base: Path, rel_dirs: list[str], *, exclude_fixtures: bool = False,) -> list[Path]` `priv` (L438-513)
+### fn `def _walk_supported_files(project_base: Path, rel_dirs: list[str], *, exclude_fixtures: bool = False,) -> list[Path]` `priv` (L439-514)
 - @brief Collect supported source/test files under project-relative directories.
 - @details Uses `git ls-files -z` when inside a git repo and falls back to filesystem walk when outside git, filtering out standard build/cache directories and unsupported extensions.
 - @param project_base Project root directory.
@@ -3340,7 +3337,7 @@ from .source_analyzer import (
 - @param exclude_fixtures When True, skip paths containing a `fixtures` directory segment.
 - @return Sorted list of absolute Path objects.
 
-### fn `def _extract_satisfies_from_files(files: list[Path], project_base: Path, *, allowed_prefixes: set[str] | None = None,) -> dict[str, list[str]]` `priv` (L516-596)
+### fn `def _extract_satisfies_from_files(files: list[Path], project_base: Path, *, allowed_prefixes: set[str] | None = None,) -> dict[str, list[str]]` `priv` (L517-597)
 - @brief Extract requirement-ID -> symbol/file location pointers from source or test files.
 - @details Combines SourceAnalyzer Doxygen extraction (`
 - @param files Absolute paths to scan.
@@ -3350,7 +3347,7 @@ from .source_analyzer import (
 - @satisfies ` on symbols and file headers) with a line-level `
 - @satisfies ` fallback scan so files with unusual comment formatting or test docstrings are never missed.
 
-### fn `def _record(req_id: str, pointer: str) -> None` `priv` (L534-540)
+### fn `def _record(req_id: str, pointer: str) -> None` `priv` (L535-541)
 - @brief Extract requirement-ID -> symbol/file location pointers from source or test files.
 - @details Combines SourceAnalyzer Doxygen extraction (`
 - @param files Absolute paths to scan.
@@ -3360,7 +3357,7 @@ from .source_analyzer import (
 - @satisfies ` on symbols and file headers) with a line-level `
 - @satisfies ` fallback scan so files with unusual comment formatting or test docstrings are never missed.
 
-### fn `def build_traceability_matrix(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None = None,) -> dict[str, Any]` (L599-705)
+### fn `def build_traceability_matrix(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None = None,) -> dict[str, Any]` (L600-706)
 - @brief Build a deterministic bidirectional traceability matrix between REQUIREMENTS.md, src-dir, and tests-dir.
 - @param project_base Project root directory.
 - @param docs_dir Project-relative documentation directory.
@@ -3369,7 +3366,7 @@ from .source_analyzer import (
 - @return Structured traceability report dictionary.
 - @satisfies SRS-806
 
-### fn `def compute_impact(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None, req_ids: list[str],) -> dict[str, Any]` (L708-768)
+### fn `def compute_impact(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None, req_ids: list[str],) -> dict[str, Any]` (L709-769)
 - @brief Compute impacted source files, symbols, and test locations for given requirement IDs.
 - @param project_base Project root directory.
 - @param docs_dir Project-relative documentation directory.
@@ -3379,7 +3376,7 @@ from .source_analyzer import (
 - @return Impact analysis dictionary.
 - @satisfies SRS-807
 
-### fn `def diff_srs_against_git(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None = None, *, base_ref: str = "HEAD",) -> dict[str, Any]` (L771-863)
+### fn `def diff_srs_against_git(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None = None, *, base_ref: str = "HEAD",) -> dict[str, Any]` (L772-864)
 - @brief Diff current REQUIREMENTS.md against a git ref and map changed IDs to impacted code/tests.
 - @param project_base Project root directory.
 - @param docs_dir Project-relative documentation directory.
@@ -3389,7 +3386,7 @@ from .source_analyzer import (
 - @return Diff and impact report dictionary.
 - @satisfies SRS-807
 
-### fn `def renumber_srs(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None = None, *, apply: bool = False, update_code: bool = False, preserve_prefixes: bool = True,) -> dict[str, Any]` (L866-992)
+### fn `def renumber_srs(project_base: Path, docs_dir: str, src_dirs: list[str], tests_dir: str | None = None, *, apply: bool = False, update_code: bool = False, preserve_prefixes: bool = True,) -> dict[str, Any]` (L867-993)
 - @brief Deterministically renumber requirement IDs in REQUIREMENTS.md and optionally synchronize code/test `
 - @details Validates uniqueness and cross-reference integrity before building a simultaneous swap-safe old->new mapping. Preserves all text outside requirement IDs and cross-references byte-for-byte.
 - @param project_base Project root directory.
@@ -3405,7 +3402,7 @@ from .source_analyzer import (
 - @satisfies ` lines across src_dirs and tests_dir.
 - @satisfies SRS-808
 
-### fn `def build_project_context(project_base: Path, git_base: Path | None, config: dict[str, Any], templates_path: Path, guidelines_path: Path,) -> dict[str, Any]` (L995-1080)
+### fn `def build_project_context(project_base: Path, git_base: Path | None, config: dict[str, Any], templates_path: Path, guidelines_path: Path,) -> dict[str, Any]` (L996-1081)
 - @brief Build dynamic resolved project context payload for global LLM skills.
 - @details Resolves git root (auto-detected if omitted), configured docs/src/tests paths, detected project programming languages, language-filtered guideline paths, and canonical documentation presence/line counts.
 - @param project_base Resolved project base directory.
@@ -3416,49 +3413,50 @@ from .source_analyzer import (
 - @return JSON-serializable context dictionary.
 - @satisfies SRS-803
 
-### fn `def init_project(project_base: Path, templates_path: Path, *, docs_dir: str | None = None, src_dirs: list[str] | None = None, tests_dir: str | None = None, force: bool = False,) -> dict[str, Any]` (L1083-1166)
+### fn `def init_project(project_base: Path, templates_path: Path, *, docs_dir: str | None = None, src_dirs: list[str] | None = None, tests_dir: str | None = None, force: bool = False,) -> dict[str, Any]` (L1084-1210)
 - @brief Bootstrap a project for SRS-driven development with sparse `.usereq.conf` and SRS template.
-- @details Auto-detects existing source/test/docs directories when not explicitly specified, writes a clean minimal `.usereq.conf` containing only project directory overrides, creates `docs_dir`, and seeds `REQUIREMENTS.md` from `Requirements_Template.md` if absent (or when `force=True`).
-- @param project_base Project root directory.
-- @param templates_path Packaged templates directory path.
-- @param docs_dir Optional explicit docs directory override.
-- @param src_dirs Optional explicit source directories override.
-- @param tests_dir Optional explicit tests directory override.
-- @param force When True, overwrite existing `.usereq.conf` and `REQUIREMENTS.md`.
-- @return Summary dict of created/existing artifacts.
-- @satisfies SRS-804
+- @details Auto-detects existing source/test/docs directories when not explicitly specified, writes a clean minimal `.usereq.conf` containing only project directory overrides when absent or `force=True`, respects an already-configured `docs-dir` (and `src-dir` `tests-dir`) from an existing `.usereq.conf` when `force=False`, creates `docs_dir`, and seeds `REQUIREMENTS.md` from `Requirements_Template.md` if absent (or when `force=True`). Rejects invalid JSON or non-object `.usereq.conf` when `force=False` without mutating disk (SRS-799, SRS-804).
+- @param project_base {Path} Project root directory.
+- @param templates_path {Path} Packaged templates directory path.
+- @param docs_dir {Optional[str]} Optional explicit docs directory override.
+- @param src_dirs {Optional[list[str]]} Optional explicit source directories override.
+- @param tests_dir {Optional[str]} Optional explicit tests directory override.
+- @param force {bool} When True, overwrite existing `.usereq.conf` and `REQUIREMENTS.md`.
+- @return {dict[str, Any]} Summary dict of created/existing artifacts.
+- @throws {ValueError} When `project_base` is missing or existing `.usereq.conf` is invalid/non-object.
+- @satisfies SRS-788, SRS-799, SRS-804
 
-### fn `def format_lint_text(report: dict[str, Any]) -> str` (L1169-1198)
+### fn `def format_lint_text(report: dict[str, Any]) -> str` (L1213-1242)
 - @brief Render an `srs-lint` report as concise human/LLM-readable text.
 - @details Formats file path, pass/fail status with requirement and finding counts, all error diagnostics, and up to 50 warning diagnostics with overflow notice. Complexity: O(E + min(W, 50)). Side effects: none.
 - @param report {dict[str, Any]} Structured lint report produced by `lint_srs_document`.
 - @return {str} Multi-line plain-text summary of the lint report.
 - @satisfies SRS-805
 
-### fn `def format_trace_text(report: dict[str, Any], *, summary_only: bool = False) -> str` (L1201-1235)
+### fn `def format_trace_text(report: dict[str, Any], *, summary_only: bool = False) -> str` (L1245-1279)
 - @brief Render a `trace` report as concise text or full traceability table.
 
 ## Symbol Index
 |Symbol|Kind|Vis|Lines|Sig|
 |---|---|---|---|---|
-|`SrsRequirement`|class|pub|81-96|class SrsRequirement|
-|`SrsSection`|class|pub|100-111|class SrsSection|
-|`SrsDocument`|class|pub|115-126|class SrsDocument|
-|`_classify_status`|fn|priv|129-139|def _classify_status(text: str) -> str|
-|`parse_srs_text`|fn|pub|142-269|def parse_srs_text(text: str, path: Path | None = None) -...|
-|`parse_srs_document`|fn|pub|272-280|def parse_srs_document(srs_path: Path) -> SrsDocument|
-|`lint_srs_document`|fn|pub|283-435|def lint_srs_document(srs_path: Path, *, max_words: int =...|
-|`_walk_supported_files`|fn|priv|438-513|def _walk_supported_files(project_base: Path, rel_dirs: l...|
-|`_extract_satisfies_from_files`|fn|priv|516-596|def _extract_satisfies_from_files(files: list[Path], proj...|
-|`_record`|fn|priv|534-540|def _record(req_id: str, pointer: str) -> None|
-|`build_traceability_matrix`|fn|pub|599-705|def build_traceability_matrix(project_base: Path, docs_di...|
-|`compute_impact`|fn|pub|708-768|def compute_impact(project_base: Path, docs_dir: str, src...|
-|`diff_srs_against_git`|fn|pub|771-863|def diff_srs_against_git(project_base: Path, docs_dir: st...|
-|`renumber_srs`|fn|pub|866-992|def renumber_srs(project_base: Path, docs_dir: str, src_d...|
-|`build_project_context`|fn|pub|995-1080|def build_project_context(project_base: Path, git_base: P...|
-|`init_project`|fn|pub|1083-1166|def init_project(project_base: Path, templates_path: Path...|
-|`format_lint_text`|fn|pub|1169-1198|def format_lint_text(report: dict[str, Any]) -> str|
-|`format_trace_text`|fn|pub|1201-1235|def format_trace_text(report: dict[str, Any], *, summary_...|
+|`SrsRequirement`|class|pub|82-97|class SrsRequirement|
+|`SrsSection`|class|pub|101-112|class SrsSection|
+|`SrsDocument`|class|pub|116-127|class SrsDocument|
+|`_classify_status`|fn|priv|130-140|def _classify_status(text: str) -> str|
+|`parse_srs_text`|fn|pub|143-270|def parse_srs_text(text: str, path: Path | None = None) -...|
+|`parse_srs_document`|fn|pub|273-281|def parse_srs_document(srs_path: Path) -> SrsDocument|
+|`lint_srs_document`|fn|pub|284-436|def lint_srs_document(srs_path: Path, *, max_words: int =...|
+|`_walk_supported_files`|fn|priv|439-514|def _walk_supported_files(project_base: Path, rel_dirs: l...|
+|`_extract_satisfies_from_files`|fn|priv|517-597|def _extract_satisfies_from_files(files: list[Path], proj...|
+|`_record`|fn|priv|535-541|def _record(req_id: str, pointer: str) -> None|
+|`build_traceability_matrix`|fn|pub|600-706|def build_traceability_matrix(project_base: Path, docs_di...|
+|`compute_impact`|fn|pub|709-769|def compute_impact(project_base: Path, docs_dir: str, src...|
+|`diff_srs_against_git`|fn|pub|772-864|def diff_srs_against_git(project_base: Path, docs_dir: st...|
+|`renumber_srs`|fn|pub|867-993|def renumber_srs(project_base: Path, docs_dir: str, src_d...|
+|`build_project_context`|fn|pub|996-1081|def build_project_context(project_base: Path, git_base: P...|
+|`init_project`|fn|pub|1084-1210|def init_project(project_base: Path, templates_path: Path...|
+|`format_lint_text`|fn|pub|1213-1242|def format_lint_text(report: dict[str, Any]) -> str|
+|`format_trace_text`|fn|pub|1245-1279|def format_trace_text(report: dict[str, Any], *, summary_...|
 
 
 ---
@@ -4233,3 +4231,293 @@ import tiktoken  # pyright: ignore[reportMissingImports]
 |`count_files_metrics`|fn|pub|66-92|def count_files_metrics(file_paths: list, encoding_name: ...|
 |`format_pack_summary`|fn|pub|95-123|def format_pack_summary(results: list) -> str|
 
+
+---
+
+## Traceability Index (SRS -> Symbols)
+
+| Requirement ID | Symbols |
+|---|---|
+| **SRS-035** | `src/usereq/cli.py:run_install (L3794)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-036** | `src/usereq/cli.py:_format_install_table (L4294)`, `src/usereq/cli.py:_wrap_cell (L4327)` |
+| **SRS-049** | `src/usereq/cli.py:_format_install_table (L4294)`, `src/usereq/cli.py:_wrap_cell (L4327)` |
+| **SRS-056** | `src/usereq/__init__.py:main (L31)`, `src/usereq/__init__.py:__getattr__ (L47)` |
+| **SRS-064** | `src/usereq/cli.py:load_persisted_providers (L2638)`, `src/usereq/cli.py:run_install (L3794)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-177** | `src/usereq/cli.py:run_summarize (L5187)` |
+| **SRS-179** | `src/usereq/cli.py:run_compress_cmd (L5262)` |
+| **SRS-180** | `src/usereq/cli.py:run_summarize (L5187)`, `src/usereq/cli.py:run_compress_cmd (L5262)`, `src/usereq/cli.py:run_find (L5284)` |
+| **SRS-181** | `src/usereq/cli.py:run_summarize (L5187)`, `src/usereq/cli.py:run_compress_cmd (L5262)` |
+| **SRS-234** | `src/usereq/cli.py:run_files_summarize (L5123)` |
+| **SRS-235** | `src/usereq/cli.py:run_summarize (L5187)` |
+| **SRS-236** | `src/usereq/cli.py:run_files_find (L5159)` |
+| **SRS-237** | `src/usereq/cli.py:run_find (L5284)` |
+| **SRS-240** | `src/usereq/static_check.py:run_static_check (L1978)` |
+| **SRS-244** | `src/usereq/static_check.py:_build_command_checker (L833)`, `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:_render_block (L1645)`, `src/usereq/static_check.py:StaticCheckCommand (L1704)`, `src/usereq/static_check.py:__init__ (L1725)`, `src/usereq/static_check.py:_check_file (L1810)` |
+| **SRS-245** | `src/usereq/static_check.py:run (L1442)` |
+| **SRS-248** | `src/usereq/cli.py:apply_enable_static_check_specs (L2866)` |
+| **SRS-250** | `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/static_check.py:_build_command_checker (L833)` |
+| **SRS-251** | `src/usereq/cli.py:apply_enable_static_check_specs (L2866)` |
+| **SRS-253** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/static_check.py:_check_file (L1810)` |
+| **SRS-254** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)` |
+| **SRS-255** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)` |
+| **SRS-256** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:_check_file (L1810)` |
+| **SRS-257** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-261** | `src/usereq/static_check.py:_build_command_checker (L833)` |
+| **SRS-275** | `src/usereq/cli.py:validate_provider_name (L243)`, `src/usereq/cli.py:resolve_provider_configs (L266)`, `src/usereq/cli.py:apply_enabled_providers (L2809)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-276** | `src/usereq/cli.py:apply_enabled_providers (L2809)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-278** | `src/usereq/cli.py:validate_provider_name (L243)`, `src/usereq/cli.py:apply_enabled_providers (L2809)` |
+| **SRS-279** | `src/usereq/cli.py:resolve_provider_configs (L266)`, `src/usereq/cli.py:save_config (L2445)`, `src/usereq/cli.py:load_persisted_providers (L2638)`, `src/usereq/cli.py:apply_enabled_providers (L2809)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-288** | `src/usereq/cli.py:get_global_config_path (L107)`, `src/usereq/cli.py:save_config (L2445)`, `src/usereq/cli.py:_read_config_payload (L2681)`, `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:apply_auto_install_config (L3000)`, `src/usereq/config_cli.py:normalize_config (L366)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:write_project_config (L689)` |
+| **SRS-290** | `src/usereq/cli.py:_format_install_table (L4294)`, `src/usereq/cli.py:_wrap_cell (L4327)` |
+| **SRS-291** | `src/usereq/cli.py:_format_install_table (L4294)`, `src/usereq/cli.py:_wrap_cell (L4327)` |
+| **SRS-301** | `src/usereq/cli.py:_static_check_entry_identity (L2614)`, `src/usereq/cli.py:apply_enable_static_check_specs (L2866)` |
+| **SRS-310** | `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_full_config (L2429)`, `src/usereq/cli.py:_read_project_payload (L2736)` |
+| **SRS-311** | `src/usereq/cli.py:run_git_check (L4743)` |
+| **SRS-312** | `src/usereq/cli.py:run_git_check (L4743)` |
+| **SRS-313** | `src/usereq/cli.py:run_docs_check (L4804)` |
+| **SRS-314** | `src/usereq/cli.py:run_docs_check (L4804)` |
+| **SRS-315** | `src/usereq/cli.py:run_docs_check (L4804)` |
+| **SRS-316** | `src/usereq/cli.py:run_docs_check (L4804)` |
+| **SRS-317** | `src/usereq/cli.py:run_docs_check (L4804)` |
+| **SRS-318** | `src/usereq/cli.py:run_git_wt_name (L4834)` |
+| **SRS-319** | `src/usereq/cli.py:sanitize_branch_name (L2283)`, `src/usereq/cli.py:run_git_wt_name (L4834)` |
+| **SRS-320** | `src/usereq/cli.py:run_git_wt_create (L4941)` |
+| **SRS-321** | `src/usereq/cli.py:validate_wt_name (L2293)`, `src/usereq/cli.py:run_git_wt_create (L4941)` |
+| **SRS-322** | `src/usereq/cli.py:run_git_wt_create (L4941)` |
+| **SRS-326** | `src/usereq/cli.py:run_git_wt_delete (L5006)` |
+| **SRS-327** | `src/usereq/cli.py:run_git_wt_delete (L5006)` |
+| **SRS-328** | `src/usereq/cli.py:run_git_wt_delete (L5006)` |
+| **SRS-331** | `src/usereq/cli.py:run_git_wt_create (L4941)` |
+| **SRS-332** | `src/usereq/cli.py:run_git_wt_delete (L5006)` |
+| **SRS-335** | `src/usereq/cli.py:run_git_wt_create (L4941)` |
+| **SRS-336** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-343** | `src/usereq/cli.py:_installed_tool_uses_registry_source (L1265)`, `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-344** | `src/usereq/cli.py:run_uninstall (L1395)` |
+| **SRS-345** | `src/usereq/cli.py:get_release_check_idle_file_path (L1695)`, `src/usereq/cli.py:maybe_notify_newer_version (L1969)` |
+| **SRS-346** | `src/usereq/cli.py:run_uninstall (L1395)`, `src/usereq/cli.py:cleanup_release_check_idle_state_cache (L1713)` |
+| **SRS-348** | `src/usereq/cli.py:should_execute_release_check (L1802)`, `src/usereq/cli.py:maybe_notify_newer_version (L1969)` |
+| **SRS-349** | `src/usereq/cli.py:write_release_check_idle_state (L1885)`, `src/usereq/cli.py:maybe_notify_newer_version (L1969)` |
+| **SRS-350** | `src/usereq/cli.py:write_failed_release_check_idle_state (L1907)`, `src/usereq/cli.py:persist_failed_release_check_idle_state (L1939)`, `src/usereq/cli.py:maybe_notify_newer_version (L1969)` |
+| **SRS-351** | `src/usereq/cli.py:write_failed_release_check_idle_state (L1907)`, `src/usereq/cli.py:persist_failed_release_check_idle_state (L1939)`, `src/usereq/cli.py:maybe_notify_newer_version (L1969)` |
+| **SRS-354** | `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-359** | `src/usereq/cli.py:ensure_doc_directory (L2106)`, `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-360** | `src/usereq/cli.py:guidelines_dir (L139)`, `src/usereq/cli.py:generate_guidelines_file_names (L3119)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-361** | `src/usereq/cli.py:ensure_test_directory (L2136)`, `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-362** | `src/usereq/cli.py:ensure_src_directory (L2166)`, `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-364** | `src/usereq/cli.py:validate_provider_name (L243)`, `src/usereq/cli.py:resolve_provider_configs (L266)` |
+| **SRS-381** | `src/usereq/cli.py:home_dir (L96)`, `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:remove_generated_resources (L3485)`, `src/usereq/cli.py:_provider_skill_installed (L3621)`, `src/usereq/cli.py:collect_skill_check_anomalies (L3679)`, `src/usereq/cli.py:run_check (L3750)`, `src/usereq/cli.py:run_install (L3794)`, `src/usereq/cli.py:run_uninstall_providers (L3810)`, `src/usereq/cli.py:run_show (L3829)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-382** | `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-383** | `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-384** | `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-385** | `src/usereq/cli.py:format_home_relative_path (L165)`, `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-386** | `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-387** | `src/usereq/cli.py:home_dir (L96)`, `src/usereq/cli.py:get_global_config_path (L107)`, `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:_read_config_payload (L2681)`, `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)`, `src/usereq/cli.py:run_tokens (L5315)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:ensure_config_file (L665)`, `src/usereq/config_cli.py:write_project_config (L689)` |
+| **SRS-388** | `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)`, `src/usereq/cli.py:run_tokens (L5315)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)` |
+| **SRS-391** | `src/usereq/cli.py:resolve_git_root (L2254)`, `src/usereq/cli.py:run_git_check (L4743)`, `src/usereq/cli.py:run_git_wt_name (L4834)`, `src/usereq/cli.py:run_git_wt_create (L4941)`, `src/usereq/cli.py:run_git_wt_delete (L5006)` |
+| **SRS-392** | `src/usereq/cli.py:_require_prj_base (L4670)`, `src/usereq/cli.py:run_tokens (L5315)`, `src/usereq/cli.py:_resolve_project_base (L5767)`, `src/usereq/cli.py:_resolve_project_src_dirs (L5780)` |
+| **SRS-393** | `src/usereq/cli.py:_require_git_base_value (L4709)`, `src/usereq/cli.py:_require_git_base (L4729)` |
+| **SRS-394** | `src/usereq/cli.py:save_config (L2445)`, `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:_write_project_payload (L2765)`, `src/usereq/cli.py:_require_prj_base (L4670)`, `src/usereq/cli.py:_require_git_base_value (L4709)`, `src/usereq/cli.py:_require_git_base (L4729)`, `src/usereq/cli.py:_resolve_project_base (L5767)`, `src/usereq/config_cli.py:write_project_config (L689)` |
+| **SRS-395** | `src/usereq/cli.py:_require_prj_base (L4670)`, `src/usereq/cli.py:_optional_prj_base (L4693)`, `src/usereq/cli.py:_require_git_base_value (L4709)`, `src/usereq/cli.py:_require_git_base (L4729)`, `src/usereq/cli.py:run_git_wt_create (L4941)`, `src/usereq/cli.py:_resolve_project_base (L5767)` |
+| **SRS-396** | `src/usereq/cli.py:run_set_directories (L4021)`, `src/usereq/cli.py:_require_prj_base (L4670)`, `src/usereq/cli.py:run_docs_check (L4804)`, `src/usereq/cli.py:run_summarize (L5187)`, `src/usereq/cli.py:run_compress_cmd (L5262)`, `src/usereq/cli.py:run_find (L5284)`, `src/usereq/cli.py:run_tokens (L5315)`, `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/cli.py:_resolve_project_base (L5767)`, `src/usereq/cli.py:_resolve_project_src_dirs (L5780)` |
+| **SRS-397** | `src/usereq/cli.py:resolve_git_root (L2254)`, `src/usereq/cli.py:_require_git_base_value (L4709)`, `src/usereq/cli.py:_require_git_base (L4729)`, `src/usereq/cli.py:run_git_check (L4743)`, `src/usereq/cli.py:run_git_wt_name (L4834)`, `src/usereq/cli.py:run_git_wt_create (L4941)`, `src/usereq/cli.py:run_git_wt_delete (L5006)` |
+| **SRS-398** | `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:run_set_directories (L4021)` |
+| **SRS-399** | `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:run_set_directories (L4021)` |
+| **SRS-400** | `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:run_set_directories (L4021)` |
+| **SRS-401** | `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:run_set_directories (L4021)` |
+| **SRS-402** | `src/usereq/cli.py:format_home_relative_path (L165)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-403** | `src/usereq/cli.py:format_home_relative_path (L165)`, `src/usereq/cli.py:generate_guidelines_file_list (L3098)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-408** | `src/usereq/cli.py:run_files_tokens (L5099)`, `src/usereq/cli.py:run_files_summarize (L5123)`, `src/usereq/cli.py:run_files_compress (L5141)`, `src/usereq/cli.py:run_files_find (L5159)`, `src/usereq/cli.py:run_summarize (L5187)`, `src/usereq/cli.py:run_compress_cmd (L5262)`, `src/usereq/cli.py:run_find (L5284)`, `src/usereq/cli.py:run_tokens (L5315)`, `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-413** | `src/usereq/cli.py:apply_disabled_providers (L2839)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-414** | `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-415** | `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-416** | `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-417** | `src/usereq/cli.py:_provider_skill_installed (L3621)`, `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-418** | `src/usereq/cli.py:run_install (L3794)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-419** | `src/usereq/cli.py:remove_generated_resources (L3485)`, `src/usereq/cli.py:run_uninstall_providers (L3810)` |
+| **SRS-420** | `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:load_auto_install_enabled (L2787)`, `src/usereq/cli.py:apply_auto_install_config (L3000)`, `src/usereq/cli.py:run_config_commands (L3038)`, `src/usereq/cli.py:_maybe_auto_install_after_upgrade (L3995)` |
+| **SRS-421** | `src/usereq/cli.py:load_auto_install_enabled (L2787)`, `src/usereq/cli.py:_maybe_auto_install_after_upgrade (L3995)` |
+| **SRS-422** | `src/usereq/cli.py:validate_provider_name (L243)`, `src/usereq/cli.py:apply_disabled_providers (L2839)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)` |
+| **SRS-424** | `src/usereq/cli.py:_merge_project_static_check (L2335)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/config_cli.py:_normalize_static_check_map (L298)`, `src/usereq/config_cli.py:normalize_config (L366)`, `src/usereq/config_cli.py:_build_complete_payload (L431)`, `src/usereq/config_schema.py:default_static_check_map (L345)` |
+| **SRS-427** | `src/usereq/static_check.py:is_static_check_entry_available (L687)`, `src/usereq/static_check.py:_resolve_command_installation (L1185)`, `src/usereq/static_check.py:StaticCheckBase (L1338)`, `src/usereq/static_check.py:run (L1442)`, `src/usereq/static_check.py:run_directory (L1478)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:StaticCheckCommand (L1704)`, `src/usereq/static_check.py:__init__ (L1725)`, `src/usereq/static_check.py:is_available (L1771)`, `src/usereq/static_check.py:run_config_file (L1879)`, `src/usereq/static_check.py:run_crate (L1909)`, `src/usereq/static_check.py:run_fallback_files (L1941)` |
+| **SRS-428** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:is_static_check_entry_available (L687)`, `src/usereq/static_check.py:StaticCheckBase (L1338)`, `src/usereq/static_check.py:run (L1442)`, `src/usereq/static_check.py:run_directory (L1478)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:StaticCheckCommand (L1704)`, `src/usereq/static_check.py:__init__ (L1725)`, `src/usereq/static_check.py:is_available (L1771)`, `src/usereq/static_check.py:run_config_file (L1879)`, `src/usereq/static_check.py:run_crate (L1909)`, `src/usereq/static_check.py:run_fallback_files (L1941)` |
+| **SRS-430** | `src/usereq/cli.py:resolve_pypi_latest_version_url (L1593)`, `src/usereq/cli.py:fetch_pypi_latest_version (L1603)`, `src/usereq/cli.py:maybe_notify_newer_version (L1969)` |
+| **SRS-440** | `src/usereq/cli.py:_installed_tool_uses_registry_source (L1265)`, `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-441** | `src/usereq/cli.py:maybe_print_version (L1183)` |
+| **SRS-442** | `src/usereq/cli.py:maybe_print_version (L1183)`, `src/usereq/cli.py:fetch_pypi_latest_version (L1603)`, `src/usereq/cli.py:fetch_github_latest_version (L1640)` |
+| **SRS-445** | `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-447** | `src/usereq/cli.py:run_install (L3794)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-448** | `src/usereq/cli.py:run_install (L3794)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-450** | `src/usereq/cli.py:_maybe_auto_install_after_upgrade (L3995)` |
+| **SRS-451** | `src/usereq/cli.py:_resolve_github_upgrade_tag (L1234)`, `src/usereq/cli.py:run_upgrade (L1319)`, `src/usereq/cli.py:fetch_github_latest_version (L1640)` |
+| **SRS-452** | `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-453** | `src/usereq/cli.py:_resolve_github_upgrade_tag (L1234)`, `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-460** | `src/usereq/cli.py:run_git_wt_create (L4941)` |
+| **SRS-462** | `src/usereq/cli.py:provider_skills_path (L224)`, `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-463** | `src/usereq/cli.py:format_home_relative_path (L165)`, `src/usereq/cli.py:provider_skills_path (L224)`, `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-464** | `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-485** | `src/usereq/cli.py:provider_skills_path (L224)`, `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-486** | `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-488** | `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-489** | `src/usereq/cli.py:_packaged_prompt_names (L3639)`, `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-490** | `src/usereq/cli.py:_provider_skill_installed (L3621)`, `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-491** | `src/usereq/cli.py:run_show (L3829)` |
+| **SRS-493** | `src/usereq/cli.py:provider_skills_root (L190)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-495** | `src/usereq/cli.py:templates_dir (L152)`, `src/usereq/cli.py:list_docs_templates (L3412)`, `src/usereq/cli.py:find_requirements_template (L3433)` |
+| **SRS-497** | `src/usereq/cli.py:guidelines_dir (L139)` |
+| **SRS-498** | `src/usereq/cli.py:templates_dir (L152)`, `src/usereq/cli.py:format_home_relative_path (L165)`, `src/usereq/cli.py:generate_templates_file_names (L3134)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-500** | `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-501** | `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-502** | `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-504** | `src/usereq/cli.py:_non_symlink_regular_files (L3075)`, `src/usereq/cli.py:generate_guidelines_file_list (L3098)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-505** | `src/usereq/cli.py:guidelines_dir (L139)`, `src/usereq/cli.py:templates_dir (L152)`, `src/usereq/cli.py:format_home_relative_path (L165)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-506** | `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-508** | `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-509** | `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-510** | `src/usereq/cli.py:run_upgrade (L1319)` |
+| **SRS-513** | `src/usereq/cli.py:generate_guidelines_file_names (L3119)`, `src/usereq/cli.py:_print_resource_report (L3147)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-514** | `src/usereq/cli.py:generate_templates_file_names (L3134)`, `src/usereq/cli.py:_print_resource_report (L3147)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-515** | `src/usereq/cli.py:format_home_relative_path (L165)`, `src/usereq/cli.py:_print_resource_report (L3147)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-516** | `src/usereq/cli.py:generate_guidelines_file_names (L3119)`, `src/usereq/cli.py:generate_templates_file_names (L3134)`, `src/usereq/cli.py:_print_resource_report (L3147)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-518** | `src/usereq/cli.py:maybe_print_version (L1183)` |
+| **SRS-519** | `src/usereq/cli.py:run_config_schema_command (L5877)` |
+| **SRS-526** | `src/usereq/config_cli.py:handle_display (L1845)` |
+| **SRS-527** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:handle_get (L1709)` |
+| **SRS-528** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:handle_print_raw (L1814)` |
+| **SRS-529** | `src/usereq/cli.py:load_persisted_providers (L2638)`, `src/usereq/cli.py:load_auto_install_enabled (L2787)`, `src/usereq/cli.py:_config_write_store (L5848)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:ensure_config_file (L665)`, `src/usereq/config_cli.py:persist_config (L1684)`, `src/usereq/config_cli.py:handle_write_config (L1792)`, `src/usereq/config_cli.py:handle_print_raw (L1814)` |
+| **SRS-530** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:normalize_config (L366)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:load_effective_config (L516)`, `src/usereq/config_cli.py:handle_set (L1740)`, `src/usereq/config_cli.py:handle_unset (L1767)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
+| **SRS-531** | `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:ensure_config_file (L665)`, `src/usereq/config_cli.py:write_project_config (L689)`, `src/usereq/config_cli.py:persist_config (L1684)`, `src/usereq/config_cli.py:handle_set (L1740)`, `src/usereq/config_cli.py:handle_unset (L1767)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
+| **SRS-532** | `src/usereq/cli.py:run_config_schema_command (L5877)` |
+| **SRS-536** | `src/usereq/config_cli.py:handle_unset (L1767)` |
+| **SRS-540** | `src/usereq/config_schema.py:_entry_fields (L396)` |
+| **SRS-581** | `src/usereq/cli.py:run_summarize (L5187)` |
+| **SRS-582** | `src/usereq/cli.py:run_summarize (L5187)` |
+| **SRS-584** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/config_schema.py:normalize_static_check_cmd_basename (L166)`, `src/usereq/config_schema.py:static_check_dir_scan_default (L184)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:entry_scan_by_dir (L648)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1832)` |
+| **SRS-585** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/config_schema.py:static_check_dir_scan_default (L184)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:entry_scan_by_dir (L648)` |
+| **SRS-587** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-588** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L935)`, `src/usereq/static_check.py:run_directory (L1478)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:_directory_command (L1849)` |
+| **SRS-589** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L935)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L981)`, `src/usereq/static_check.py:run_directory (L1478)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:_directory_cwd (L1531)`, `src/usereq/static_check.py:_directory_command (L1849)`, `src/usereq/static_check.py:_directory_cwd (L1865)` |
+| **SRS-590** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L935)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L981)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1545)`, `src/usereq/static_check.py:_dir_exclude_tokens (L1832)`, `src/usereq/static_check.py:_directory_cwd (L1865)` |
+| **SRS-591** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)` |
+| **SRS-592** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:run_directory (L1478)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:_render_block (L1645)` |
+| **SRS-593** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
+| **SRS-594** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
+| **SRS-595** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
+| **SRS-596** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
+| **SRS-597** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:handle_write_config (L1792)` |
+| **SRS-605** | `src/usereq/cli.py:run_files_compress (L5141)`, `src/usereq/cli.py:run_files_find (L5159)` |
+| **SRS-606** | `src/usereq/cli.py:run_files_compress (L5141)` |
+| **SRS-609** | `src/usereq/cli.py:run_files_find (L5159)` |
+| **SRS-614** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-615** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-616** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-617** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-621** | `src/usereq/cli.py:run_audit (L3936)` |
+| **SRS-622** | `src/usereq/cli.py:run_audit (L3936)` |
+| **SRS-623** | `src/usereq/cli.py:run_audit (L3936)`, `src/usereq/static_check.py:audit_static_check_installation (L1248)` |
+| **SRS-624** | `src/usereq/cli.py:run_audit (L3936)`, `src/usereq/static_check.py:_resolve_command_installation (L1185)`, `src/usereq/static_check.py:_audit_command_entry_installation (L1214)`, `src/usereq/static_check.py:audit_static_check_installation (L1248)` |
+| **SRS-625** | `src/usereq/cli.py:_render_wrapped_table (L3575)`, `src/usereq/cli.py:_physical_lines (L3602)`, `src/usereq/cli.py:run_audit (L3936)` |
+| **SRS-626** | `src/usereq/cli.py:run_audit (L3936)`, `src/usereq/static_check.py:audit_static_check_installation (L1248)` |
+| **SRS-627** | `src/usereq/cli.py:run_audit (L3936)`, `src/usereq/static_check.py:_audit_command_entry_installation (L1214)`, `src/usereq/static_check.py:audit_static_check_installation (L1248)` |
+| **SRS-628** | `src/usereq/cli.py:run_audit (L3936)` |
+| **SRS-632** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:dispatch_static_check_for_crate (L1084)`, `src/usereq/static_check.py:run_crate (L1909)` |
+| **SRS-634** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-636** | `src/usereq/cli.py:_render_wrapped_table (L3575)`, `src/usereq/cli.py:_physical_lines (L3602)`, `src/usereq/cli.py:run_check (L3750)`, `src/usereq/cli.py:_format_install_table (L4294)`, `src/usereq/cli.py:_wrap_cell (L4327)`, `src/usereq/table_style.py:top_border (L131)`, `src/usereq/table_style.py:bottom_border (L185)` |
+| **SRS-637** | `src/usereq/cli.py:_render_wrapped_table (L3575)`, `src/usereq/cli.py:_physical_lines (L3602)`, `src/usereq/cli.py:run_check (L3750)`, `src/usereq/cli.py:_format_install_table (L4294)`, `src/usereq/cli.py:_wrap_cell (L4327)`, `src/usereq/table_style.py:header_separator (L148)` |
+| **SRS-638** | `src/usereq/cli.py:_format_install_table (L4294)`, `src/usereq/cli.py:_wrap_cell (L4327)`, `src/usereq/table_style.py:row_separator (L168)` |
+| **SRS-640** | `src/usereq/cli.py:run_audit (L3936)` |
+| **SRS-641** | `src/usereq/table_style.py:TABLE_SEPARATOR_GLYPHS (L109)`, `src/usereq/table_style.py:TABLE_STRUCTURAL_GLYPHS (L123)`, `src/usereq/table_style.py:top_border (L131)` |
+| **SRS-642** | `src/usereq/table_style.py:top_border (L131)` |
+| **SRS-643** | `src/usereq/cli.py:run_audit (L3936)`, `src/usereq/static_check.py:is_static_check_entry_available (L687)`, `src/usereq/static_check.py:_resolve_command_installation (L1185)`, `src/usereq/static_check.py:_audit_command_entry_installation (L1214)`, `src/usereq/static_check.py:audit_static_check_installation (L1248)`, `src/usereq/static_check.py:is_available (L1771)` |
+| **SRS-645** | `src/usereq/static_check.py:dispatch_static_check_for_directory (L935)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L981)`, `src/usereq/static_check.py:dispatch_static_check_config_file (L1028)`, `src/usereq/static_check.py:dispatch_static_check_for_crate (L1084)`, `src/usereq/static_check.py:dispatch_static_check_fallback_files (L1129)`, `src/usereq/static_check.py:__init__ (L1725)`, `src/usereq/static_check.py:is_available (L1771)`, `src/usereq/static_check.py:_executable (L1799)`, `src/usereq/static_check.py:run_config_file (L1879)`, `src/usereq/static_check.py:run_crate (L1909)`, `src/usereq/static_check.py:run_fallback_files (L1941)` |
+| **SRS-646** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-647** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-649** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/config_schema.py:normalize_relative_dir (L146)`, `src/usereq/config_schema.py:normalize_static_check_cmd_basename (L166)`, `src/usereq/config_schema.py:static_check_config_scan_default (L219)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:entry_scan_by_config (L503)`, `src/usereq/static_check.py:entry_config_scan_spec (L579)` |
+| **SRS-650** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:entry_config_scan_allows (L623)`, `src/usereq/static_check.py:dispatch_static_check_config_file (L1028)`, `src/usereq/static_check.py:StaticCheckCommand (L1704)`, `src/usereq/static_check.py:__init__ (L1725)`, `src/usereq/static_check.py:run_config_file (L1879)` |
+| **SRS-651** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:dispatch_static_check_config_file (L1028)` |
+| **SRS-652** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:dispatch_static_check_config_file (L1028)`, `src/usereq/static_check.py:StaticCheckCommand (L1704)`, `src/usereq/static_check.py:__init__ (L1725)`, `src/usereq/static_check.py:run_config_file (L1879)` |
+| **SRS-653** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:entry_config_scan_allows (L623)`, `src/usereq/static_check.py:dispatch_static_check_fallback_files (L1129)`, `src/usereq/static_check.py:run_fallback_files (L1941)` |
+| **SRS-654** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:_filter_tsc_ignore_config_args (L318)`, `src/usereq/static_check.py:dispatch_static_check_fallback_files (L1129)`, `src/usereq/static_check.py:run_fallback_files (L1941)` |
+| **SRS-655** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-664** | `src/usereq/cli.py:run_git_wt_create (L4941)` |
+| **SRS-668** | `src/usereq/static_check.py:run_static_check (L1978)` |
+| **SRS-669** | `src/usereq/static_check.py:StaticCheckBase (L1338)` |
+| **SRS-673** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:validate_static_check_config (L437)`, `src/usereq/static_check.py:dispatch_static_check_for_directory (L935)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L981)`, `src/usereq/static_check.py:dispatch_static_check_config_file (L1028)`, `src/usereq/static_check.py:dispatch_static_check_for_crate (L1084)`, `src/usereq/static_check.py:dispatch_static_check_fallback_files (L1129)`, `src/usereq/static_check.py:run (L1442)`, `src/usereq/static_check.py:run_directory (L1478)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:_render_block (L1645)`, `src/usereq/static_check.py:_check_file (L1810)`, `src/usereq/static_check.py:run_config_file (L1879)`, `src/usereq/static_check.py:run_crate (L1909)`, `src/usereq/static_check.py:run_fallback_files (L1941)` |
+| **SRS-674** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-675** | `src/usereq/cli.py:run_audit (L3936)`, `src/usereq/static_check.py:audit_static_check_installation (L1248)` |
+| **SRS-688** | `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:_render_block (L1645)` |
+| **SRS-689** | `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:_render_block (L1645)` |
+| **SRS-699** | `src/usereq/static_check.py:validate_static_check_config (L437)`, `src/usereq/static_check.py:dispatch_static_check_for_crate (L1084)`, `src/usereq/static_check.py:dispatch_static_check_fallback_files (L1129)`, `src/usereq/static_check.py:run_directory (L1478)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:_render_block (L1645)`, `src/usereq/static_check.py:_check_file (L1810)`, `src/usereq/static_check.py:run_config_file (L1879)`, `src/usereq/static_check.py:run_crate (L1909)`, `src/usereq/static_check.py:run_fallback_files (L1941)` |
+| **SRS-700** | `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:_render_block (L1645)` |
+| **SRS-701** | `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:_render_block (L1645)` |
+| **SRS-702** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:entry_multi_path_capable (L670)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L981)` |
+| **SRS-703** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:entry_multi_path_capable (L670)`, `src/usereq/static_check.py:dispatch_static_check_for_directories (L981)`, `src/usereq/static_check.py:run_directories (L1492)`, `src/usereq/static_check.py:_directory_command (L1849)` |
+| **SRS-705** | `src/usereq/cli.py:run_references (L5221)` |
+| **SRS-706** | `src/usereq/cli.py:run_references (L5221)` |
+| **SRS-707** | `src/usereq/cli.py:run_references (L5221)` |
+| **SRS-708** | `src/usereq/cli.py:run_references (L5221)` |
+| **SRS-709** | `src/usereq/cli.py:run_references (L5221)` |
+| **SRS-713** | `src/usereq/static_check.py:_arguments_require_shell (L273)`, `src/usereq/static_check.py:_render_shell_command_line (L293)`, `src/usereq/static_check.py:_execute (L1571)` |
+| **SRS-728** | `src/usereq/config_schema.py:load_default_static_check_config (L246)`, `src/usereq/config_schema.py:default_static_check_map (L345)` |
+| **SRS-729** | `src/usereq/config_schema.py:load_default_static_check_config (L246)`, `src/usereq/config_schema.py:default_static_check_map (L345)` |
+| **SRS-730** | `src/usereq/config_schema.py:load_default_static_check_config (L246)`, `src/usereq/config_schema.py:default_static_check_map (L345)` |
+| **SRS-734** | `src/usereq/cli.py:_wrap_audit_static_check_cell (L3550)`, `src/usereq/cli.py:_render_wrapped_table (L3575)`, `src/usereq/cli.py:_physical_lines (L3602)`, `src/usereq/cli.py:run_audit (L3936)` |
+| **SRS-739** | `src/usereq/static_check.py:_arguments_require_shell (L273)`, `src/usereq/static_check.py:_execute (L1571)` |
+| **SRS-741** | `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-742** | `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-743** | `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-744** | `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_config_commands (L3038)` |
+| **SRS-748** | `src/usereq/static_check.py:_render_shell_command_line (L293)`, `src/usereq/static_check.py:_execute (L1571)` |
+| **SRS-749** | `src/usereq/static_check.py:_render_shell_command_line (L293)`, `src/usereq/static_check.py:_execute (L1571)` |
+| **SRS-751** | `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-752** | `src/usereq/cli.py:extract_frontmatter_entry (L3240)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-753** | `src/usereq/cli.py:extract_frontmatter_entry (L3240)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-754** | `src/usereq/cli.py:extract_frontmatter_entry (L3240)`, `src/usereq/cli.py:run (L4121)`, `src/usereq/cli.py:VERBOSE (L4146)` |
+| **SRS-755** | `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-756** | `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-757** | `src/usereq/cli.py:collect_skill_check_anomalies (L3679)`, `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-758** | `src/usereq/cli.py:collect_skill_check_anomalies (L3679)`, `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-759** | `src/usereq/cli.py:read_skill_version_pair (L3283)`, `src/usereq/cli.py:_read_installed_skill_version_pair (L3654)`, `src/usereq/cli.py:collect_skill_check_anomalies (L3679)`, `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-760** | `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-761** | `src/usereq/cli.py:format_skill_version_pair (L3316)`, `src/usereq/cli.py:collect_skill_check_anomalies (L3679)`, `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-762** | `src/usereq/cli.py:run_check (L3750)` |
+| **SRS-768** | `src/usereq/cli.py:get_project_config_path (L124)`, `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_full_config (L2429)`, `src/usereq/cli.py:save_config (L2445)`, `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:_read_project_payload (L2736)`, `src/usereq/cli.py:_write_project_payload (L2765)`, `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_set_directories (L4021)`, `src/usereq/cli.py:_require_prj_base (L4670)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:write_project_config (L689)`, `src/usereq/config_cli.py:persist_config (L1684)`, `src/usereq/config_cli.py:handle_set (L1740)`, `src/usereq/config_cli.py:handle_unset (L1767)` |
+| **SRS-769** | `src/usereq/cli.py:get_project_config_path (L124)`, `src/usereq/cli.py:save_config (L2445)`, `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:_write_project_payload (L2765)`, `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_set_directories (L4021)`, `src/usereq/config_cli.py:normalize_config (L366)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:write_project_config (L689)` |
+| **SRS-770** | `src/usereq/cli.py:get_project_config_path (L124)`, `src/usereq/cli.py:save_config (L2445)`, `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:_write_project_payload (L2765)`, `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_set_directories (L4021)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:_build_complete_payload (L431)`, `src/usereq/config_cli.py:write_project_config (L689)`, `src/usereq/config_cli.py:persist_config (L1684)`, `src/usereq/config_cli.py:handle_set (L1740)`, `src/usereq/config_cli.py:handle_unset (L1767)`, `src/usereq/config_schema.py:default_static_check_map (L345)` |
+| **SRS-771** | `src/usereq/cli.py:_project_payload_missing_defaults (L2305)`, `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_full_config (L2429)`, `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/cli.py:_read_project_payload (L2736)`, `src/usereq/cli.py:run_tokens (L5315)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/cli.py:_load_project_config_readonly (L6049)`, `src/usereq/config_cli.py:_has_missing_defaults (L397)`, `src/usereq/config_cli.py:_build_complete_payload (L431)`, `src/usereq/config_cli.py:load_effective_config (L516)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)` |
+| **SRS-772** | `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:run_config_commands (L3038)`, `src/usereq/cli.py:run_set_directories (L4021)`, `src/usereq/cli.py:_config_write_store (L5848)`, `src/usereq/cli.py:run_config_schema_command (L5877)` |
+| **SRS-773** | `src/usereq/cli.py:run_show (L3829)`, `src/usereq/cli.py:_optional_prj_base (L4693)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)` |
+| **SRS-774** | `src/usereq/cli.py:_config_path_scope (L5831)` |
+| **SRS-775** | `src/usereq/cli.py:_optional_prj_base (L4693)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)`, `src/usereq/config_cli.py:handle_get (L1709)`, `src/usereq/config_cli.py:handle_display (L1845)` |
+| **SRS-776** | `src/usereq/cli.py:_config_path_scope (L5831)`, `src/usereq/cli.py:_config_write_store (L5848)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)`, `src/usereq/config_cli.py:handle_set (L1740)`, `src/usereq/config_cli.py:handle_unset (L1767)` |
+| **SRS-777** | `src/usereq/cli.py:_config_write_store (L5848)`, `src/usereq/cli.py:run_config_schema_command (L5877)` |
+| **SRS-778** | `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/config_cli.py:handle_write_config (L1792)`, `src/usereq/config_cli.py:handle_print_raw (L1814)` |
+| **SRS-781** | `src/usereq/cli.py:_merge_project_static_check (L2335)`, `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/config_cli.py:_normalize_static_check_map (L298)`, `src/usereq/config_cli.py:normalize_config (L366)`, `src/usereq/config_schema.py:default_static_check_map (L345)`, `src/usereq/static_check.py:validate_static_check_config (L437)` |
+| **SRS-782** | `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:validate_static_check_config (L437)` |
+| **SRS-783** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-784** | `src/usereq/config_schema.py:static_check_dir_scan_default (L184)`, `src/usereq/config_schema.py:static_check_crate_scan_default (L202)`, `src/usereq/config_schema.py:static_check_config_scan_default (L219)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:entry_scan_by_config (L503)`, `src/usereq/static_check.py:entry_scan_by_crate (L526)`, `src/usereq/static_check.py:entry_scan_by_dir (L648)` |
+| **SRS-785** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/config_schema.py:normalize_static_check_cmd_basename (L166)`, `src/usereq/config_schema.py:static_check_crate_scan_default (L202)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:validate_static_check_config (L437)`, `src/usereq/static_check.py:entry_scan_by_crate (L526)`, `src/usereq/static_check.py:dispatch_static_check_for_crate (L1084)`, `src/usereq/static_check.py:run_crate (L1909)` |
+| **SRS-786** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/config_schema.py:normalize_relative_dir (L146)`, `src/usereq/config_schema.py:_entry_fields (L396)`, `src/usereq/static_check.py:entry_config_scan_file (L549)`, `src/usereq/static_check.py:entry_config_scan_spec (L579)`, `src/usereq/static_check.py:dispatch_static_check_config_file (L1028)` |
+| **SRS-787** | `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:ensure_config_file (L665)`, `src/usereq/config_cli.py:write_project_config (L689)` |
+| **SRS-788** | `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:_load_project_config_readonly (L6049)`, `src/usereq/config_cli.py:_normalize_effective_values (L331)`, `src/usereq/config_cli.py:normalize_config (L366)`, `src/usereq/config_cli.py:_build_complete_payload (L431)`, `src/usereq/config_cli.py:write_project_config (L689)`, `src/usereq/config_schema.py:normalize_relative_dir (L146)`, `src/usereq/srs_tools.py:init_project (L1084)` |
+| **SRS-789** | `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_full_config (L2429)`, `src/usereq/cli.py:_write_project_payload (L2765)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/config_cli.py:_build_complete_payload (L431)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:write_config (L600)`, `src/usereq/config_cli.py:write_project_config (L689)`, `src/usereq/config_cli.py:persist_config (L1684)` |
+| **SRS-790** | `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_static_check_from_config (L2574)` |
+| **SRS-791** | `src/usereq/cli.py:_project_payload_missing_defaults (L2305)`, `src/usereq/cli.py:_merge_project_static_check (L2335)`, `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/config_cli.py:_normalize_static_check_map (L298)`, `src/usereq/config_cli.py:_normalize_effective_values (L331)`, `src/usereq/config_cli.py:normalize_config (L366)`, `src/usereq/config_cli.py:_has_missing_defaults (L397)`, `src/usereq/config_cli.py:_build_complete_payload (L431)`, `src/usereq/static_check.py:validate_static_check_config (L437)` |
+| **SRS-792** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:filter_crate_evidence_lines (L335)`, `src/usereq/static_check.py:dispatch_static_check_for_crate (L1084)`, `src/usereq/static_check.py:_execute (L1571)`, `src/usereq/static_check.py:run_crate (L1909)` |
+| **SRS-793** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:entry_config_scan_file (L549)`, `src/usereq/static_check.py:entry_config_scan_spec (L579)`, `src/usereq/static_check.py:entry_config_scan_allows (L623)` |
+| **SRS-794** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-795** | `src/usereq/cli.py:run_files_static_check_cmd (L5345)`, `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:is_static_check_entry_available (L687)` |
+| **SRS-796** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)` |
+| **SRS-798** | `src/usereq/cli.py:get_project_config_path (L124)`, `src/usereq/cli.py:_project_payload_missing_defaults (L2305)`, `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_full_config (L2429)`, `src/usereq/cli.py:save_config (L2445)`, `src/usereq/cli.py:update_directory_config (L2487)`, `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/cli.py:load_persisted_providers (L2638)`, `src/usereq/cli.py:_write_config_payload (L2709)`, `src/usereq/cli.py:_write_project_payload (L2765)`, `src/usereq/cli.py:load_auto_install_enabled (L2787)`, `src/usereq/cli.py:apply_disabled_providers (L2839)`, `src/usereq/cli.py:apply_enable_static_check_specs (L2866)`, `src/usereq/cli.py:apply_disable_static_check_specs (L2917)`, `src/usereq/cli.py:apply_reset_static_check (L2978)`, `src/usereq/cli.py:apply_auto_install_config (L3000)`, `src/usereq/cli.py:run_set_directories (L4021)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/cli.py:_load_project_config_readonly (L6049)`, `src/usereq/config_cli.py:_has_missing_defaults (L397)`, `src/usereq/config_cli.py:_build_complete_payload (L431)`, `src/usereq/config_cli.py:load_effective_config (L516)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)`, `src/usereq/config_cli.py:write_project_config (L689)`, `src/usereq/config_cli.py:persist_config (L1684)`, `src/usereq/config_cli.py:handle_get (L1709)`, `src/usereq/config_cli.py:handle_set (L1740)`, `src/usereq/config_cli.py:handle_unset (L1767)`, `src/usereq/config_cli.py:handle_print_raw (L1814)`, `src/usereq/config_cli.py:handle_display (L1845)` |
+| **SRS-799** | `src/usereq/cli.py:_project_payload_missing_defaults (L2305)`, `src/usereq/cli.py:_sync_project_payload (L2363)`, `src/usereq/cli.py:load_full_config (L2429)`, `src/usereq/cli.py:load_config (L2519)`, `src/usereq/cli.py:load_static_check_from_config (L2574)`, `src/usereq/cli.py:load_persisted_providers (L2638)`, `src/usereq/cli.py:_read_config_payload (L2681)`, `src/usereq/cli.py:load_auto_install_enabled (L2787)`, `src/usereq/cli.py:run_config_schema_command (L5877)`, `src/usereq/cli.py:_load_project_config_readonly (L6049)`, `src/usereq/config_cli.py:_has_missing_defaults (L397)`, `src/usereq/config_cli.py:sync_missing_defaults (L479)`, `src/usereq/config_cli.py:load_effective_config (L516)`, `src/usereq/config_cli.py:load_merged_effective_config (L551)`, `src/usereq/config_cli.py:handle_get (L1709)`, `src/usereq/config_cli.py:handle_display (L1845)`, `src/usereq/srs_tools.py:init_project (L1084)` |
+| **SRS-803** | `src/usereq/cli.py:_load_project_config_readonly (L6049)`, `src/usereq/cli.py:run_context (L6104)`, `src/usereq/srs_tools.py:build_project_context (L996)` |
+| **SRS-804** | `src/usereq/cli.py:run_init (L6140)`, `src/usereq/srs_tools.py:init_project (L1084)` |
+| **SRS-805** | `src/usereq/cli.py:run_srs_lint (L6170)`, `src/usereq/srs_tools.py:lint_srs_document (L284)`, `src/usereq/srs_tools.py:format_lint_text (L1213)` |
+| **SRS-806** | `src/usereq/cli.py:run_trace (L6190)`, `src/usereq/srs_tools.py:build_traceability_matrix (L600)` |
+| **SRS-807** | `src/usereq/cli.py:run_srs_diff (L6221)`, `src/usereq/cli.py:run_impact (L6255)`, `src/usereq/srs_tools.py:compute_impact (L709)`, `src/usereq/srs_tools.py:diff_srs_against_git (L772)` |
+| **SRS-808** | `src/usereq/cli.py:run_srs_renumber (L6289)`, `src/usereq/srs_tools.py:renumber_srs (L867)` |
+| **SRS-809** | `src/usereq/cli.py:read_skill_version_pair (L3283)`, `src/usereq/cli.py:extract_skill_description (L3381)` |
+| **SRS-810** | `src/usereq/cli.py:run_uninstall_providers (L3810)` |
+| **SRS-811** | `src/usereq/cli.py:_top_level_flags_before_subcommand (L6368)` |
+| **SRS-812** | `src/usereq/cli.py:run_project_static_check_cmd (L5487)`, `src/usereq/static_check.py:_execute (L1571)` |
+| **SRS-813** | `src/usereq/generate_markdown.py:_format_compact_file_markdown (L90)`, `src/usereq/generate_markdown.py:_format_traceability_index (L144)`, `src/usereq/generate_markdown.py:generate_markdown (L164)` |
+| **SRS-814** | `src/usereq/cli.py:run_git_check (L4743)`, `src/usereq/cli.py:run_git_wt_name (L4834)`, `src/usereq/cli.py:run_git_wt_create (L4941)`, `src/usereq/cli.py:run_git_wt_delete (L5006)` |

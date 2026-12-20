@@ -335,14 +335,35 @@ class TestConfigurationCommands(HomeTestCase):
             return {}
         return json.loads(self.project_config_path.read_text(encoding="utf-8"))
 
-    def test_print_bootstraps_configuration_file(self) -> None:
+    def test_print_does_not_create_configuration_file(self) -> None:
+        """!
+        @brief SRS-529/SRS-798: read-only --print/--info/--get/--print-raw never create config.json.
+        @satisfies SRS-529, SRS-798
+        """
         self.assertFalse(self.config_path.exists())
         code, out, err = self.run_cli(["--print"])
         self.assertEqual(code, 0, err)
-        self.assertTrue(self.config_path.is_file())
+        self.assertFalse(self.config_path.exists())
         self.assertIn("Application_Configuration", out)
         self.assertIn("Configuration - [Path: Configuration]", out)
         validate_tree_structure(out.splitlines())
+
+        code_info, _, err_info = self.run_cli(["--info"])
+        self.assertEqual(code_info, 0, err_info)
+        self.assertFalse(self.config_path.exists())
+
+        code_get, out_get, err_get = self.run_cli(["--get", "Configuration:providers"])
+        self.assertEqual(code_get, 0, err_get)
+        self.assertEqual(json.loads(out_get), [])
+        self.assertFalse(self.config_path.exists())
+
+        code_raw, out_raw, err_raw = self.run_cli(["--print-raw"])
+        self.assertEqual(code_raw, 0, err_raw)
+        self.assertEqual(
+            json.loads(out_raw),
+            config_cli.default_config(GLOBAL_CONFIG_KEYS),
+        )
+        self.assertFalse(self.config_path.exists())
 
     def test_print_full_tree_is_structural(self) -> None:
         code, out, _ = self.run_cli(["--print"])
@@ -868,15 +889,15 @@ class TestConfigurationCommands(HomeTestCase):
 
     def test_pi_usereq_interoperability_roundtrip(self) -> None:
         """!
-        @brief SRS-797: round-trip `.usereq.conf` full default persistence and read backfill.
-        @details Verifies read-time missing-default backfill preserving pre-existing values and
-          unknown keys, full persistence of all 20 canonical static-check languages on write,
-          acceptance of empty `checkers: []` and partial language objects, `gosec` with
-          `scan-by-dir: true`, directory normalization on write, trailing newline, and
-          retention of `.usereq.conf` when unsetting overrides (SRS-424, SRS-584, SRS-768,
-          SRS-770, SRS-771, SRS-781, SRS-787, SRS-788, SRS-789, SRS-791, SRS-798, SRS-799).
+        @brief SRS-797: round-trip `.usereq.conf` in-memory read defaults and explicit-write persistence.
+        @details Verifies zero-write in-memory default resolution on read preserving raw file
+          bytes, full persistence of all 20 canonical static-check languages and unknown keys
+          on explicit write, acceptance of empty `checkers: []` and partial language objects,
+          `gosec` with `scan-by-dir: true`, directory normalization on write, trailing newline,
+          and retention of `.usereq.conf` when unsetting overrides.
+        @satisfies SRS-424, SRS-584, SRS-768, SRS-770, SRS-771, SRS-781, SRS-787, SRS-788, SRS-789, SRS-791, SRS-797, SRS-798, SRS-799
         """
-        self.write_project_payload(
+        initial_bytes = self.write_project_payload(
             {
                 "docs-dir": "./usereq/docs/",
                 "static-check": {
@@ -891,45 +912,25 @@ class TestConfigurationCommands(HomeTestCase):
                 "custom-tool-key": {"keep": True},
             }
         )
-        code_rust, out_rust, err_rust = self.run_cli(
-            self.prj_argv + ["--get", "Configuration:static-check:Rust:enabled"]
-        )
-        self.assertEqual(code_rust, 0, err_rust)
-        self.assertEqual(json.loads(out_rust), "enable")
-        # Read backfill persisted missing defaults while preserving pre-existing values.
-        after_read = self.read_project_config()
-        self.assertEqual(after_read["docs-dir"], "./usereq/docs/")
-        self.assertEqual(after_read["tests-dir"], "tests")
-        self.assertEqual(after_read["src-dir"], ["src"])
-        self.assertEqual(after_read["custom-tool-key"], {"keep": True})
-        self.assertEqual(
-            sorted(after_read["static-check"]),
-            sorted(config_cli.default_static_check_map()),
-        )
-        self.assertEqual(
-            after_read["static-check"]["Python"],
-            {"enabled": "disable", "checkers": []},
-        )
-        self.assertEqual(
-            after_read["static-check"]["Go"],
-            {
-                "enabled": "enable",
-                "checkers": [
-                    {"module": "Command", "cmd": "gosec", "scan-by-dir": True}
-                ],
-            },
-        )
-        # Complete file is byte-stable on subsequent reads (SRS-799).
-        bytes_before_second_read = self.project_config_path.read_bytes()
-        code_py, out_py, err_py = self.run_cli(
-            self.prj_argv + ["--get", "Configuration:static-check:Python"]
-        )
-        self.assertEqual(code_py, 0, err_py)
-        self.assertEqual(json.loads(out_py), {"enabled": "disable", "checkers": []})
-        self.assertEqual(
-            self.project_config_path.read_bytes(), bytes_before_second_read
-        )
+        with patch.object(
+            config_cli, "write_config", side_effect=AssertionError("unexpected read write")
+        ):
+            code_rust, out_rust, err_rust = self.run_cli(
+                self.prj_argv + ["--get", "Configuration:static-check:Rust:enabled"]
+            )
+            self.assertEqual(code_rust, 0, err_rust)
+            self.assertEqual(json.loads(out_rust), "enable")
 
+            code_py, out_py, err_py = self.run_cli(
+                self.prj_argv + ["--get", "Configuration:static-check:Python"]
+            )
+            self.assertEqual(code_py, 0, err_py)
+            self.assertEqual(json.loads(out_py), {"enabled": "disable", "checkers": []})
+
+        # Read-only commands MUST leave .usereq.conf bytes untouched (SRS-771, SRS-798).
+        self.assertEqual(self.project_config_path.read_bytes(), initial_bytes)
+
+        # Explicit write persists full defaults, normalizes dirs, and preserves unknown keys (SRS-770).
         code_set, _, err_set = self.run_cli(
             self.prj_argv + ["--set", "Configuration:tests-dir", "./spec/"]
         )
@@ -950,18 +951,21 @@ class TestConfigurationCommands(HomeTestCase):
             [{"module": "Command", "cmd": "gosec", "scan-by-dir": True}],
         )
 
-        self.write_project_payload({"static-check": {"Python": {"enabled": "disable"}}})
-        code_partial, out_partial, err_partial = self.run_cli(
-            self.prj_argv + ["--get", "Configuration:static-check:Python"]
+        partial_bytes = self.write_project_payload(
+            {"static-check": {"Python": {"enabled": "disable"}}}
         )
+        with patch.object(
+            config_cli, "write_config", side_effect=AssertionError("unexpected read write")
+        ):
+            code_partial, out_partial, err_partial = self.run_cli(
+                self.prj_argv + ["--get", "Configuration:static-check:Python"]
+            )
         self.assertEqual(code_partial, 0, err_partial)
         partial_val = json.loads(out_partial)
         self.assertEqual(partial_val["enabled"], "disable")
         self.assertEqual(len(partial_val["checkers"]), 3)
-        # Read backfill completed Python.checkers and all missing defaults on disk.
-        backfilled = self.read_project_config()
-        self.assertEqual(backfilled["static-check"]["Python"]["enabled"], "disable")
-        self.assertEqual(len(backfilled["static-check"]["Python"]["checkers"]), 3)
+        # Read resolved Python.checkers in memory without rewriting .usereq.conf (SRS-771, SRS-798).
+        self.assertEqual(self.project_config_path.read_bytes(), partial_bytes)
 
         code_unset, _, err_unset = self.run_cli(
             self.prj_argv + ["--unset", "Configuration:static-check:Python"]
@@ -973,53 +977,72 @@ class TestConfigurationCommands(HomeTestCase):
             config_cli.default_config(PROJECT_CONFIG_KEYS),
         )
 
-    def test_read_backfills_missing_defaults_in_absent_and_partial_files(self) -> None:
+    def test_reads_resolve_defaults_in_memory_without_mutating_files(self) -> None:
         """!
-        @brief SRS-771/SRS-780/SRS-798/SRS-799: reads persist missing defaults and stay byte-stable when complete.
-        @details Level 1 test: reading with --prj-base creates an absent .usereq.conf with
-          all project defaults, reading a partial global config.json backfills providers: [],
-          invalid files are never mutated, and already-complete files are not rewritten.
+        @brief SRS-529/SRS-771/SRS-780/SRS-798/SRS-799: reads resolve defaults strictly in memory and reject invalid/non-object JSON.
+        @details Level 1 test: reading with --prj-base resolves absent or partial .usereq.conf
+          strictly in memory without creating or rewriting either config file, reading partial
+          global config.json never mutates it, and invalid or non-object JSON payloads fail
+          cleanly without mutating file bytes.
+        @satisfies SRS-529, SRS-771, SRS-780, SRS-798, SRS-799
         """
-        # Absent project file is created on --get with --prj-base; global file untouched.
+        # Absent project & global files remain absent across --get/--print/--info/--print-raw.
         self.assertFalse(self.project_config_path.exists())
-        code, out, err = self.run_cli(
-            self.prj_argv + ["--get", "Configuration:docs-dir"]
-        )
-        self.assertEqual(code, 0, err)
-        self.assertEqual(json.loads(out), "usereq/docs")
-        self.assertTrue(self.project_config_path.is_file())
-        self.assertEqual(
-            self.read_project_config(),
-            config_cli.default_config(PROJECT_CONFIG_KEYS),
-        )
+        self.assertFalse(self.config_path.exists())
+        with patch.object(
+            config_cli, "write_config", side_effect=AssertionError("unexpected read write")
+        ):
+            code, out, err = self.run_cli(
+                self.prj_argv + ["--get", "Configuration:docs-dir"]
+            )
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out), "usereq/docs")
+            code_p, _, err_p = self.run_cli(self.prj_argv + ["--print"])
+            self.assertEqual(code_p, 0, err_p)
+            code_i, _, err_i = self.run_cli(self.prj_argv + ["--info"])
+            self.assertEqual(code_i, 0, err_i)
+        self.assertFalse(self.project_config_path.exists())
         self.assertFalse(self.config_path.exists())
 
-        # Partial global config.json backfills missing global defaults on --get Configuration:providers.
-        self.write_payload({})
-        code, out, err = self.run_cli(["--get", "Configuration:providers"])
+        # Partial global config.json is never mutated on --get Configuration:providers.
+        raw_global = self.write_payload({})
+        with patch.object(
+            config_cli, "write_config", side_effect=AssertionError("unexpected read write")
+        ):
+            code, out, err = self.run_cli(["--get", "Configuration:providers"])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), [])
-        self.assertEqual(self.read_config(), {"providers": [], "auto-install": True})
+        self.assertEqual(self.config_path.read_bytes(), raw_global)
 
-        # Invalid project config fails without mutating file bytes (SRS-799).
-        bad_bytes = b'{"docs-dir": ""}\n'
-        self.project_config_path.write_bytes(bad_bytes)
-        code, out, err = self.run_cli(
-            self.prj_argv + ["--get", "Configuration:docs-dir"]
-        )
-        self.assertEqual(code, 1)
-        self.assertEqual(out, "")
-        self.assertTrue(err.strip())
-        self.assertEqual(self.project_config_path.read_bytes(), bad_bytes)
+        # Invalid and non-object JSON project/global configs fail cleanly without mutating bytes (SRS-799).
+        for bad_bytes in (b'{"docs-dir": ""}\n', b"[]\n", b'"str"\n', b"123\n", b"{bad\n"):
+            self.project_config_path.write_bytes(bad_bytes)
+            code, out, err = self.run_cli(
+                self.prj_argv + ["--get", "Configuration:docs-dir"]
+            )
+            self.assertEqual(code, 1, bad_bytes)
+            self.assertEqual(out, "", bad_bytes)
+            self.assertTrue(err.strip(), bad_bytes)
+            self.assertEqual(self.project_config_path.read_bytes(), bad_bytes)
+
+        self.project_config_path.unlink()
+        for bad_global in (b"[]\n", b'"str"\n', b"123\n", b"{bad\n"):
+            self.config_path.write_bytes(bad_global)
+            code, out, err = self.run_cli(["--get", "Configuration:providers"])
+            self.assertEqual(code, 1, bad_global)
+            self.assertEqual(out, "", bad_global)
+            self.assertTrue(err.strip(), bad_global)
+            self.assertEqual(self.config_path.read_bytes(), bad_global)
 
     def test_level0_has_missing_defaults_and_sync_missing_defaults(self) -> None:
         """!
-        @brief Level 0 (SRS-770/SRS-771/SRS-798/SRS-799): atomic missing-default detection and sync.
+        @brief Level 0 (SRS-593..SRS-596/SRS-770): atomic missing-default detection and explicit sync.
         @details Arrange: complete vs partial raw mappings and isolated file paths. Act: invoke
-          `_has_missing_defaults` and `sync_missing_defaults`. Assert: expected_output is True
-          for every missing key/language/field, False for complete payloads, atomic persistence
-          on backfill preserving existing values and unknown keys, and zero disk rewrite when
-          already complete.
+          `_has_missing_defaults` and explicit `sync_missing_defaults`. Assert: expected_output is
+          True for every missing key/language/field, False for complete payloads, atomic
+          persistence on explicit sync preserving existing values and unknown keys, and zero
+          disk rewrite when already complete.
+        @satisfies SRS-593, SRS-594, SRS-595, SRS-596, SRS-770
         """
         full_project = config_cli.default_config(PROJECT_CONFIG_KEYS)
         self.assertFalse(

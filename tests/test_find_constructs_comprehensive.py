@@ -701,13 +701,16 @@ class TestFindConstructsComprehensive:
         assert len(main_lines) <= 2  # Header line + main function  # nosec B101
 
     def test_multiple_tags_extraction(self, fixtures_dir):
-        """! @brief Test extraction with multiple tag filter."""
+        """!
+        @brief Test extraction with multiple tag filter using `|` separator.
+        @satisfies SRS-233
+        """
         fixture = str(self.get_fixture_path(fixtures_dir, "python"))
 
-        # Extract both classes and functions
-        output = find_constructs_in_files([fixture], "CLASS|FUNCTION", "My.*")
+        # Extract both classes and functions using `|` separator
+        output = find_constructs_in_files([fixture], "CLASS|FUNCTION", "^(MyClass|regular_function)$")
         assert "CLASS: `MyClass`" in output  # nosec B101
-        # Should also find functions starting with 'my' or 'My'
+        assert "FUNCTION: `regular_function`" in output  # nosec B101
 
     def test_line_numbers_included_by_default(self, fixtures_dir):
         """! @brief Test that line numbers are included in output by default."""

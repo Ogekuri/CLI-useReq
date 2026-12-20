@@ -719,6 +719,12 @@ def _assert_find_construct_doxygen_block(
     assert lines_idx != -1  # nosec B101
     assert code_idx != -1  # nosec B101
     assert lines_idx < code_idx  # nosec B101
+    metadata_section = block[lines_idx:code_idx]
+    assert not re.search(  # nosec B101
+        r"^- (Brief|Details|Param|Return|Returns|Throws|Exception|Warning|Deprecated|Note|See|Satisfies|Pre|Post):",
+        metadata_section,
+        flags=re.MULTILINE,
+    )
 
     if expected_lines:
         cursor = lines_idx
@@ -732,7 +738,6 @@ def _assert_find_construct_doxygen_block(
             cursor = idx
     else:
         doxygen_prefixes = [f"- {label}" for label in DOXYGEN_TAG_LABELS_IN_ORDER]
-        metadata_section = block[lines_idx:code_idx]
         for prefix in doxygen_prefixes:
             assert prefix not in metadata_section  # nosec B101
 
@@ -1649,7 +1654,10 @@ class TestFindCommandsDoxygen:
         fixture_file: Path,
         capsys,
     ):
-        """DOX-016: files-find equivalent flow must emit expected Doxygen fields for each fixture."""
+        """!
+        @brief DOX-016: files-find equivalent flow must emit expected Doxygen fields for each fixture.
+        @satisfies SRS-233, SRS-236
+        """
         tag_filter = _build_language_tag_filter(fixture_file)
         pattern = _build_fixture_specific_pattern(fixture_file, tag_filter)
         expected_constructs = _collect_expected_find_constructs(
@@ -1774,7 +1782,10 @@ class TestFindCommandsDoxygen:
         repo_temp_dir,
         monkeypatch,
     ):
-        """DOX-017: find must emit expected Doxygen fields for fixture-backed project scans."""
+        """!
+        @brief DOX-017: find must emit expected Doxygen fields for fixture-backed project scans.
+        @satisfies SRS-233, SRS-237
+        """
         src = repo_temp_dir / "src"
         src.mkdir()
         copied_fixture = src / fixture_file.name

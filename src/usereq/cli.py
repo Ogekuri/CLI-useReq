@@ -2364,22 +2364,26 @@ def _sync_project_payload(
     project_base: Path,
     *,
     raw: dict[str, Any] | None = None,
+    persist: bool = False,
 ) -> dict[str, Any]:
     """!
-    @brief Read `<prj-base>/.usereq.conf` and persist any missing hardcoded defaults.
+    @brief Resolve `<prj-base>/.usereq.conf` with missing defaults strictly in memory by default.
     @details Validates existing JSON/object structure via `_read_project_payload` (exit 11 on
-      malformed JSON, SRS-790) and validates any stored `"static-check"` section via
-      `validate_static_check_config` (exit 1 on SRS-781/SRS-782 violations) BEFORE writing so
-      invalid files are never mutated (SRS-799). When the file already exists and every
-      canonical project parameter and `static-check` language field is present, returns the
-      stored mapping without rewriting disk (SRS-799). Otherwise fills only missing defaults
-      while preserving all pre-existing values and unknown top-level keys (SRS-789) and
-      writes atomically with trailing `\n` (SRS-387, SRS-531, SRS-771, SRS-787, SRS-798).
-      Complexity: O(K + L + E). Side effects: at most one atomic write when defaults are absent.
+      malformed JSON or non-object root, SRS-790, SRS-799) and validates any stored
+      `"static-check"` section via `validate_static_check_config` (exit 1 on SRS-781/SRS-782
+      violations) BEFORE resolving or writing so invalid files are never mutated (SRS-799).
+      Resolves missing canonical defaults strictly in memory while preserving pre-existing
+      values and unknown top-level keys (SRS-771, SRS-789, SRS-798). Only when `persist` is
+      explicitly True and the file is absent or missing canonical defaults does it write
+      atomically with trailing `\n` (SRS-387, SRS-531, SRS-787).
+      Complexity: O(K + L + E). Side effects: none when `persist` is False; at most one
+      atomic write when `persist` is True.
     @param project_base {Path} Absolute project base resolved from `--prj-base`.
     @param raw {Optional[dict[str, Any]]} Pre-read raw payload when already loaded by caller.
+    @param persist {bool} When True, persist missing defaults back to disk (default False).
     @return {dict[str, Any]} Complete project payload including all canonical keys.
-    @throws {ReqError} Exit 11 on invalid JSON/write error; exit 1 on `static-check` schema error.
+    @throws {ReqError} Exit 11 on invalid JSON/non-object/write error; exit 1 on
+      `static-check` schema error.
     @satisfies SRS-310, SRS-387, SRS-531, SRS-768, SRS-771, SRS-781, SRS-782, SRS-787, SRS-789, SRS-790, SRS-791, SRS-798, SRS-799
     """
     from .static_check import validate_static_check_config
@@ -2412,29 +2416,30 @@ def _sync_project_payload(
     for key, value in stored.items():
         if key not in CONFIG_KEYS:
             completed[key] = copy.deepcopy(value)
-    try:
-        config_cli.write_config(
-            config_path, completed, PROJECT_CONFIG_KEYS, preserve_unknown=True
-        )
-    except config_cli.ConfigError as exc:
-        raise ReqError(exc.message, 11) from exc
+    if persist:
+        try:
+            config_cli.write_config(
+                config_path, completed, PROJECT_CONFIG_KEYS, preserve_unknown=True
+            )
+        except config_cli.ConfigError as exc:
+            raise ReqError(exc.message, 11) from exc
     return completed
 
 
 def load_full_config(project_base: Path) -> dict:
     """!
-    @brief Load ALL parameters stored in `<prj-base>/.usereq.conf`, backfilling missing defaults.
-    @details Reads `<project_base>/.usereq.conf`, validates stored structure, persists any
-      missing hardcoded project defaults without altering pre-existing values or rewriting
-      complete files (SRS-771, SRS-798, SRS-799), and returns the full dictionary including
-      unknown keys (SRS-310, SRS-789). Complexity: O(K + L + E). Side effects: at most one
-      atomic write when defaults are missing.
+    @brief Load ALL parameters from `<prj-base>/.usereq.conf` strictly read-only in memory.
+    @details Reads `<project_base>/.usereq.conf`, validates JSON/object structure and any
+      stored `static-check` section, resolves missing hardcoded project defaults in memory
+      without creating or rewriting `<prj-base>/.usereq.conf` (SRS-771, SRS-798, SRS-799),
+      and returns the full dictionary including unknown keys (SRS-310, SRS-789).
+      Complexity: O(K + L + E). Side effects: none (read-only).
     @param project_base {Path} Absolute project base resolved from `--prj-base`.
-    @return {dict} Full dictionary of every key-value pair in `<project_base>/.usereq.conf`.
-    @throws {ReqError} Exit 11 on invalid JSON/non-object/write failure; exit 1 on `static-check` schema error.
+    @return {dict} Full dictionary of resolved project parameters and unknown keys.
+    @throws {ReqError} Exit 11 on invalid JSON/non-object; exit 1 on `static-check` schema error.
     @satisfies SRS-310, SRS-768, SRS-771, SRS-789, SRS-798, SRS-799
     """
-    return _sync_project_payload(project_base)
+    return _sync_project_payload(project_base, persist=False)
 
 
 def save_config(
@@ -2513,17 +2518,16 @@ def update_directory_config(
 
 def load_config(project_base: Path | None) -> dict[str, str | list[str]]:
     """!
-    @brief Loads directory parameters from the project-local configuration file.
-    @details Reads `<prj-base>/.usereq.conf`; when `project_base` is None, every key falls
-      back to its in-memory default (`usereq/docs`, `tests`, `src`) (SRS-359, SRS-361,
-      SRS-362). When `project_base` is provided, validates present directory values first so
-      invalid files fail with `ReqError` exit 11 without mutation (SRS-799), then persists any
-      missing hardcoded project defaults into `<prj-base>/.usereq.conf` without altering
-      pre-existing values (SRS-771, SRS-798). Present values are normalized via
-      `normalize_relative_dir` (SRS-788). Project-scoped keys are never read from the
-      user-global file (SRS-388) and `--prj-base`/`--git-base` are never read from any file
-      (SRS-394). Complexity: O(K + L + E + s). Side effects: filesystem read and at most one
-      atomic write when defaults are missing.
+    @brief Load directory parameters from `<prj-base>/.usereq.conf` strictly read-only in memory.
+    @details Reads `<prj-base>/.usereq.conf`; when `project_base` is None or the file/keys
+      are absent, resolves missing keys strictly in memory to defaults (`usereq/docs`,
+      `tests`, `src`) without creating or mutating `<prj-base>/.usereq.conf` (SRS-359,
+      SRS-361, SRS-362, SRS-771, SRS-798, SRS-799). Rejects invalid JSON, non-object root
+      payloads, or invalid directory values with `ReqError` exit 11 without mutating disk.
+      Present values are normalized via `normalize_relative_dir` (SRS-788). Project-scoped
+      keys are never read from the user-global file (SRS-388) and `--prj-base`/`--git-base`
+      are never read from any file (SRS-394). Complexity: O(K + L + E + s). Side effects:
+      none (read-only).
     @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or
       None when the caller carries no project context.
     @return {dict[str, str | list[str]]} Normalized `docs-dir`, `tests-dir`, and `src-dir`.
@@ -2559,7 +2563,7 @@ def load_config(project_base: Path | None) -> dict[str, str | list[str]]:
             11,
         )
     if project_base is not None:
-        _sync_project_payload(project_base, raw=payload)
+        _sync_project_payload(project_base, raw=payload, persist=False)
     return {
         "docs-dir": normalize_relative_dir(doc_dir_raw),
         "tests-dir": normalize_relative_dir(test_dir_raw),
@@ -2570,26 +2574,24 @@ def load_config(project_base: Path | None) -> dict[str, str | list[str]]:
 def load_static_check_from_config(
     project_base: Path | None = None,
     *,
-    persist_missing: bool = True,
+    persist_missing: bool = False,
 ) -> dict:
     """!
-    @brief Load the effective `"static-check"` overlay merged over packaged defaults.
+    @brief Load the effective `"static-check"` overlay merged over packaged defaults in memory.
     @details Reads `<prj-base>/.usereq.conf` through `_read_project_payload` so malformed
       JSON or non-object files raise `ReqError` with exit code 11 without mutation (SRS-790,
       SRS-799). Seeds from `default_static_check_map()` (all 20 packaged defaults, SRS-424)
       and overlays each stored per-language entry validated through
       `validate_static_check_config` (SRS-781, SRS-782): an omitted `"checkers"` inherits
       the language's packaged default and an omitted `"enabled"` derives `"enable"` if
-      non-empty else `"disable"` (SRS-791). When `project_base` is provided and
-      `persist_missing` is True, backfills any missing project defaults (including absent
-      file or absent canonical languages) into `<prj-base>/.usereq.conf` without altering
-      pre-existing values (SRS-771, SRS-798, SRS-799). The user-global file is never
-      consulted (SRS-388). Complexity: O(L + E). Side effects: filesystem read and at most
-      one atomic write when `persist_missing` is True and defaults are missing.
+      non-empty else `"disable"` (SRS-791). Strictly read-only by default (`persist_missing=False`,
+      SRS-771, SRS-798, SRS-799); never creates or rewrites `<prj-base>/.usereq.conf` unless
+      a caller explicitly passes `persist_missing=True`. The user-global file is never
+      consulted (SRS-388). Complexity: O(L + E). Side effects: none by default.
     @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or
       None when no project context exists (`audit` without `--prj-base`).
-    @param persist_missing {bool} When True and `project_base` is provided, persist missing
-      project defaults back to `<prj-base>/.usereq.conf`.
+    @param persist_missing {bool} When True and `project_base` is provided, explicitly persist
+      missing project defaults back to `<prj-base>/.usereq.conf` (default False).
     @return {dict} Effective mapping of canonical language name to
       `{"enabled": "enable"|"disable", "checkers": list[dict]}`.
     @throws {ReqError} Exit 11 on invalid JSON/non-object file (SRS-790); exit 1 on
@@ -2604,7 +2606,7 @@ def load_static_check_from_config(
     if "static-check" in payload:
         validate_static_check_config(payload["static-check"])
     if persist_missing:
-        completed = _sync_project_payload(project_base, raw=payload)
+        completed = _sync_project_payload(project_base, raw=payload, persist=True)
         return copy.deepcopy(completed["static-check"])
     return _merge_project_static_check(payload.get("static-check"))
 
@@ -2633,72 +2635,29 @@ def _static_check_entry_identity(
     return (canonical_lang, module, cmd, params)
 
 
-def _backfill_missing_global_defaults(config_path: Path, payload: dict | None) -> None:
-    """!
-    @brief Persist missing global-scoped defaults without altering valid pre-existing values.
-    @details Writes `~/.config/cli-usereq/config.json` atomically with trailing `\n` when the
-      file is absent or lacks any canonical global key (`providers`, `auto-install`), keeping
-      pre-existing valid values intact and skipping rewrites when every canonical global key is
-      already present or when a stored canonical value fails type validation (SRS-387, SRS-531,
-      SRS-787, SRS-798, SRS-799). Complexity: O(P) over P stored providers.
-      Side effects: at most one atomic user-global configuration file write.
-    @param config_path {Path} Absolute user-global configuration file path.
-    @param payload {Optional[dict]} Parsed JSON object when the file exists, or None if absent.
-    @return {None} Function return value.
-    @satisfies SRS-387, SRS-531, SRS-787, SRS-798, SRS-799
-    """
-    if payload is None:
-        if config_path.is_dir():
-            return
-        completed = {
-            "providers": [],
-            AUTO_INSTALL_CONFIG_KEY: DEFAULT_AUTO_INSTALL,
-        }
-        with contextlib.suppress(config_cli.ConfigError):
-            config_cli.write_config(config_path, completed, GLOBAL_CONFIG_KEYS)
-        return
-    if all(key in payload for key in GLOBAL_CONFIG_KEYS):
-        return
-    providers_val = payload.get("providers", [])
-    auto_install_val = payload.get(AUTO_INSTALL_CONFIG_KEY, DEFAULT_AUTO_INSTALL)
-    if not isinstance(providers_val, list) or not isinstance(auto_install_val, bool):
-        return
-    completed = {
-        "providers": providers_val,
-        AUTO_INSTALL_CONFIG_KEY: auto_install_val,
-    }
-    with contextlib.suppress(config_cli.ConfigError):
-        config_cli.write_config(config_path, completed, GLOBAL_CONFIG_KEYS)
-
-
 def load_persisted_providers() -> list[str]:
     """!
-    @brief Load persisted provider names from the user-global configuration file.
-    @return {list[str]} List of valid provider names; empty list if key is missing, config is
-      unreadable, or no persisted entry is a valid provider name.
-    @details Reads the ``"providers"`` key from `~/.config/cli-usereq/config.json` (SRS-064,
-      SRS-279). When the file is absent or is a valid JSON object omitting any canonical global
-      key (`providers`, `auto-install`), persists missing hardcoded defaults atomically without
-      altering pre-existing valid values or unreadable/invalid files (SRS-387, SRS-531, SRS-787,
-      SRS-798, SRS-799). When every canonical global key is already present, the file is never
-      rewritten (SRS-799). Foreign entries (non-string values or unknown provider names) are
-      dropped with one English stderr warning each; returns `[]` on any read or parse error
-      rather than raising. Complexity: O(P) over P stored provider tokens. Side effects: at
-      most one atomic write when global defaults are missing.
+    @brief Load persisted provider names from `~/.config/cli-usereq/config.json` strictly read-only.
+    @return {list[str]} List of valid provider names; empty list if file or key is missing,
+      config is unreadable/invalid, or no persisted entry is a valid provider name.
+    @details Reads the ``"providers"`` key from `~/.config/cli-usereq/config.json` strictly
+      in memory without ever creating or rewriting the global configuration file (SRS-064,
+      SRS-279, SRS-529, SRS-798, SRS-799). Foreign entries (non-string values or unknown
+      provider names) are dropped with one English stderr warning each; returns `[]` on any
+      read or parse error rather than raising. Complexity: O(P) over P stored provider tokens.
+      Side effects: none (read-only; optional stderr warnings for invalid entries).
     @see SRS-279, SRS-064, SRS-416, SRS-419
-    @satisfies SRS-064, SRS-279, SRS-798, SRS-799
+    @satisfies SRS-064, SRS-279, SRS-529, SRS-798, SRS-799
     """
     config_path = get_global_config_path()
     if not config_path.is_file():
-        _backfill_missing_global_defaults(config_path, None)
         return []
     try:
         payload = json.loads(config_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
         return []
     if not isinstance(payload, dict):
         return []
-    _backfill_missing_global_defaults(config_path, payload)
     if "providers" not in payload:
         return []
     providers = payload["providers"]
@@ -2722,23 +2681,29 @@ def load_persisted_providers() -> list[str]:
 def _read_config_payload() -> dict:
     """!
     @brief Read the raw user-global configuration payload without key filtering.
-    @return {dict} Raw JSON dictionary; empty dict when the file is absent or is not an object.
-    @throws {ReqError} Raised when the file exists but holds invalid JSON (exit code 11).
+    @return {dict} Raw JSON dictionary; empty dict when the file is absent.
+    @throws {ReqError} Raised when the file exists but holds invalid JSON or a non-object
+      root payload (exit code 11, SRS-799).
     @details Single read path for global-scoped configuration commands performing
-    read-modify-write updates (SRS-279, SRS-288, SRS-387, SRS-413, SRS-420). Only
-    `providers` and `auto-install` are global-scoped (SRS-774).
-    @satisfies SRS-288, SRS-387
+      read-modify-write updates (SRS-279, SRS-288, SRS-387, SRS-413, SRS-420, SRS-799).
+      Only `providers` and `auto-install` are global-scoped (SRS-774).
+    @satisfies SRS-288, SRS-387, SRS-799
     """
     config_path = get_global_config_path()
     if not config_path.is_file():
         return {}
     try:
         payload = json.loads(config_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ReqError(
             f"Error: global configuration file {config_path} is not valid", 11
         ) from exc
-    return payload if isinstance(payload, dict) else {}
+    if not isinstance(payload, dict):
+        raise ReqError(
+            f"Error: global configuration file {config_path} must contain a JSON object",
+            11,
+        )
+    return payload
 
 
 def _write_config_payload(payload: dict) -> None:
@@ -2821,27 +2786,23 @@ def _write_project_payload(project_base: Path, payload: dict) -> None:
 
 def load_auto_install_enabled() -> bool:
     """!
-    @brief Resolve the persisted auto-install flag with enabled default.
+    @brief Resolve the persisted auto-install flag strictly read-only with enabled default.
     @return {bool} True unless the configuration stores exactly `false`.
-    @details `auto-install` defaults to enabled; unreadable or invalid configuration falls back
-      to the default without mutation (SRS-420, SRS-421, SRS-799). When the global config file
-      is absent or omits canonical global keys, missing hardcoded defaults are persisted
-      atomically while preserving pre-existing valid values (SRS-798, SRS-799).
-      Complexity: O(P) over P stored providers. Side effects: at most one atomic write when
-      global defaults are missing.
-    @satisfies SRS-420, SRS-421, SRS-798, SRS-799
+    @details `auto-install` defaults to enabled; absent, unreadable, or invalid configuration
+      falls back to the in-memory default without ever creating or mutating
+      `~/.config/cli-usereq/config.json` (SRS-420, SRS-421, SRS-529, SRS-798, SRS-799).
+      Complexity: O(1). Side effects: none (read-only).
+    @satisfies SRS-420, SRS-421, SRS-529, SRS-798, SRS-799
     """
     config_path = get_global_config_path()
     if not config_path.is_file():
-        _backfill_missing_global_defaults(config_path, None)
         return DEFAULT_AUTO_INSTALL
     try:
         payload = json.loads(config_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
         return DEFAULT_AUTO_INSTALL
     if not isinstance(payload, dict):
         return DEFAULT_AUTO_INSTALL
-    _backfill_missing_global_defaults(config_path, payload)
     return payload.get(AUTO_INSTALL_CONFIG_KEY, DEFAULT_AUTO_INSTALL) is not False
 
 
@@ -5923,15 +5884,14 @@ def run_config_schema_command(args: Namespace) -> int:
       `--set`, and `--unset`, writes payloads to stdout, and reports every diagnostic on
       stderr (SRS-519, SRS-532, SRS-597). Storage routing (SRS-776): `--print-raw` and
       `--write-config` address only `~/.config/cli-usereq/config.json` and ignore `--prj-base`
-      (SRS-778); `--print`, `--info`, and `--get` accept optional `--prj-base`, resolve
-      project-scoped parameters from `<prj-base>/.usereq.conf` when supplied (persisting
-      missing hardcoded defaults without altering pre-existing values, SRS-771, SRS-798,
-      SRS-799) and from in-memory schema defaults otherwise (SRS-775); `--set` and `--unset`
-      write global-scoped paths to `~/.config/cli-usereq/config.json` and project-scoped paths
-      to `<prj-base>/.usereq.conf`, requiring `--prj-base` exactly for project-scoped paths
+      (SRS-778); `--print`, `--info`, `--print-raw`, and `--get` are strictly read-only,
+      resolving missing defaults in memory without creating or rewriting either configuration
+      file (SRS-529, SRS-771, SRS-775, SRS-798, SRS-799); `--set` and `--unset` write
+      global-scoped paths to `~/.config/cli-usereq/config.json` and project-scoped paths to
+      `<prj-base>/.usereq.conf`, requiring `--prj-base` exactly for project-scoped paths
       through the SRS-395 error (SRS-772) and persisting all canonical keys of the addressed
-      scope (SRS-768, SRS-770, SRS-798); a root-section write addresses the project-local file
-      when `--prj-base` is supplied and the user-global file otherwise, persisting only
+      scope (SRS-768, SRS-770); a root-section write addresses the project-local file when
+      `--prj-base` is supplied and the user-global file otherwise, persisting only
       addressed-scope keys (SRS-777). `--write-config` persists the global-scoped schema
       default of every canonical top-level parameter missing from the stored payload without
       altering stored values (SRS-593, SRS-594) through the validated atomic writer (SRS-595,
@@ -5977,12 +5937,11 @@ def run_config_schema_command(args: Namespace) -> int:
             return 0
         get_path = getattr(args, "config_get", None)
         if get_path is not None:
-            sync_global = _config_path_scope(get_path) != SCOPE_PROJECT
             merged = config_cli.load_merged_effective_config(
                 config_path,
                 project_path,
-                sync_global=sync_global,
-                sync_project=(project_path is not None),
+                sync_global=False,
+                sync_project=False,
             )
             print(config_cli.handle_get(config_path, get_path, config=merged))
             return 0
@@ -6012,12 +5971,11 @@ def run_config_schema_command(args: Namespace) -> int:
         info = getattr(args, "config_info", None) is not None
         requested = args.config_info if info else args.config_print
         requested = requested or ""
-        sync_global = _config_path_scope(requested) != SCOPE_PROJECT
         merged = config_cli.load_merged_effective_config(
             config_path,
             project_path,
-            sync_global=sync_global,
-            sync_project=(project_path is not None),
+            sync_global=False,
+            sync_project=False,
         )
         print(
             config_cli.handle_display(
@@ -6091,8 +6049,15 @@ def _collect_git_changed_files(
 def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
     """!
     @brief Read project directory configuration from `<prj-base>/.usereq.conf` without mutating disk.
-    @param project_base Resolved project base directory.
+    @details Resolves absent file or missing directory keys strictly in memory to defaults
+      (`usereq/docs`, `["src"]`, `tests`) while normalizing present relative paths
+      (SRS-771, SRS-788, SRS-798). Rejects invalid JSON, unreadable files, or non-object
+      root JSON payloads with `ReqError` exit 11 without mutating disk (SRS-799, SRS-803).
+      Complexity: O(S) over `src-dir` entries. Side effects: none (read-only).
+    @param project_base {Path} Resolved project base directory.
     @return {dict[str, Any]} Effective `docs-dir`, `src-dir`, and `tests-dir` mapping.
+    @throws {ReqError} Exit 11 on unreadable file, invalid JSON, or non-object root payload.
+    @satisfies SRS-771, SRS-788, SRS-798, SRS-799, SRS-803
     """
     effective: dict[str, Any] = {
         "docs-dir": DEFAULT_DOCS_DIR,
@@ -6103,19 +6068,36 @@ def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
     if conf_path.is_file():
         try:
             raw = json.loads(conf_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ReqError(f"Error: invalid project config {conf_path}: {exc}", 11)
-        if isinstance(raw, dict):
-            if isinstance(raw.get("docs-dir"), str) and raw["docs-dir"].strip():
-                effective["docs-dir"] = raw["docs-dir"].strip().rstrip("/\\")
-            if isinstance(raw.get("src-dir"), list) and raw["src-dir"]:
-                effective["src-dir"] = [
-                    str(s).strip().rstrip("/\\") for s in raw["src-dir"] if str(s).strip()
-                ]
-            elif isinstance(raw.get("src-dir"), str) and raw["src-dir"].strip():
-                effective["src-dir"] = [raw["src-dir"].strip().rstrip("/\\")]
-            if isinstance(raw.get("tests-dir"), str) and raw["tests-dir"].strip():
-                effective["tests-dir"] = raw["tests-dir"].strip().rstrip("/\\")
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ReqError(
+                f"Error: invalid project config {conf_path}: {exc}", 11
+            ) from exc
+        if not isinstance(raw, dict):
+            raise ReqError(
+                f"Error: project configuration file {conf_path} must contain a JSON object",
+                11,
+            )
+        if isinstance(raw.get("docs-dir"), str) and raw["docs-dir"].strip():
+            normalized_docs = normalize_relative_dir(raw["docs-dir"])
+            if normalized_docs:
+                effective["docs-dir"] = normalized_docs
+        if isinstance(raw.get("src-dir"), list) and raw["src-dir"]:
+            normalized_srcs = [
+                normalize_relative_dir(str(s))
+                for s in raw["src-dir"]
+                if str(s).strip()
+            ]
+            cleaned_srcs = [s for s in normalized_srcs if s]
+            if cleaned_srcs:
+                effective["src-dir"] = cleaned_srcs
+        elif isinstance(raw.get("src-dir"), str) and raw["src-dir"].strip():
+            normalized_src = normalize_relative_dir(raw["src-dir"])
+            if normalized_src:
+                effective["src-dir"] = [normalized_src]
+        if isinstance(raw.get("tests-dir"), str) and raw["tests-dir"].strip():
+            normalized_tests = normalize_relative_dir(raw["tests-dir"])
+            if normalized_tests:
+                effective["tests-dir"] = normalized_tests
     return effective
 
 

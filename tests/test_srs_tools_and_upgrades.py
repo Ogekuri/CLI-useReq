@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from usereq import cli
 from usereq.compress import compress_source
 from usereq.doxygen_parser import parse_doxygen_comment
@@ -105,6 +107,10 @@ class TestSrsDeterministicTools:
         assert (proj / ".usereq.conf").read_text(encoding="utf-8") == conf_before  # nosec B101
 
     def test_init_project_bootstraps_sparse_config_and_template(self, tmp_path: Path) -> None:
+        """!
+        @brief SRS-804: init creates minimal .usereq.conf and seeds REQUIREMENTS.md when absent.
+        @satisfies SRS-804
+        """
         proj = tmp_path / "new-proj"
         (proj / "lib").mkdir(parents=True)
         (proj / "spec").mkdir(parents=True)
@@ -115,6 +121,67 @@ class TestSrsDeterministicTools:
         assert conf_data == {"docs-dir": "usereq/docs", "src-dir": ["lib"], "tests-dir": "spec"}  # nosec B101
         srs_text = (proj / "usereq" / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
         assert srs_text.startswith("# new-proj Requirements")  # nosec B101
+
+    def test_init_project_respects_existing_docs_dir_without_force(self, tmp_path: Path) -> None:
+        """!
+        @brief SRS-804: init without --force respects existing configured docs-dir and preserves .usereq.conf.
+        @satisfies SRS-799, SRS-804
+        """
+        proj = tmp_path / "existing-proj"
+        proj.mkdir()
+        existing_conf = {
+            "docs-dir": "spec/requirements",
+            "src-dir": ["app"],
+            "tests-dir": "unit",
+            "custom-meta": {"keep": True},
+        }
+        conf_path = proj / ".usereq.conf"
+        original_bytes = (json.dumps(existing_conf, indent=2) + "\n").encode("utf-8")
+        conf_path.write_bytes(original_bytes)
+
+        # First init without --force: keeps .usereq.conf, seeds spec/requirements/REQUIREMENTS.md
+        res = init_project(proj, cli.templates_dir(), force=False)
+        assert conf_path.read_bytes() == original_bytes  # nosec B101
+        assert res["docs_dir"] == "spec/requirements"  # nosec B101
+        assert res["src_dirs"] == ["app"]  # nosec B101
+        assert res["tests_dir"] == "unit"  # nosec B101
+        assert str(conf_path) in res["skipped"]  # nosec B101
+        seeded_srs = proj / "spec" / "requirements" / "REQUIREMENTS.md"
+        assert seeded_srs.is_file()  # nosec B101
+        assert str(seeded_srs) in res["created"]  # nosec B101
+        assert not (proj / "usereq" / "docs" / "REQUIREMENTS.md").exists()  # nosec B101
+
+        # Second init without --force skips both .usereq.conf and existing REQUIREMENTS.md
+        res2 = init_project(proj, cli.templates_dir(), force=False)
+        assert str(conf_path) in res2["skipped"]  # nosec B101
+        assert str(seeded_srs) in res2["skipped"]  # nosec B101
+        assert res2["created"] == []  # nosec B101
+
+        # Non-object or invalid JSON .usereq.conf fails cleanly without mutation when force=False
+        for bad_payload in (b"[]\n", b'"str"\n', b"123\n", b"{invalid\n"):
+            conf_path.write_bytes(bad_payload)
+            with pytest.raises(ValueError):
+                init_project(proj, cli.templates_dir(), force=False)
+            assert conf_path.read_bytes() == bad_payload  # nosec B101
+
+    def test_readonly_loader_and_context_reject_non_object_json(self, tmp_path: Path) -> None:
+        """!
+        @brief SRS-799/SRS-803: _load_project_config_readonly and context reject non-object JSON cleanly.
+        @satisfies SRS-799, SRS-803
+        """
+        proj = tmp_path / "bad-json-proj"
+        proj.mkdir()
+        conf_path = proj / ".usereq.conf"
+        for bad_payload in (b"[]\n", b'"str"\n', b"123\n", b"{invalid\n"):
+            conf_path.write_bytes(bad_payload)
+            with pytest.raises(cli.ReqError) as exc_info:
+                cli._load_project_config_readonly(proj)
+            assert exc_info.value.code == 11  # nosec B101
+            assert conf_path.read_bytes() == bad_payload  # nosec B101
+
+            rc = cli.main(["context", "--prj-base", str(proj), "--json"])
+            assert rc == 11  # nosec B101
+            assert conf_path.read_bytes() == bad_payload  # nosec B101
 
     def test_srs_lint_detects_errors_and_warnings(self, tmp_path: Path) -> None:
         srs = tmp_path / "REQUIREMENTS.md"

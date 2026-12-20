@@ -483,22 +483,23 @@ def sync_missing_defaults(
     preserve_unknown: bool = False,
 ) -> dict[str, Any]:
     """!
-    @brief Read, validate, and backfill missing hardcoded defaults into one configuration file.
-    @details Reads raw JSON from `config_path` (empty dict when absent), validates every
-      stored canonical parameter of `keys` via `normalize_config` before any write so
-      malformed or schema-invalid files are never mutated (SRS-530, SRS-799), skips disk
-      writes when the file exists and every canonical key and `static-check` language field
-      is already present (SRS-799), and otherwise atomically persists missing defaults while
-      preserving pre-existing stored values and optional unknown keys (SRS-387, SRS-531,
-      SRS-771, SRS-787, SRS-789, SRS-798). Complexity: O(K + L + E) plus optional file write.
-      Side effects: at most one atomic configuration file write when defaults are missing.
+    @brief Read, validate, and explicitly persist missing hardcoded defaults into one configuration file.
+    @details Invoked ONLY by explicit persistence commands (such as `--write-config`). Reads
+      raw JSON from `config_path` (empty dict when absent), validates every stored canonical
+      parameter of `keys` via `normalize_config` before any write so malformed or
+      schema-invalid files are never mutated (SRS-530, SRS-799), skips disk writes when the
+      file exists and every canonical key and `static-check` language field is already
+      present, and otherwise atomically persists missing defaults while preserving
+      pre-existing stored values and optional unknown keys (SRS-387, SRS-531, SRS-593,
+      SRS-594, SRS-787, SRS-789). Complexity: O(K + L + E) plus optional file write. Side
+      effects: at most one atomic configuration file write when defaults are missing.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param keys {Sequence[str]} Canonical keys owned by that storage scope.
     @param preserve_unknown {bool} When True, retain keys outside `CONFIG_KEYS` (SRS-789).
     @return {dict[str, Any]} Validated effective configuration holding every key in `keys`.
     @throws {ConfigError} Raised when the file is unreadable, invalid JSON, schema-invalid,
       or cannot be written; no mutation occurs on validation failure.
-    @satisfies SRS-387, SRS-530, SRS-531, SRS-771, SRS-787, SRS-789, SRS-798, SRS-799
+    @satisfies SRS-387, SRS-530, SRS-531, SRS-593, SRS-594, SRS-595, SRS-596, SRS-787, SRS-789, SRS-799
     """
     exists = config_path.is_file()
     raw = read_raw_payload(config_path)
@@ -516,23 +517,24 @@ def load_effective_config(
     config_path: Path,
     keys: Sequence[str] = CONFIG_KEYS,
     *,
-    persist_missing: bool = True,
+    persist_missing: bool = False,
     preserve_unknown: bool | None = None,
 ) -> dict[str, Any]:
     """!
-    @brief Load and validate the effective configuration for one configuration command.
-    @details When `persist_missing` is True, delegates to `sync_missing_defaults` so missing
-      hardcoded defaults (including an absent file) are persisted without altering pre-existing
-      values or rewriting complete files (SRS-771, SRS-798, SRS-799). Write commands pass
-      `persist_missing=False` prior to validating a requested mutation so rejected writes
-      leave the file untouched (SRS-530). Complexity: O(K + L + E). Side effects: at most
-      one atomic write when `persist_missing` is True and defaults are missing.
+    @brief Load and validate the effective configuration strictly in memory by default.
+    @details Resolves absent keys and absent files strictly in memory without creating or
+      rewriting `config_path` when `persist_missing` is False (default, SRS-771, SRS-798,
+      SRS-799). Invalid JSON or non-object root payloads raise `ConfigError` without mutating
+      disk (SRS-530, SRS-799). Only explicit callers passing `persist_missing=True` delegate
+      to `sync_missing_defaults`. Complexity: O(K + L + E). Side effects: none by default;
+      at most one atomic write when `persist_missing` is explicitly True.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param keys {Sequence[str]} Canonical keys owned by that storage scope.
-    @param persist_missing {bool} When True, persist missing defaults back to `config_path`.
+    @param persist_missing {bool} When True, explicitly persist missing defaults back to
+      `config_path` (default False for read-only resolution).
     @param preserve_unknown {Optional[bool]} Whether to keep non-canonical keys; defaults to
       True for `PROJECT_CONFIG_KEYS` and False otherwise.
-    @return {dict[str, Any]} Effective configuration with defaults applied.
+    @return {dict[str, Any]} Effective configuration with defaults applied in memory.
     @throws {ConfigError} Raised when the file is unreadable, schema-invalid, or unwritable.
     @satisfies SRS-530, SRS-771, SRS-798, SRS-799
     """
@@ -550,25 +552,26 @@ def load_merged_effective_config(
     global_path: Path,
     project_path: Path | None = None,
     *,
-    sync_global: bool = True,
-    sync_project: bool = True,
+    sync_global: bool = False,
+    sync_project: bool = False,
 ) -> dict[str, Any]:
     """!
-    @brief Load the effective configuration merged over both storage scopes.
+    @brief Load the effective configuration merged over both storage scopes in memory.
     @details Resolution order: schema defaults of every canonical key, then global-scoped
       keys of `global_path`, then project-scoped keys of `project_path` when supplied;
-      project-scoped keys keep in-memory defaults when `project_path` is None (SRS-773,
-      SRS-775, SRS-771). Global-scoped keys are never read from `project_path` and
+      project-scoped keys keep in-memory defaults when `project_path` is None (SRS-771,
+      SRS-773, SRS-775). Global-scoped keys are never read from `project_path` and
       project-scoped keys are never read from `global_path` (SRS-388, SRS-776). Missing
-      hardcoded defaults are persisted to each synchronized scope file without altering
-      pre-existing values (SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: at
-      most one atomic write per synchronized scope file when defaults are missing.
+      hardcoded defaults are resolved strictly in memory by default without creating or
+      rewriting either file (SRS-798, SRS-799). Complexity: O(K + L + E). Side effects:
+      none by default.
     @param global_path {Path} Absolute user-global configuration file path.
     @param project_path {Optional[Path]} Absolute `<prj-base>/.usereq.conf` path, or None
       when no `--prj-base` was supplied.
-    @param sync_global {bool} When True, persist missing global defaults into `global_path`.
-    @param sync_project {bool} When True and `project_path` is not None, persist missing
-      project defaults into `project_path`.
+    @param sync_global {bool} When True, explicitly persist missing global defaults into
+      `global_path` (default False).
+    @param sync_project {bool} When True and `project_path` is not None, explicitly persist
+      missing project defaults into `project_path` (default False).
     @return {dict[str, Any]} Effective configuration holding every canonical key.
     @throws {ConfigError} Raised when either file is unreadable, schema-invalid, or unwritable.
     @satisfies SRS-388, SRS-771, SRS-773, SRS-775, SRS-776, SRS-798, SRS-799
@@ -1709,23 +1712,23 @@ def handle_get(
     *,
     config: dict[str, Any] | None = None,
     keys: Sequence[str] = CONFIG_KEYS,
-    persist_missing: bool = True,
+    persist_missing: bool = False,
 ) -> str:
     """!
-    @brief Execute one `--get` read and return JSON text.
+    @brief Execute one `--get` read and return JSON text without mutating disk.
     @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads
-      `config_path` through `load_effective_config` and persists missing defaults when
-      `persist_missing` is True (SRS-527, SRS-775, SRS-798). Complexity: O(K + L + E).
-      Side effects: optional atomic default backfill when `config` is None.
+      `config_path` through `load_effective_config` strictly in memory by default (SRS-527,
+      SRS-775, SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: none by default.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param path {str} Canonical configuration path.
     @param config {Optional[dict[str, Any]]} Preloaded effective configuration, e.g. the
       SRS-775 merge of both scopes; None loads `config_path`.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param persist_missing {bool} True to persist missing defaults on read when `config` is None.
+    @param persist_missing {bool} When True, persist missing defaults when `config` is None
+      (default False).
     @return {str} JSON-encoded value text.
     @throws {ConfigError} Raised for invalid paths or schema-invalid stored values.
-    @satisfies SRS-527, SRS-775, SRS-798
+    @satisfies SRS-527, SRS-775, SRS-798, SRS-799
     """
     if config is None:
         config = load_effective_config(
@@ -1810,14 +1813,27 @@ def handle_write_config(config_path: Path) -> None:
 
 def handle_print_raw(config_path: Path) -> bytes:
     """!
-    @brief Return the unmodified on-disk user-global configuration file bytes.
+    @brief Return the unmodified on-disk user-global configuration file bytes strictly read-only.
     @param config_path {Path} Absolute user-global configuration file path.
-    @return {bytes} Raw file bytes exactly as stored.
-    @throws {ConfigError} Raised when the bootstrapped file cannot be read.
+    @return {bytes} Raw file bytes as stored, or serialized global defaults in memory if absent.
+    @throws {ConfigError} Raised when the path is a directory or cannot be read.
     @details Never reformats, prepends a heading, or appends explanatory text (SRS-528);
+      never creates or mutates `~/.config/cli-usereq/config.json` (SRS-529, SRS-798);
       addresses only `~/.config/cli-usereq/config.json` and ignores `--prj-base` (SRS-778).
+      Complexity: O(N) in file size. Side effects: none (read-only).
+    @satisfies SRS-528, SRS-529, SRS-778, SRS-798
     """
-    ensure_config_file(config_path, GLOBAL_CONFIG_KEYS)
+    if config_path.is_dir():
+        raise ConfigError(
+            f"Error: configuration path '{config_path}' is a directory, not a file."
+        )
+    if not config_path.exists():
+        return (
+            json.dumps(
+                default_config(GLOBAL_CONFIG_KEYS), indent=2, ensure_ascii=False
+            )
+            + "\n"
+        ).encode("utf-8")
     try:
         return config_path.read_bytes()
     except OSError as exc:
@@ -1833,24 +1849,24 @@ def handle_display(
     *,
     config: dict[str, Any] | None = None,
     keys: Sequence[str] = CONFIG_KEYS,
-    persist_missing: bool = True,
+    persist_missing: bool = False,
 ) -> str:
     """!
-    @brief Execute one `--print` or `--info` display request.
+    @brief Execute one `--print` or `--info` display request strictly read-only by default.
     @details Uses `config` when preloaded by the scope-merging CLI dispatcher; otherwise loads
-      `config_path` through `load_effective_config` and persists missing defaults when
-      `persist_missing` is True (SRS-526, SRS-775, SRS-798). Complexity: O(K + L + E).
-      Side effects: optional atomic default backfill when `config` is None.
+      `config_path` through `load_effective_config` strictly in memory by default (SRS-526,
+      SRS-775, SRS-798, SRS-799). Complexity: O(K + L + E). Side effects: none by default.
     @param config_path {Path} Absolute configuration file path of the addressed storage scope.
     @param path {Optional[str]} Requested canonical path; None renders the full tree.
     @param info {bool} True for `--info`; False for `--print`.
     @param config {Optional[dict[str, Any]]} Preloaded effective configuration, e.g. the
       SRS-775 merge of both scopes; None loads `config_path`.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param persist_missing {bool} True to persist missing defaults on read when `config` is None.
+    @param persist_missing {bool} When True, persist missing defaults when `config` is None
+      (default False).
     @return {str} Rendered tree text without a trailing newline.
     @throws {ConfigError} Raised for invalid paths or schema-invalid stored values.
-    @satisfies SRS-526, SRS-775, SRS-798
+    @satisfies SRS-526, SRS-775, SRS-798, SRS-799
     """
     if config is None:
         config = load_effective_config(

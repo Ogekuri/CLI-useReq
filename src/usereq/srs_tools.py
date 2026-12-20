@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .config_schema import normalize_relative_dir
 from .doxygen_parser import parse_doxygen_comment
 from .generate_markdown import EXT_LANG_MAP, detect_language
 from .source_analyzer import (
@@ -1091,42 +1092,85 @@ def init_project(
 ) -> dict[str, Any]:
     """!
     @brief Bootstrap a project for SRS-driven development with sparse `.usereq.conf` and SRS template.
-    @details Auto-detects existing source/test/docs directories when not explicitly specified, writes a clean minimal `.usereq.conf` containing only project directory overrides, creates `docs_dir`, and seeds `REQUIREMENTS.md` from `Requirements_Template.md` if absent (or when `force=True`).
-    @param project_base Project root directory.
-    @param templates_path Packaged templates directory path.
-    @param docs_dir Optional explicit docs directory override.
-    @param src_dirs Optional explicit source directories override.
-    @param tests_dir Optional explicit tests directory override.
-    @param force When True, overwrite existing `.usereq.conf` and `REQUIREMENTS.md`.
-    @return Summary dict of created/existing artifacts.
-    @satisfies SRS-804
+    @details Auto-detects existing source/test/docs directories when not explicitly specified,
+      writes a clean minimal `.usereq.conf` containing only project directory overrides when
+      absent or `force=True`, respects an already-configured `docs-dir` (and `src-dir` /
+      `tests-dir`) from an existing `.usereq.conf` when `force=False`, creates `docs_dir`,
+      and seeds `REQUIREMENTS.md` from `Requirements_Template.md` if absent (or when
+      `force=True`). Rejects invalid JSON or non-object `.usereq.conf` when `force=False`
+      without mutating disk (SRS-799, SRS-804).
+    @param project_base {Path} Project root directory.
+    @param templates_path {Path} Packaged templates directory path.
+    @param docs_dir {Optional[str]} Optional explicit docs directory override.
+    @param src_dirs {Optional[list[str]]} Optional explicit source directories override.
+    @param tests_dir {Optional[str]} Optional explicit tests directory override.
+    @param force {bool} When True, overwrite existing `.usereq.conf` and `REQUIREMENTS.md`.
+    @return {dict[str, Any]} Summary dict of created/existing artifacts.
+    @throws {ValueError} When `project_base` is missing or existing `.usereq.conf` is invalid/non-object.
+    @satisfies SRS-788, SRS-799, SRS-804
     """
     resolved_prj = project_base.resolve()
     if not resolved_prj.is_dir():
         raise ValueError(f"Project base directory does not exist: {resolved_prj}")
 
-    # Auto-detect directories
-    chosen_docs = docs_dir
-    if chosen_docs is None:
-        if (resolved_prj / "docs" / "REQUIREMENTS.md").is_file():
+    conf_path = resolved_prj / ".usereq.conf"
+    existing_cfg: dict[str, Any] = {}
+    if conf_path.exists() and not force:
+        if not conf_path.is_file():
+            raise ValueError(f"Project configuration path is not a file: {conf_path}")
+        try:
+            parsed = json.loads(conf_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"Invalid project configuration file {conf_path}: {exc}"
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise ValueError(
+                f"Project configuration file {conf_path} must contain a JSON object"
+            )
+        existing_cfg = parsed
+
+    # Resolve directories: explicit override > existing .usereq.conf (when not force) > auto-detect
+    chosen_docs = normalize_relative_dir(docs_dir) if docs_dir is not None else ""
+    if not chosen_docs:
+        raw_existing_docs = existing_cfg.get("docs-dir")
+        if isinstance(raw_existing_docs, str) and normalize_relative_dir(raw_existing_docs):
+            chosen_docs = normalize_relative_dir(raw_existing_docs)
+        elif (resolved_prj / "docs" / "REQUIREMENTS.md").is_file():
             chosen_docs = "docs"
         else:
             chosen_docs = "usereq/docs"
 
-    chosen_src = src_dirs
+    chosen_src: list[str] = (
+        [normalize_relative_dir(s) for s in src_dirs if normalize_relative_dir(s)]
+        if src_dirs
+        else []
+    )
+    if not chosen_src:
+        raw_existing_src = existing_cfg.get("src-dir")
+        if isinstance(raw_existing_src, list):
+            chosen_src = [
+                normalize_relative_dir(s)
+                for s in raw_existing_src
+                if isinstance(s, str) and normalize_relative_dir(s)
+            ]
+        elif isinstance(raw_existing_src, str) and normalize_relative_dir(raw_existing_src):
+            chosen_src = [normalize_relative_dir(raw_existing_src)]
     if not chosen_src:
         detected_src = [d for d in ("src", "lib", "app", "pkg") if (resolved_prj / d).is_dir()]
         chosen_src = detected_src or ["src"]
 
-    chosen_tests = tests_dir
-    if chosen_tests is None:
-        detected_tests = next(
-            (d for d in ("tests", "test", "spec") if (resolved_prj / d).is_dir()),
-            "tests",
-        )
-        chosen_tests = detected_tests
+    chosen_tests = normalize_relative_dir(tests_dir) if tests_dir is not None else ""
+    if not chosen_tests:
+        raw_existing_tests = existing_cfg.get("tests-dir")
+        if isinstance(raw_existing_tests, str) and normalize_relative_dir(raw_existing_tests):
+            chosen_tests = normalize_relative_dir(raw_existing_tests)
+        else:
+            chosen_tests = next(
+                (d for d in ("tests", "test", "spec") if (resolved_prj / d).is_dir()),
+                "tests",
+            )
 
-    conf_path = resolved_prj / ".usereq.conf"
     created: list[str] = []
     skipped: list[str] = []
 
