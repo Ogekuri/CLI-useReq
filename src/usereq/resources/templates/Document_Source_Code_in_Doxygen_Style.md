@@ -33,7 +33,7 @@ Use ONLY tags recognized by the parser (`@tag` or `\tag`). Missing a **Mandatory
 - **`@return`** (or **`@retval`**): required for every non-void/value-returning symbol; describe returned structure or specific values.
 
 ### B. Context-Mandatory Tags (Required when condition holds)
-- **`@satisfies`**: **MANDATORY** for every public/exportable symbol (and relevant internal helper or test) implementing or verifying one or more SRS requirements (e.g., `@satisfies REQ-026, REQ-045`). Drives automated traceability in `cli-usereq trace` and `REFERENCES.md`.
+- **`@satisfies`**: **MANDATORY** for every public/exportable symbol (and relevant internal helper or test) implementing or verifying one or more active SRS requirements (e.g., `@satisfies REQ-026, REQ-045`). MUST reference only active requirement IDs (including `[UNIMPLEMENTED]` once implemented); NEVER reference tombstoned `[REMOVED]` IDs. Drives automated traceability in `cli-usereq trace` (including repeatable `--include-file <PATH>` for explicitly authorized non-source files) and `REFERENCES.md`.
 - **`@exception`** (or **`@throws`**): MANDATORY when the symbol can raise/throw an exception or return a typed error state.
 
 ### C. Optional Tags (Semantic Enrichment)
@@ -45,7 +45,7 @@ Use ONLY tags recognized by the parser (`@tag` or `\tag`). Missing a **Mandatory
 - **`@deprecated`**: deprecation notice and replacement symbol.
 
 ## 5) Operational Rules
-1. **Update Imperative**: update associated Doxygen blocks immediately whenever code signatures, behavior, side effects, or satisfied requirement IDs change.
+1. **Update Imperative & Active Lifecycle**: update associated Doxygen blocks immediately whenever code signatures, behavior, side effects, or satisfied requirement IDs change; remove `@satisfies` references to tombstoned `[REMOVED]` IDs and verify zero dangling or tombstoned links via `cli-usereq trace --json` (passing `--include-file <PATH>` where explicitly authorized).
 2. **Parser-First Compliance**: never invent non-standard tags (such as `@complexity` or `@side_effect`); record complexity and side effects inside `@details` or `@note` so `doxygen_parser.py` extracts them cleanly.
 3. **Python Docstring Convention**: `doxygen_parser.py` accepts both `"""! ... """` (Doxygen-explicit) and standard `""" ... """`. Prefer `"""! ... """` when standard Doxygen compatibility is also desired; keep style consistent per repository.
 

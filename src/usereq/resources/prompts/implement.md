@@ -2,46 +2,63 @@
 description: "Executive skill delegated only by req-orchestrate: Build and verify an end-to-end implementation from an authoritative REQUIREMENTS.md without modifying the SRS, author covering tests, generate WORKFLOW.md and REFERENCES.md, and commit cleanly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.1"
+  version: "0.42.2"
+  usereq-protocol: "1"
   argument-hint: "Optional user request or context for SRS-scoped implementation"
 ---
 
 # Implement Application End-to-End from SRS
 
-## Contract & Pre-Flight
-- **Orchestration & shared rules**: delegate only via `req-orchestrate` (else emit `ERROR: Executive skill requires orchestration!`; under Mode B inline delegation start at `## Steps`). Follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§1 `context --json`, §2 linear shell/search, §4 stateless worktree honoring `host_lifecycle`, §5 `WORKFLOW.md` schema, §6 English protocol lock).
+## Activation Gate & Pre-Flight
+- **Orchestration gate**: run ONLY on delegation from `req-orchestrate`. Redirect direct user calls unchanged to `req-orchestrate` (emit `ERROR: Executive skill requires orchestration!` only if `req-orchestrate` is unavailable).
+- **Mode B inline rule**: under Mode B inline delegation, skip ONLY this section and `$ARGUMENTS`; MUST always observe `## Role Invariants & Policies` and `## Steps`.
+- **Pre-Flight**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` §1 by resolving `{{ORIG_PRJ_BASE}}`, running `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`, enforcing the §1 Protocol `"1"` compatibility gate, and binding `{{ORIG_GIT_BASE}}`, `{{DOC_PATH}}`, `{{SRC_PATHS}}`, `{{TEST_PATH}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}`.
+
+## Role Invariants & Policies
+- **Shared rules**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§2 linear single-command bullets, repeatable `--include-file <PATH>`, search order; §3 Markdown-only rules; §4 5-flag `host_lifecycle`, 4 elementary pre-write checks, `git-wt-create --json`, Golden Cleanup Rule; §5 `WORKFLOW.md` schema; §6 5-state `static-check --json`, inline per-ID cardinality/uniqueness checklist, 5-point inline handoff checklist, English protocol lock). Prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
 - **Doc contract**: Required inputs: `REQUIREMENTS.md`. Creatable targets: `WORKFLOW.md`, `REFERENCES.md`. Treat `[User's Request]` as clarifications within existing SRS scope (route out-of-SRS features to `req-change`/`req-new`); ignore empty text or literal `$ARGUMENTS`.
-- **Policies**:
-  - **Authoritative SRS**: never modify `REQUIREMENTS.md`; honor every requirement including explicit backward-compatibility rules. Pause/ask on material product ambiguity instead of guessing.
-  - **Unit-test permissions**: MUST add new unit tests covering implemented requirement IDs (`{{TEMPLATE_PATH}}/HDT_Test_Authoring_Guide.md`, with `@satisfies`); MUST NOT weaken existing passing tests for unchanged requirements.
-  - **Docs, guidelines & tools**: apply `{{TEMPLATE_PATH}}/Document_Source_Code_in_Doxygen_Style.md` (mandatory `@satisfies` on public/exportable symbols); load ONLY `{{LANGUAGES}}` guides from `{{GUIDELINES_DIR}}`. Search via `cli-usereq --prj-base={{WT_PRJ_BASE}} find` / `cli-usereq files-find`; run Python via `uv run` (fallback `.venv/bin/python`).
+- **Authoritative SRS**: never modify `REQUIREMENTS.md`; honor every active requirement including explicit backward-compatibility rules. Pause/ask on material product ambiguity instead of guessing.
+- **Unit-test permissions**: MUST add new unit tests covering implemented requirement IDs (`{{TEMPLATE_PATH}}/HDT_Test_Authoring_Guide.md`, with `@satisfies`); MUST NOT weaken existing passing tests for unchanged requirements. Record `N/A` ONLY when no relevant test suite exists; record `FAIL` when a test runner is present/configured but unlaunchable.
+- **Docs, guidelines & tools**: apply `{{TEMPLATE_PATH}}/Document_Source_Code_in_Doxygen_Style.md` on code files (mandatory `@satisfies` on public/exportable symbols); load ONLY `{{LANGUAGES}}` guides from `{{GUIDELINES_DIR}}`. Search via `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} find` / `USEREQ_NO_UPDATE_CHECK=1 cli-usereq files-find`; run Python via `uv run` (fallback `.venv/bin/python`).
 
 ## Steps
-1. **Prechecks & SRS lint** (skip prechecks if `host_lifecycle.prechecks_done`)
-   - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (error -> `ERROR: Git status unclear!`).
-   - Confirm `REQUIREMENTS.md` exists and run `cli-usereq --prj-base={{ORIG_PRJ_BASE}} srs-lint --json`.
-2. **Isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip if `host_lifecycle.worktree_owned_by_host`)
-   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}` / `{{WT_TEST_PATH}}`; never use cross-call `cd`.
+1. **Prechecks & pre-worktree `srs-lint` stop-gate** (skip prechecks if `host_lifecycle.prechecks_done == true`)
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (on error emit `ERROR: Git status unclear!` and stop with `STATUS_ERROR`).
+   - Confirm `REQUIREMENTS.md` exists and run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} srs-lint --json`. **Pre-worktree stop-gate**: if `srs-lint --json` reports any errors, `SRS_NO_ACTIVE_REQUIREMENTS`, or unresolved `{{TODO: ...}}` placeholders, stop BEFORE creating a worktree, record findings under `Blocked Pending Work` in `## **Outcome**`, and emit `STATUS_ERROR`.
+2. **Isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip creation if `host_lifecycle.worktree_owned_by_host == true`, binding host-supplied `wt_git_base`/`wt_prj_base` instead)
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` and retain literal `{{WORKTREE_NAME}}`.
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}} --json` (on error emit `ERROR: Worktree generation failed!` and stop with `STATUS_ERROR`).
+   - Bind `{{WT_GIT_BASE}}` from `wt_git_base` and `{{WT_PRJ_BASE}}` from `wt_prj_base`, set `created_worktree_here = true`, derive `{{WT_DOC_PATH}}`, `{{WT_SRC_PATHS}}`, `{{WT_TEST_PATH}}`, and pass the 4 elementary pre-write consistency checks (§4) without cross-call `cd`.
    - Load full `{{WT_DOC_PATH}}/REQUIREMENTS.md` (required for end-to-end build).
 3. **Plan & build full implementation + unit tests**
-   - Map every requirement ID in `REQUIREMENTS.md` to modules/symbols (flag any requirement blocked by unavailable external dependencies).
+   - Guard: NEVER modify `REQUIREMENTS.md`, `.usereq.conf`, or `~/.config/cli-usereq`; NEVER weaken existing passing tests; route out-of-SRS asks to `req-change`/`req-new`.
+   - Map every active requirement ID in `REQUIREMENTS.md` to modules/symbols (flag any requirement blocked by unavailable external dependencies).
    - Build source code under `{{WT_SRC_PATHS}}` with Doxygen `@satisfies` on all public/exportable symbols and `@brief` + `@satisfies` on helpers; author covering unit tests under `{{WT_TEST_PATH}}` with `@satisfies`.
 4. **Full 100% SRS verification & bounded fix loop (max 2 retries)**
-   - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} srs-lint --json` and `cli-usereq --prj-base={{WT_PRJ_BASE}} trace --json`.
-   - Audit ALL requirement IDs in `REQUIREMENTS.md` using `trace --json` as index, recording compact `file + symbol + line range` for `OK` and excerpts for `FAIL`.
-   - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} static-check --changed` (`NO_SOURCE_CODE_DETECTED` exit `0` = valid; ignore external-dependency-only findings) and relevant unit tests.
-   - Fix-loop (max 2 retries) fixing source or newly written test bugs only; run full `cli-usereq --prj-base={{WT_PRJ_BASE}} static-check` once cleanly before Step 5.
-   - Failure gates (delete worktree via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`): `ERROR: Implement request failed due to inability to complete static analysis!`, `ERROR: Implement request failed due to persistent unit-test failures!`, or `ERROR: Implement request failed due to requirements incompatible with static-analysis constraints!`.
+   - Guard: fix source or newly written test bugs only (never weaken existing passing tests); on failure or fix-loop exhaustion, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`) without committing.
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} srs-lint --json`.
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} trace --json`.
+   - Audit 100% of active requirement IDs in `REQUIREMENTS.md` using `trace --json` as index and enforcing the §6 inline per-ID cardinality & uniqueness checklist (every active ID once with compact `file + symbol + line range` for `OK` or excerpts for `FAIL`, zero duplicates, zero `[REMOVED]` counted as `OK`).
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} static-check --changed --json` and enforce §6 5-state rules (`PASS` = clean; `FAIL` = fix project findings, ignoring external-dependency-only findings; `INCOMPLETE` = BLOCK immediately, never masked; `EMPTY_SELECTION` = promote to full `static-check --json`; `NO_SOURCE_CODE_DETECTED` = verify textual/contract scope).
+   - Run relevant unit tests and record per-suite `## **Verification Delta**` (§6: exact command, attempt, `PASS`/`FAIL`, failing test IDs, failure evidence; `N/A` ONLY if no relevant test suite exists; unlaunchable runner = `FAIL`).
+   - Fix-loop (initial run + max 2 fixes): run full `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} static-check --json` once cleanly before Step 5 and capture verified `content_hash` via `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} workflow-state --json`.
+   - On failure (`INCOMPLETE`, unresolved static findings, or test fix-loop exhaustion), preserve per-suite failure evidence in `## **Verification Delta**`, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`) without committing, emit exact string in `## **Outcome**` (`ERROR: Implement request failed due to inability to complete static analysis!`, `ERROR: Implement request failed due to persistent unit-test failures!`, or `ERROR: Implement request failed due to requirements incompatible with static-analysis constraints!`), and end with `STATUS_ERROR` alone on the final line.
 5. **Generate `WORKFLOW.md` & `REFERENCES.md`**
-   - Trace all execution units (`PROC:main`, `PROC:<name>`, `THR:<proc_id>#<name>`), complete internal call-trace trees under `{{WT_SRC_PATHS}}`, and communication edges; write `{{WT_DOC_PATH}}/WORKFLOW.md` strictly per `Execution_Protocol_Common.md` §5 (`## Execution Units Index`, `## Execution Units`, `## Communication Edges`; declaration file paths only).
-   - Run `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` to generate `{{WT_DOC_PATH}}/REFERENCES.md`.
-6. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Stage via `git -C {{WT_GIT_BASE}} add`: all created/modified source files, tests, `{{WT_DOC_PATH}}/WORKFLOW.md`, and `{{WT_DOC_PATH}}/REFERENCES.md`. Never stage `REQUIREMENTS.md`.
-   - Verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
-   - Commit `implement(<COMPONENT>)<BREAKING>: <DESCRIPTION> [useReq]`; check worktree with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: Implement request completed with unclean git repository!` + `STATUS_ERROR`).
-   - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: Implement request completed with merge conflicting!` + `STATUS_ERROR`.
+   - Guard: write ONLY `{{WT_DOC_PATH}}/WORKFLOW.md` (§5 schema, declaration paths only, or clean `no-source-code-detected` stub when `{{SOURCE_FILE_COUNT}} == 0`) and regenerate `{{WT_DOC_PATH}}/REFERENCES.md` via CLI.
+   - Trace all execution units (`PROC:main`, `PROC:<name>`, `THR:<proc_id>#<name>`), complete internal call-trace trees under `{{WT_SRC_PATHS}}`, and communication edges; write `{{WT_DOC_PATH}}/WORKFLOW.md` strictly per `Execution_Protocol_Common.md` §5 (`## Execution Units Index`, `## Execution Units`, `## Communication Edges`; declaration file paths only; or clean `no-source-code-detected` stub if zero source files exist).
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and explicit `success`.
+6. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; honor 5-flag `host_lifecycle`)
+   - Guard: NEVER stage `REQUIREMENTS.md`.
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} workflow-state --json` to verify `content_hash` matches Step 4 (allowing only Step 5 `WORKFLOW.md`/`REFERENCES.md` deltas when `{{SOURCE_FILE_COUNT}} > 0`) and inspect all `staged`/`unstaged`/`untracked`/`deleted`/`renamed` paths.
+   - Run explicit `git -C {{WT_GIT_BASE}} add` for all created/modified source files, tests, `{{WT_DOC_PATH}}/WORKFLOW.md`, and `{{WT_DOC_PATH}}/REFERENCES.md`.
+   - Run `git -C {{WT_GIT_BASE}} diff --cached --name-only`.
+   - If staged list is empty AND `workflow-state --json` confirms zero in-scope changes remain, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`) and emit a full §6 report with `No changes to commit.` in `## **Outcome**`, empty `~~~NEXT_WORKFLOW`, and `STATUS_OK`.
+   - Skip commit if `host_lifecycle.commit_owned_by_host == true`; otherwise run `git -C {{WT_GIT_BASE}} commit -m "implement(<COMPONENT>)<BREAKING>: <DESCRIPTION> [useReq]"` and `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{WT_GIT_BASE}} git-check` (on error report `WARNING: Implement request completed with unclean git repository!` and emit `STATUS_ERROR`).
+   - Skip merge if `host_lifecycle.merge_owned_by_host == true`; otherwise run pre-merge `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} workflow-state --json` (if origin is dirty or `head_commit` drifted, preserve branch without deleting, report `WARNING: Implement request completed with merge conflicting!`, and emit `STATUS_ERROR`), then run `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`.
+   - On clean merge, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`).
+   - On merge conflict, run `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, report `WARNING: Implement request completed with merge conflicting!`, and emit `STATUS_ERROR`.
 7. **Present report**
-   - Follow §6 English protocol lock (`## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `STATUS_OK` / `STATUS_ERROR`) with prose in `[User's Request]` language.
+   - Follow §6 English protocol lock and 5-point inline handoff checklist (`## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `STATUS_OK` / `STATUS_ERROR`) with prose in `[User's Request]` language.
 
 <h2 id="users-request">User's Request</h2>
 %%ARGS%%

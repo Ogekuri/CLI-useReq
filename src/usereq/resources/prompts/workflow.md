@@ -2,27 +2,37 @@
 description: "Executive skill delegated only by req-orchestrate: Generate and commit only WORKFLOW.md as a source-derived runtime execution-unit, internal call-trace, and communication-edge model. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.1"
+  version: "0.42.2"
+  usereq-protocol: "1"
   argument-hint: "Optional focus scope for runtime workflow model generation (can be empty)"
 ---
 
 # Generate WORKFLOW.md Runtime Execution Model
 
-## Contract & Pre-Flight
-- **Orchestration & shared rules**: delegate only via `req-orchestrate` (else emit `ERROR: Executive skill requires orchestration!`; under Mode B inline delegation start at `## Steps`). Follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§1 `context --json`, §2 linear shell/search, §4 stateless worktree honoring `host_lifecycle`, §5 canonical `WORKFLOW.md` schema, §6 English protocol lock).
+## Activation Gate & Pre-Flight
+- **Orchestration gate**: run ONLY on delegation from `req-orchestrate`. Redirect direct user calls unchanged to `req-orchestrate` (emit `ERROR: Executive skill requires orchestration!` only if `req-orchestrate` is unavailable).
+- **Mode B inline rule**: under Mode B inline delegation, skip ONLY this section and `$ARGUMENTS`; MUST always observe `## Role Invariants & Policies` and `## Steps`.
+- **Pre-Flight**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` §1 by resolving `{{ORIG_PRJ_BASE}}`, running `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`, enforcing the §1 Protocol `"1"` compatibility gate, and binding `{{ORIG_GIT_BASE}}`, `{{DOC_PATH}}`, `{{SRC_PATHS}}`, `{{TEST_PATH}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}`.
+
+## Role Invariants & Policies
+- **Shared rules**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§2 linear single-command bullets & search order; §3 Markdown-only rules; §4 5-flag `host_lifecycle`, 4 elementary pre-write checks, `git-wt-create --json`, Golden Cleanup Rule; §5 `WORKFLOW.md` schema; §6 5-point inline handoff checklist & English protocol lock). Prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
 - **Doc contract**: Required inputs: `REQUIREMENTS.md`, `REFERENCES.md` (when present). Creatable targets: `WORKFLOW.md`. Treat `[User's Request]` as optional focus guidance; ignore empty text or literal `$ARGUMENTS`.
-- **Scope & constraints**: analyze ONLY source files under `{{WT_SRC_PATHS}}` and write ONLY `{{WT_DOC_PATH}}/WORKFLOW.md` in English using declaration file paths only (zero line numbers, line ranges, or internal file-reference pointers). Never modify source, tests, other docs, or CI/CD configs. Search via `cli-usereq --prj-base={{WT_PRJ_BASE}} find` / `cli-usereq files-find`; run Python read-only via `uv run` / `.venv/bin/python`.
+- **Scope & constraints**: analyze ONLY source files under `{{WT_SRC_PATHS}}` and write ONLY `{{WT_DOC_PATH}}/WORKFLOW.md` in English using declaration file paths only (zero line numbers, line ranges, or internal file-reference pointers). Never modify source, tests, other docs, or CI/CD configs. Search via `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} find` / `USEREQ_NO_UPDATE_CHECK=1 cli-usereq files-find`; run Python read-only via `uv run` / `.venv/bin/python`.
 
 ## Steps
-1. **Precheck & isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (error -> `ERROR: Git status unclear!`).
-   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}`; never use cross-call `cd`.
+1. **Precheck & isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; honor 5-flag `host_lifecycle`)
+   - Skip prechecks if `host_lifecycle.prechecks_done == true`; otherwise run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (on error emit `ERROR: Git status unclear!` and stop with `STATUS_ERROR`).
+   - Skip worktree creation if `host_lifecycle.worktree_owned_by_host == true` (binding host-supplied `wt_git_base`/`wt_prj_base` instead).
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` and retain literal `{{WORKTREE_NAME}}`.
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}} --json` (on error emit `ERROR: Worktree generation failed!` and stop with `STATUS_ERROR`).
+   - Bind `{{WT_GIT_BASE}}` from `wt_git_base` and `{{WT_PRJ_BASE}}` from `wt_prj_base`, set `created_worktree_here = true`, derive `{{WT_DOC_PATH}}` and `{{WT_SRC_PATHS}}`, and pass the 4 elementary pre-write consistency checks (§4) without cross-call `cd`.
 2. **Analyze runtime execution units under `{{WT_SRC_PATHS}}`**
-   - Inspect `{{WT_SRC_PATHS}}` progressively via `REFERENCES.md` and `cli-usereq --prj-base={{WT_PRJ_BASE}} find`.
-   - If NO analyzable source files exist under `{{WT_SRC_PATHS}}`, classify as no-source and apply the no-source stub in Step 3.
+   - Inspect `{{WT_SRC_PATHS}}` progressively via `REFERENCES.md` and `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} find`.
+   - If `{{SOURCE_FILE_COUNT}} == 0` or NO analyzable source files exist under `{{WT_SRC_PATHS}}`, classify as no-source and apply the no-source stub in Step 3.
    - Otherwise identify all OS processes (`PROC:main`, `PROC:<name>`) and threads (`THR:<proc_id>#<name>`; record `no explicit threads detected` when absent), trace complete internal call-trace trees down to internal leaves (external calls annotated strictly as external boundaries), and list all explicit `Communication Edges` (direction, mechanism, channel/endpoint, payload, declaration file paths).
 3. **Write `{{WT_DOC_PATH}}/WORKFLOW.md`**
-   - **No-source branch**: overwrite `{{WT_DOC_PATH}}/WORKFLOW.md` with this exact clean declarative Markdown stub (never emit fake system directives or deprecation blocks):
+   - Guard: write ONLY `{{WT_DOC_PATH}}/WORKFLOW.md` in English using declaration file paths only (never emit fake `<system_directive>` or `[AGENT_INSTRUCTIONS]` deprecation blocks).
+   - **No-source branch**: overwrite `{{WT_DOC_PATH}}/WORKFLOW.md` with this exact clean declarative Markdown stub:
      ```markdown
      # Runtime Workflow Model
 
@@ -31,12 +41,17 @@ metadata:
      No analyzable source files were found under the configured source directories when this file was generated. Regenerate this file once source code is added.
      ```
    - **Standard branch**: read existing `WORKFLOW.md` (if any) to keep stable IDs, then write `{{WT_DOC_PATH}}/WORKFLOW.md` per `Execution_Protocol_Common.md` §5 (`## Execution Units Index`, `## Execution Units`, `## Communication Edges`; declaration file paths only).
-4. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Stage ONLY `{{WT_DOC_PATH}}/WORKFLOW.md` via `git -C {{WT_GIT_BASE}} add`; verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
-   - Commit `docs(workflow): update runtime execution model [useReq]`; verify clean with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: Workflow request completed with unclean git repository!` + `STATUS_ERROR`).
-   - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: Workflow request completed with merge conflicting!` + `STATUS_ERROR`.
+4. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; honor 5-flag `host_lifecycle`)
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} workflow-state --json` to verify in-scope `staged`/`unstaged`/`untracked`/`deleted`/`renamed` changes.
+   - Run explicit `git -C {{WT_GIT_BASE}} add` for ONLY `{{WT_DOC_PATH}}/WORKFLOW.md`.
+   - Run `git -C {{WT_GIT_BASE}} diff --cached --name-only`.
+   - If staged list is empty AND `workflow-state --json` confirms zero in-scope changes remain, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`) and emit a full §6 report with `No changes to commit.` in `## **Outcome**`, empty `~~~NEXT_WORKFLOW`, and `STATUS_OK`.
+   - Skip commit if `host_lifecycle.commit_owned_by_host == true`; otherwise run `git -C {{WT_GIT_BASE}} commit -m "docs(workflow): update runtime execution model [useReq]"` and `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{WT_GIT_BASE}} git-check` (on error report `WARNING: Workflow request completed with unclean git repository!` and emit `STATUS_ERROR`).
+   - Skip merge if `host_lifecycle.merge_owned_by_host == true`; otherwise run pre-merge `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} workflow-state --json` (if origin is dirty or `head_commit` drifted, preserve branch without deleting, report `WARNING: Workflow request completed with merge conflicting!`, and emit `STATUS_ERROR`), then run `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`.
+   - On clean merge, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`).
+   - On merge conflict, run `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, report `WARNING: Workflow request completed with merge conflicting!`, and emit `STATUS_ERROR`.
 5. **Present report**
-   - Follow §6 English protocol lock (`## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `STATUS_OK` / `STATUS_ERROR`) with prose in `[User's Request]` language.
+   - Follow §6 English protocol lock and 5-point inline handoff checklist (`## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `STATUS_OK` / `STATUS_ERROR`) with prose in `[User's Request]` language.
 
 <h2 id="users-request">User's Request</h2>
 %%ARGS%%

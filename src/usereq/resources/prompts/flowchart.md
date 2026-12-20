@@ -2,16 +2,23 @@
 description: "Executive skill delegated only by req-orchestrate: Generate and commit only FLOWCHART.md as a source-derived, domain-neutral Mermaid primary-runtime flowchart. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.41.1"
+  version: "0.42.2"
+  usereq-protocol: "1"
   argument-hint: "Optional focus scope for primary-flow Mermaid diagram generation (can be empty)"
 ---
 
 # Generate FLOWCHART.md Primary Runtime Diagram
 
-## Contract & Pre-Flight
-- **Orchestration & shared rules**: delegate only via `req-orchestrate` (else emit `ERROR: Executive skill requires orchestration!`; under Mode B inline delegation start at `## Steps`). Follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§1 `context --json`, §2 linear shell/search, §4 stateless worktree honoring `host_lifecycle`, §6 English protocol lock).
+## Activation Gate & Pre-Flight
+- **Orchestration gate**: run ONLY on delegation from `req-orchestrate`. Redirect direct user calls unchanged to `req-orchestrate` (emit `ERROR: Executive skill requires orchestration!` only if `req-orchestrate` is unavailable).
+- **Mode B inline rule**: under Mode B inline delegation, skip ONLY this section and `$ARGUMENTS`; MUST always observe `## Role Invariants & Policies`, `## Domain-Neutral Mermaid Output Contract`, and `## Steps`.
+- **Pre-Flight**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` §1 by resolving `{{ORIG_PRJ_BASE}}`, running `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`, enforcing the §1 Protocol `"1"` compatibility gate, and binding `{{ORIG_GIT_BASE}}`, `{{DOC_PATH}}`, `{{SRC_PATHS}}`, `{{TEST_PATH}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}`.
+
+## Role Invariants & Policies
+- **Shared rules**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§2 linear single-command bullets & search order; §3 Markdown-only rules; §4 5-flag `host_lifecycle`, 4 elementary pre-write checks, `git-wt-create --json`, Golden Cleanup Rule; §6 5-point inline handoff checklist & English protocol lock). Prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
 - **Doc contract**: Required inputs: `REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`. Creatable targets: `FLOWCHART.md`. Treat `[User's Request]` as optional focus guidance; ignore empty text or literal `$ARGUMENTS`.
-- **Scope**: derive the primary runtime execution flow from `WORKFLOW.md`, `REFERENCES.md`, and source under `{{WT_SRC_PATHS}}`; write ONLY `{{WT_DOC_PATH}}/FLOWCHART.md` in English. Exclude unimplemented designs and secondary flows. Search via `cli-usereq --prj-base={{WT_PRJ_BASE}} find` / `cli-usereq files-find`; run Python read-only via `uv run` / `.venv/bin/python`.
+- **Scope**: derive the primary runtime execution flow from `WORKFLOW.md`, `REFERENCES.md`, and source under `{{WT_SRC_PATHS}}`; write ONLY `{{WT_DOC_PATH}}/FLOWCHART.md` in English. Exclude unimplemented designs and secondary flows. Search via `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} find` / `USEREQ_NO_UPDATE_CHECK=1 cli-usereq files-find`; run Python read-only via `uv run` / `.venv/bin/python`.
+- **No-source exit policy (`source_file_count == 0`)**: when `{{SOURCE_FILE_COUNT}} == 0` (or `WORKFLOW.md` reports `no-source-code-detected` and no analyzable source files exist under `{{WT_SRC_PATHS}}`), NEVER fabricate a runtime flowchart; apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`), record the no-source explanation in `## **Outcome**`, emit an empty `~~~NEXT_WORKFLOW` block, and exit cleanly with a full §6 report and `STATUS_OK`.
 
 ## Domain-Neutral Mermaid Output Contract
 - `{{WT_DOC_PATH}}/FLOWCHART.md` MUST contain ONLY a single fenced ```` ```mermaid ```` block starting with `graph TD` (zero prose outside the fence; zero internal working tags in visible labels).
@@ -20,18 +27,29 @@ metadata:
 - **Balanced granularity & explicit bypasses**: keep sibling branches from the same decision node at comparable abstraction granularity. When an always-invoked wrapper internally checks an enable/disable flag, null/empty guard, or early pass-through return, hoist that predicate into an explicit decision diamond showing both the active-work path and the explicit pass-through path before reconverging at a join. Represent only real code-level skips.
 
 ## Steps
-1. **Prechecks & isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (error -> `ERROR: Git status unclear!`) and `cli-usereq --prj-base={{ORIG_PRJ_BASE}} docs-check` (error -> `ERROR: Required docs check failed!`).
-   - Create `{{WORKTREE_NAME}}` via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` + `cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}}` (error -> `ERROR: Worktree generation failed!`). Bind `{{WT_GIT_BASE}}` / `{{WT_PRJ_BASE}}` / `{{WT_DOC_PATH}}` / `{{WT_SRC_PATHS}}`; never use cross-call `cd`.
-2. **Trace primary flow & generate audited `{{WT_DOC_PATH}}/FLOWCHART.md`**
-   - Read `WORKFLOW.md` (`## Execution Units Index` + primary call-trace), then inspect involved decision points and wrappers under `{{WT_SRC_PATHS}}` via `cli-usereq --prj-base={{WT_PRJ_BASE}} find`.
-   - Draft the Mermaid `graph TD` diagram following the Domain-Neutral Mermaid Output Contract; audit syntax, quoted labels, balanced sibling granularity, explicit conditional/pass-through bypasses, and zero outer prose, then write `{{WT_DOC_PATH}}/FLOWCHART.md`.
-3. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; skip host-owned phases)
-   - Stage ONLY `{{WT_DOC_PATH}}/FLOWCHART.md` via `git -C {{WT_GIT_BASE}} add`; verify staged list via `git -C {{WT_GIT_BASE}} diff --cached --name-only` (empty -> `No changes to commit.` + `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`).
-   - Commit `docs(flowchart): update primary runtime Mermaid flowchart [useReq]`; verify clean with `cli-usereq --git-base={{WT_GIT_BASE}} git-check` (error -> `WARNING: Flowchart request completed with unclean git repository!` + `STATUS_ERROR`).
-   - Merge via `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`: success -> `cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-delete {{WORKTREE_NAME}}`; conflict -> `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, `WARNING: Flowchart request completed with merge conflicting!` + `STATUS_ERROR`.
+1. **Prechecks & isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; honor 5-flag `host_lifecycle`)
+   - Skip prechecks if `host_lifecycle.prechecks_done == true`; otherwise run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` (on error emit `ERROR: Git status unclear!` and stop with `STATUS_ERROR`).
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} docs-check` (on error emit `ERROR: Required docs check failed!` and stop with `STATUS_ERROR`).
+   - Skip worktree creation if `host_lifecycle.worktree_owned_by_host == true` (binding host-supplied `wt_git_base`/`wt_prj_base` instead).
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` and retain literal `{{WORKTREE_NAME}}`.
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}} --json` (on error emit `ERROR: Worktree generation failed!` and stop with `STATUS_ERROR`).
+   - Bind `{{WT_GIT_BASE}}` from `wt_git_base` and `{{WT_PRJ_BASE}}` from `wt_prj_base`, set `created_worktree_here = true`, derive `{{WT_DOC_PATH}}` and `{{WT_SRC_PATHS}}`, and pass the 4 elementary pre-write consistency checks (§4) without cross-call `cd`.
+2. **Trace primary flow & generate audited `{{WT_DOC_PATH}}/FLOWCHART.md` (or exit on no-source)**
+   - Guard: check `{{SOURCE_FILE_COUNT}}` and `WORKFLOW.md` first; write ONLY `{{WT_DOC_PATH}}/FLOWCHART.md` when analyzable source exists.
+   - **No-source exit branch**: if `{{SOURCE_FILE_COUNT}} == 0` or `WORKFLOW.md` has `Status: \`no-source-code-detected\`` with no analyzable source files under `{{WT_SRC_PATHS}}`, do NOT write or fabricate `FLOWCHART.md`; apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`), document `No analyzable source code detected; FLOWCHART.md not generated.` in `## **Outcome**`, emit an empty `~~~NEXT_WORKFLOW`, and proceed directly to Step 4 with `STATUS_OK`.
+   - Read `WORKFLOW.md` (`## Execution Units Index` + primary call-trace), then inspect involved decision points and wrappers under `{{WT_SRC_PATHS}}` via `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} find`.
+   - Draft the Mermaid `graph TD` diagram following `## Domain-Neutral Mermaid Output Contract`; audit syntax, quoted labels, balanced sibling granularity, explicit conditional/pass-through bypasses, and zero outer prose before writing `{{WT_DOC_PATH}}/FLOWCHART.md`.
+3. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; honor 5-flag `host_lifecycle`)
+   - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} workflow-state --json` to verify in-scope `staged`/`unstaged`/`untracked`/`deleted`/`renamed` changes.
+   - Run explicit `git -C {{WT_GIT_BASE}} add` for ONLY `{{WT_DOC_PATH}}/FLOWCHART.md`.
+   - Run `git -C {{WT_GIT_BASE}} diff --cached --name-only`.
+   - If staged list is empty AND `workflow-state --json` confirms zero in-scope changes remain, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`) and emit a full §6 report with `No changes to commit.` in `## **Outcome**`, empty `~~~NEXT_WORKFLOW`, and `STATUS_OK`.
+   - Skip commit if `host_lifecycle.commit_owned_by_host == true`; otherwise run `git -C {{WT_GIT_BASE}} commit -m "docs(flowchart): update primary runtime Mermaid flowchart [useReq]"` and `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{WT_GIT_BASE}} git-check` (on error report `WARNING: Flowchart request completed with unclean git repository!` and emit `STATUS_ERROR`).
+   - Skip merge if `host_lifecycle.merge_owned_by_host == true`; otherwise run pre-merge `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} workflow-state --json` (if origin is dirty or `head_commit` drifted, preserve branch without deleting, report `WARNING: Flowchart request completed with merge conflicting!`, and emit `STATUS_ERROR`), then run `git -C {{ORIG_GIT_BASE}} merge {{WORKTREE_NAME}}`.
+   - On clean merge, apply §4 Golden Cleanup Rule (`git-wt-delete` ONLY IF `created_worktree_here == true` AND `cleanup_owned_by_host == false`).
+   - On merge conflict, run `git -C {{ORIG_GIT_BASE}} merge --abort`, preserve branch, report `WARNING: Flowchart request completed with merge conflicting!`, and emit `STATUS_ERROR`.
 4. **Present report**
-   - Follow §6 English protocol lock (`## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `STATUS_OK` / `STATUS_ERROR`) with prose in `[User's Request]` language.
+   - Follow §6 English protocol lock and 5-point inline handoff checklist (`## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `STATUS_OK` / `STATUS_ERROR`) with prose in `[User's Request]` language.
 
 <h2 id="users-request">User's Request</h2>
 %%ARGS%%

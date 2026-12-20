@@ -45,7 +45,7 @@ Isolate all external boundaries:
 - Every test MUST declare an explicit expected outcome (value/state or specific exception type).
 
 ### 3.4 Mandatory SRS Traceability Annotation
-Annotate every test unit covering SRS requirements with `@satisfies` in a format parsed by `cli-usereq trace`:
+Annotate every test unit covering active SRS requirements with `@satisfies` in a format parsed by `cli-usereq trace` (NEVER reference tombstoned `[REMOVED]` requirement IDs; use repeatable `--include-file <PATH>` when tracing explicitly authorized files outside default test directories):
 - Python: docstring `"""! @satisfies REQ-012, TST-004 ... """` or `# @satisfies REQ-012`
 - TypeScript/JS/C++/Java/Go/Rust: doc comment `/// @satisfies REQ-012` or `// @satisfies REQ-012` or `/** @satisfies REQ-012 */`
 - Framework markers (e.g., `@pytest.mark.satisfies("REQ-012")`) MAY be added alongside the comment/docstring when used by the project.
@@ -76,7 +76,7 @@ Use descriptive names: `test_<unit>_<scenario>_<expected_outcome>` covering **ha
 1. Identify UUTs, Requirement IDs, call-graph levels (Level 0 first), and external boundaries to isolate.
 2. Design minimal, high-signal cases per UUT: happy path + boundary + error.
 3. Write or append framework-native tests directly into the appropriate repository test file(s), adding `@satisfies <REQ-ID>` annotations and using ephemeral temp dirs where filesystem testing is needed.
-4. Execute the test suite using the project's test command (e.g., `uv run pytest`, `cargo test`, `go test ./...`, `npm test`) and record command + pass/fail evidence in `## **Verification Delta**`.
+4. Execute the test suite using the project's test command (e.g., `uv run pytest`, `cargo test`, `go test ./...`, `npm test`) and record command + pass/fail evidence in `## **Verification Delta**`. Record `N/A` ONLY when no relevant test suite exists; if a suite exists or is configured but the test runner is missing or cannot launch, record `FAIL` (never `N/A`).
 
 ### Refactorer Flow (Direct File Edits)
 1. Audit existing failing or targeted tests to classify root cause (flakiness, real I/O, brittle assertion, or legitimate requirement change from `Requirement Delta`).
@@ -91,8 +91,8 @@ Use descriptive names: `test_<unit>_<scenario>_<expected_outcome>` covering **ha
 ## 7) Pre-Commit Self-Check
 Before finalizing test changes, verify:
 - [ ] Mode matches workflow test permissions (`change` / `new` / `cover` / `implement` / `fix` / `refactor`).
-- [ ] Every new/updated test carries `@satisfies <REQ-ID>` traceability.
+- [ ] Every new/updated test carries active `@satisfies <REQ-ID>` traceability (zero tombstoned `[REMOVED]` IDs).
 - [ ] Tests are deterministic and isolated (only ephemeral temp dirs for filesystem I/O; zero real user/project writes).
 - [ ] Atomic (Level 0) and composed cases cover happy, boundary, and error paths with explicit assertions.
 - [ ] Existing passing tests for unchanged requirements were not weakened.
-- [ ] Suite executed cleanly with command and result recorded in `## **Verification Delta**`.
+- [ ] Suite executed cleanly with command and result recorded in `## **Verification Delta**` (`N/A` only when no suite exists; unlaunchable runner = `FAIL`).

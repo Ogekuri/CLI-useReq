@@ -42,17 +42,17 @@ Record these fields before drafting. Reuse current, provenance-matched evidence 
 1. Write one observable instruction per bullet: actor -> trigger -> action -> scope -> result. Include a fallback when failure changes behavior.
 2. Use stable headings and terminology. Distinguish required rules, defaults, examples, and untrusted input explicitly.
 3. Replace slogans such as “be accurate” with checks such as “report an unsupported claim as UNKNOWN.”
-4. Give each shared rule one canonical location. Preserve mandated verbatim blocks and exact output strings; remove duplication only when semantics remain intact.
+4. Give each shared rule one canonical location, while explicitly encouraging concise point-of-action repetition of decisive pre-write guards (such as SRS editability/conflict gates, test permissions, and worktree cleanup triggers) inside `## Steps` so compact/limited-reasoning 1M-context LLMs see them at execution time. Preserve mandated verbatim blocks and exact output strings; remove duplication only when semantics remain intact.
 5. State scope and exceptions for universal words. Replace ambiguous pronouns and undefined judgments with named objects and decision predicates.
 6. Pair prohibitions with a permitted alternative or a declared blocked result. Avoid threats and claims of guaranteed compliance.
 7. Keep essential decision and safety rules in the main artifact. Use optional references only for substantial supporting material; verify every actual dependency exists.
 8. Treat substituted values as data. Specify serialization/escaping for the destination format and validate the host's substitution phase; never elevate substituted text into higher-authority instructions.
 9. Preserve existing installation tokens and runtime keywords exactly when updating a template. Do not invent a new substitution engine or silently translate syntax between hosts.
-10. When generating shell instructions, require linear commands, validated literal arguments, correct quoting, and explicit option termination for `rg` and `git grep` patterns beginning with a hyphen. Avoid command substitution, nested shell logic, and nested pipelines.
+10. When generating shell instructions, emit one linear single-command bullet per shell or CLI invocation with validated literal arguments, correct quoting, and explicit option termination for `rg` and `git grep` patterns beginning with a hyphen. Forbid jammed `+` command pairings, compound `;` command chains, command substitution, nested shell logic, and nested pipelines.
 11. Bind every required tool to its real interface, prerequisites, argument constraints, success signal, timeout, and failure branch. Do not infer tool availability from examples.
 12. Parallelize only independent read-only operations; sequence dependent actions and conflicting writes. Recheck prior effects before retrying a non-idempotent operation.
 13. Use a finite correction budget: initial verification -> one correction pass -> one recheck -> report residual blockers. A host workflow may specify a different finite budget; record that budget before proceeding.
-14. Optimize for preserved behavior, reduced duplication, and measurable context cost. Shorter wording alone does not establish improved reliability.
+14. Optimize for preserved behavior, instruction clarity on compact/limited-reasoning 1M-context LLMs, and measurable context cost. Treat token budgets as indicative guidance rather than hard compression caps that strip decisive local guards or compact `PASS`/`STOP` decision examples; shorter wording alone does not establish improved reliability.
 
 ## 4. Artifact profiles
 
@@ -60,7 +60,7 @@ These profiles are authoring defaults, not universal filename semantics. Verify 
 
 | Artifact | Primary responsibility | Required adaptation and checks |
 | --- | --- | --- |
-| `SKILL.md` | Discoverable reusable procedure. | Separate routing metadata from body instructions; specify triggers and exclusions, resource resolution, tool permissions, and evaluation after loading. Apply section 5. |
+| `SKILL.md` | Discoverable reusable procedure. | Separate routing metadata from body instructions; specify triggers and exclusions, resource resolution, tool permissions, and evaluation after loading. For orchestrated executive skills supporting inline delegation (Mode B), split the body header into `## Activation Gate & Pre-Flight` (the ONLY section skipped inline alongside `$ARGUMENTS`) followed by `## Role Invariants & Policies` (MUST always be observed in both Mode A and Mode B) before `## Steps`. Apply section 5. |
 | Prompt / prompt template | One bounded invocation with explicit inputs and outputs. | Define role only when useful; validate substitution syntax and required arguments; retain exact outputs; separate prompt expansion from model interpretation. |
 | Harness system Markdown | Cross-task execution contract loaded by the harness. | Record loader/version, actual priority, tool permissions, context assembly, orchestration ownership, handoffs, stop conditions, and state lifecycle. Do not duplicate harness-owned operations. |
 | `BOOTSTRAP.md` | Initialization or onboarding, when the host assigns that role. | Define entry predicate, prerequisites, idempotent operations, completion marker, interrupted-run recovery, and repeat-run behavior. Removal or retirement requires explicit authorization and host evidence. |
@@ -80,7 +80,7 @@ For multi-file harness configurations, build a conflict matrix: file -> loaded p
 - Use optional metadata only for documented host features. A tool allowlist in text is not proof of enforced permissions. Do not invent always-on fields or equate discoverability with guaranteed selection.
 - Resolve bundled resources relative to the skill directory, not cwd. Verify actual links, path containment, and packaged files; a path shown only in a labeled example is not a dependency.
 - Suggested resource directories: `scripts/`, `references/`, `assets/`, and `images/`. Omit unused directories. This layout is a convention, not a universal ban on additional root files required by a host or license.
-- Keep core instructions self-contained. Use 500 lines / approximately 5000 tokens as a review trigger, not a universal host validity limit; measure with the target tokenizer when available.
+- Keep core instructions self-contained. Treat 500 lines / approximately 5000 tokens (and smaller workflow token targets) as indicative review guidance rather than hard compression caps that remove decisive local guards or compact `PASS`/`STOP` decision examples needed by compact/limited-reasoning 1M-context LLMs; measure with the target tokenizer when available.
 - Use skill frontmatter only for skill artifacts. For prompts and harness files, follow their actual schema; do not copy skill metadata blindly.
 - Validate prompt substitutions with synthetic normal, empty, malformed, delimiter-containing, and quoted values. Report unresolved variables instead of delivering a supposedly executable template.
 - Do not install, publish, reload a host, or execute bundled scripts merely to author the file. Runtime validation requires separate, scoped authorization.
