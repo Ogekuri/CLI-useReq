@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Update existing SRS requirements first, then implement, test, verify, and commit the corresponding code and documentation changes. Requires a completed read-only req-analyze receipt. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.42.2"
+  version: "0.43.0"
   usereq-protocol: "1"
   argument-hint: "Description of the requirement changes to implement"
 ---

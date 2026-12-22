@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Build and verify an end-to-end implementation from an authoritative REQUIREMENTS.md without modifying the SRS, author covering tests, generate WORKFLOW.md and REFERENCES.md, and commit cleanly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.42.2"
+  version: "0.43.0"
   usereq-protocol: "1"
   argument-hint: "Optional user request or context for SRS-scoped implementation"
 ---

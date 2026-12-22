@@ -6,7 +6,8 @@ This standard governs generating, updating, and maintaining source-code document
 Coverage and syntax rules:
 - **Public / exportable symbols** (public functions, methods, classes, structs, interfaces, traits, exported types/constants, modules): MUST carry full **Mandatory** and applicable **Context-Mandatory** tags from Section 4.
 - **Internal / private helpers**: MUST carry at least `@brief` plus `@satisfies` (when implementing an SRS requirement), and SHOULD include `@param`/`@return`/`@throws` when non-trivial.
-- **Atomic syntax**: write machine-interpretable Markdown inside language-native Doxygen comment blocks (`/** ... */`, `///`, `"""! ... """`, or `""" ... """`).
+- **Atomic syntax**: write machine-interpretable Markdown inside language-native Doxygen comment blocks (`/** ... */`, `///`, `//!`, `"""! ... """`, or `""" ... """`, plus postfix notes `///<`, `//!<`, `/**< ... */` on ports, parameters, and struct/type fields).
+- **HDL construct coverage (Verilog / SystemVerilog)**: apply comments to `module`, `interface`, `modport`, `package`, `class`, `function`, `task`, `typedef`, `parameter`, `localparam`, ports (`input`/`output`/`inout`), procedural blocks (`always`/`always_ff`/`always_comb`/`always_latch`), and `generate` blocks. Block comments `/* ... */` are **not nestable** in Verilog or SystemVerilog—never nest them inside Doxygen blocks.
 
 ### Scope Exclusion (Agentic Instruction Markdown)
 - **Excluded artifacts**: Doxygen tags MUST NOT be applied to LLM-facing instruction Markdown: `SKILL.md`, prompt and prompt-template files, `BOOTSTRAP.md`, `IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, and harness/CLI system Markdown.
@@ -46,8 +47,19 @@ Use ONLY tags recognized by the parser (`@tag` or `\tag`). Missing a **Mandatory
 
 ## 5) Operational Rules
 1. **Update Imperative & Active Lifecycle**: update associated Doxygen blocks immediately whenever code signatures, behavior, side effects, or satisfied requirement IDs change; remove `@satisfies` references to tombstoned `[REMOVED]` IDs and verify zero dangling or tombstoned links via `cli-usereq trace --json` (passing `--include-file <PATH>` where explicitly authorized).
-2. **Parser-First Compliance**: never invent non-standard tags (such as `@complexity` or `@side_effect`); record complexity and side effects inside `@details` or `@note` so `doxygen_parser.py` extracts them cleanly.
+2. **Parser-First Compliance**: never invent non-standard tags (such as `@complexity`, `@side_effect`, `@clock`, `@reset`, or `@latency`); record complexity, side effects, clock/reset semantics, latency, and synthesizability inside `@details` or `@note` so `doxygen_parser.py` extracts them cleanly.
 3. **Python Docstring Convention**: `doxygen_parser.py` accepts both `"""! ... """` (Doxygen-explicit) and standard `""" ... """`. Prefer `"""! ... """` when standard Doxygen compatibility is also desired; keep style consistent per repository.
+
+### Verilog / SystemVerilog Tag Mapping
+Use ONLY the 18 canonical tags from Section 4 when documenting IEEE 1364 (Verilog) and IEEE 1800 (SystemVerilog) RTL or verification code:
+
+| Canonical Tag(s) | Verilog / SystemVerilog Usage |
+| --- | --- |
+| `@brief` / `@details` | Hardware role, synthesizability, clock domain, reset strategy/polarity (sync/async, active-high/low), latency in clock cycles, and sequential (`always_ff`) vs combinational (`always_comb`/`always_latch`) semantics. |
+| `@param[in]` / `@param[out]` / `@param[in,out]` | Module ports, `parameter`/`localparam` values, and `function`/`task` arguments; state direction and bit width when relevant (e.g., `[WIDTH-1:0]`). |
+| `@return` / `@retval` | **ONLY** for non-`void` `function` declarations. **NEVER** use `@return` or `@retval` on `module`, `task`, or `interface`. |
+| `@satisfies` | Active SRS requirement IDs only (never tombstoned `[REMOVED]` IDs). |
+| `@pre` / `@post` / `@warning` / `@note` / `@see` / `@deprecated` | Reset/timing preconditions, CDC risks, bit-width/overflow constraints, synthesis/lint notes (e.g., unintended-latch avoidance), related modules, or deprecations. |
 
 ## 6) Compact Multi-Language Examples
 
@@ -116,6 +128,93 @@ pub fn count_tokens(input: &str) -> Result<usize, TokenError> { /* ... */ }
 // @return {string, error} Canonical project base or ErrNotFound.
 // @satisfies REQ-003
 func ResolveProjectBase(startPath string) (string, error) { /* ... */ }
+```
+
+### Verilog
+```verilog
+/**
+ * @brief Synchronous up-counter with active-high reset and enable (IEEE 1364).
+ * @details Synthesizable sequential RTL. Clock domain: clk (posedge). Reset: synchronous, active-high.
+ * Latency: 1 clock cycle from en assertion to count update. Wraps modulo 2^WIDTH.
+ * @pre clk must be free-running during reset assertion.
+ * @param[in] WIDTH {parameter integer} Counter bit width (default 8).
+ * @param[in] clk {1-bit} Rising-edge system clock.
+ * @param[in] rst {1-bit} Synchronous active-high reset.
+ * @param[in] en {1-bit} Count enable.
+ * @param[out] count {[WIDTH-1:0]} Current registered counter value.
+ * @warning All state updates occur inside always @(posedge clk); synchronous reset overrides en.
+ * @satisfies REQ-041
+ */
+module sync_counter #(
+    parameter WIDTH = 8 ///< Counter output width in bits.
+) (
+    input  wire             clk,   ///< Rising-edge clock.
+    input  wire             rst,   ///< Synchronous active-high reset.
+    input  wire             en,    ///< Enable increment when high.
+    output reg  [WIDTH-1:0] count  ///< Registered counter value.
+);
+    always @(posedge clk) begin
+        if (rst)
+            count <= {WIDTH{1'b0}};
+        else if (en)
+            count <= count + 1'b1;
+    end
+endmodule
+```
+
+### SystemVerilog
+```systemverilog
+/// @brief Computes saturating increment for an unsigned bus value (IEEE 1800).
+/// @details Pure combinational helper function. Synthesizable; zero latency.
+/// @param[in] val {logic [7:0]} Current unsigned 8-bit value.
+/// @return {logic [7:0]} Incremented value saturated at 8'hFF.
+/// @satisfies REQ-042
+function automatic logic [7:0] sat_inc(input logic [7:0] val);
+    return (val == 8'hFF) ? 8'hFF : (val + 8'd1);
+endfunction
+
+/**
+ * @brief Pipelined valid-ready stage with active-low async reset (IEEE 1800).
+ * @details Synthesizable single-stage register slice using always_ff and always_comb.
+ * Clock domain: clk (posedge). Reset: asynchronous, active-low (rst_n). Latency: 1 cycle.
+ * @param[in] DATA_W {parameter int} Payload bit width (default 8).
+ * @param[in] clk {logic} Rising-edge clock.
+ * @param[in] rst_n {logic} Asynchronous active-low reset.
+ * @param[in] in_valid {logic} Upstream valid strobe.
+ * @param[in] in_data {logic [DATA_W-1:0]} Upstream payload.
+ * @param[out] out_valid {logic} Registered valid output.
+ * @param[out] out_data {logic [DATA_W-1:0]} Registered payload output.
+ * @note Uses always_comb defaults to avoid inferred latches; no CDC crossing performed.
+ * @satisfies REQ-043
+ */
+module valid_stage #(
+    parameter int DATA_W = 8
+) (
+    input  logic              clk,
+    input  logic              rst_n,
+    input  logic              in_valid,
+    input  logic [DATA_W-1:0] in_data,
+    output logic              out_valid,
+    output logic [DATA_W-1:0] out_data
+);
+    localparam logic [DATA_W-1:0] RESET_VAL = '0; ///< Reset payload constant.
+    logic next_valid;
+
+    always_comb begin
+        next_valid = in_valid;
+    end
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            out_valid <= 1'b0;
+            out_data  <= RESET_VAL;
+        end else begin
+            out_valid <= next_valid;
+            if (in_valid)
+                out_data <= in_data;
+        end
+    end
+endmodule
 ```
 
 ## 7) Minimal Agent-Focused Reference

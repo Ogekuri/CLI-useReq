@@ -2,7 +2,7 @@
 description: "Orchestrate software-development workflows until no follow-up tasks remain. Use for investigation, compliance audits, coverage, bug fixes, refactoring, requirement changes, additive features, end-to-end SRS implementation, SRS drafting/reorganization/renumbering, README updates, and WORKFLOW/REFERENCES/FLOWCHART generation. Routes executive workflows and enforces read-only analysis before change, fix, new, and refactor. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.42.2"
+  version: "0.43.0"
   usereq-protocol: "1"
   argument-hint: "Software-development request, investigation, requirement task, or documentation task"
 ---

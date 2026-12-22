@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Deterministically renumber SRS requirement IDs, update internal cross-references and code/test @satisfies tags via cli-usereq srs-renumber, regenerate REFERENCES.md, verify traceability, and commit cleanly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.42.2"
+  version: "0.43.0"
   usereq-protocol: "1"
   argument-hint: "Optional renumbering options (e.g., request flattening prefixes; default preserves prefixes)"
 ---

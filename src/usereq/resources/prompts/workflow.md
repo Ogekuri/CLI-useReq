@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Generate and commit only WORKFLOW.md as a source-derived runtime execution-unit, internal call-trace, and communication-edge model. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.42.2"
+  version: "0.43.0"
   usereq-protocol: "1"
   argument-hint: "Optional focus scope for runtime workflow model generation (can be empty)"
 ---
