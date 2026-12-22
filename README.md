@@ -22,7 +22,7 @@
 
 <p align="center">
 <strong>The `req` CLI provisions requirements-driven development skills for LLM agents.</strong><br>
-In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as user-level skills for the CLIs and agents you already use — exposed as `/skill:req-<name>` or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 20 programming languages, plus git-worktree helpers for parallel task execution. Provider and auto-install preferences are stored in `~/.config/cli-usereq/config.json`, while project directories and static-check overrides live in `<prj-base>/.usereq.conf`. It runs as a Python package (installed as `req` or `cli-usereq`) or directly via `uvx`.
+In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as user-level skills for the CLIs and agents you already use — exposed as `/skill:req-<name>`, `/req-<name>`, or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 20 programming languages, plus git-worktree helpers for parallel task execution. Provider and auto-install preferences are stored in `~/.config/cli-usereq/config.json`, while project directories and static-check overrides live in `<prj-base>/.usereq.conf`. It runs as a Python package (installed as `req` or `cli-usereq`) or directly via `uvx`.
 </p>
 
 <p align="center">
@@ -84,7 +84,7 @@ req --enable pi
 req install
 ```
 
-Skills are installed under your HOME (e.g. `~/.pi/agent/skills/` for the `pi` provider) and are immediately available as `/skill:req-<name>` skills. Start with `req-orchestrate` (for example `/skill:req-orchestrate` on pi), the parent skill that routes every executive workflow: it delegates to `req-write` to draft the SRS of a new project, `req-create` to derive it from existing source code, and to the implementation skills such as `req-implement`, `req-change`, and `req-new`.
+Skills are installed under your HOME (e.g. `~/.pi/agent/skills/` for pi or `~/.vibe/skills/` for Mistral Vibe). Start with `req-orchestrate` using your provider's invocation syntax, such as `/skill:req-orchestrate` in pi or `/req-orchestrate` in Vibe. This skill delegates to `req-write` to draft the SRS of a new project, `req-create` to derive it from existing source code, and to the implementation skills such as `req-implement`, `req-change`, and `req-new`.
 
 <!-- Legacy section anchor retained for SRS-342 tooling: ## Requirements -->
 # Requirements
@@ -151,7 +151,7 @@ req --uninstall     # executes `uv tool uninstall cli-usereq` on Linux and clean
 - `req show` — prints four tables: `Active Configuration` (`docs-dir`, `tests-dir`, `src-dir`, `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters); `--prj-base` is optional and resolves `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.conf` strictly in memory instead of the schema defaults.
 - `req check` — verifies the skills installed for the enabled providers against the packaged prompts, templates, and the running cli-usereq version and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only anomalies in strict precedence order: `MISSING` (absent, non-regular, or symlinked `SKILL.md`), `VERSION MISMATCH` (front matter `version` or `compatibility.cli-usereq` mismatch), `MISSING TEMPLATE` (prompt-referenced packaged template absent, non-regular, or symlinked), and `CONTENT MISMATCH` (installed `SKILL.md` SHA-256 differs from expected rendered bytes). It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported, and requires at least one enabled provider (exit code 4 otherwise). It requires neither `--prj-base` nor `--git-base`.
 
-Skills are always installed into **user-level CLI configuration directories under your HOME** (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/config/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`); nothing is ever written into the project repository.
+Skills are always installed into **user-level CLI configuration directories under your HOME** (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/config/skills`, `~/.vibe/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`).
 
 ## Configuration
 
@@ -216,7 +216,7 @@ All providers are disabled by default. Provider enablement is exclusive to the r
 req --enable PROVIDER
 ```
 
-- `PROVIDER`: `antigravity`, `claude`, `codex`, `copilot`, `openclaw`, `opencode`, or `pi`.
+- `PROVIDER`: `antigravity`, `claude`, `codex`, `copilot`, `mistral-vibe`, `openclaw`, `opencode`, or `pi`.
 - Example: `req --enable pi`, or equivalently `req --set Configuration:providers:+ pi`.
 
 Behavior:
@@ -224,7 +224,7 @@ Behavior:
 - `--enable` only updates `~/.config/cli-usereq/config.json`; it never installs artifacts. Enabling a provider again replaces all its previously persisted entries while preserving every other provider.
 - `--disable PROVIDER` removes all persisted entries of that provider (unknown tokens exit with code 1).
 - Unknown or invalid tokens print an English error identifying the invalid token and exit with code 1.
-- Configuration flags may be combined with the `install` subcommand in one invocation (`req --enable pi install`): configuration is applied first, then user-level installation proceeds.
+- Combine `--enable` with `install` to configure a provider and install its user-level skills in one invocation. For Mistral Vibe, run `req --enable mistral-vibe install`.
 
 Provider skills paths:
 
@@ -234,6 +234,7 @@ Provider skills paths:
 | claude | `~/.claude/skills` |
 | codex | `~/.codex/skills` |
 | copilot | `~/.copilot/skills` |
+| mistral-vibe | `~/.vibe/skills` |
 | openclaw | `~/.openclaw/workspace/skills` |
 | opencode | `~/.config/opencode/skills` |
 | pi | `~/.pi/agent/skills` |
@@ -382,7 +383,7 @@ Protocol `"1"` deterministic subcommands provide structured inspection, validati
 | `context --prj-base P [--git-base G] [--json]` | Emit resolved project context (`prj_base`, `git_base`, `docs_dir`, `src_dirs`, `tests_dir`, `templates_dir`, `guidelines_dir`, detected `languages`, `docs_files`, `source_file_count`) plus `cli_version`, normalized `prompts_version`, and `workflow_protocols` (`["1"]`) |
 | `init --prj-base P [--docs-dir DIR] [--src-dir DIR ...] [--tests-dir DIR] [--force] [--json]` | Bootstrap a minimal `.usereq.conf`, `docs-dir`, and `REQUIREMENTS.md` template; preserves an existing `.usereq.conf` and its `docs-dir` (plus `src-dir`/`tests-dir`) when `--force` is omitted |
 | `workflow-state --prj-base P [--json]` | Read-only Git state snapshot (`schema_version: 1`) using NUL-delimited Git porcelain and HEAD probes (`branch`, `head_state`, `head_commit`, `is_clean`), deterministic length/NUL-framed SHA-256 `content_hash` over all non-ignored contained working-tree files under `--prj-base`, and sorted project-relative `staged`, `unstaged`, `untracked`, `deleted`, and `renamed` inventories (fails closed outside Git) |
-| `catalog-check --source DIR [--tag TAG] [--json]` | Offline, zero-write structural validator and 7-provider in-memory dry-renderer for a prompt/template catalog (`prompts/` and `templates/`); requires neither `--prj-base` nor network access |
+| `catalog-check --source DIR [--tag TAG] [--json]` | Validates a prompt/template catalog (`prompts/` and `templates/`) offline and dry-renders it in memory for all supported providers. Runs without `--prj-base` and leaves files untouched. |
 | `srs-lint --prj-base P [--max-words N] [--json]` | Deterministically validate `REQUIREMENTS.md` (H1 title, duplicate IDs, RFC 2119 keywords, banned `shall`, parent-attached Markdown tables, unfilled `{{TODO: ...}}` and template placeholders, empty SRS documents with zero active requirements, broken internal cross-references, word-count threshold, ID monotonicity, empty leaf sections) |
 | `trace --prj-base P [--summary] [--include-file PATH]... [--json]` | Build a bidirectional SRS traceability matrix mapping `REQUIREMENTS.md` IDs to `@satisfies` tags across `src-dir`, `tests-dir`, and repeatable `--include-file` paths |
 | `srs-diff --prj-base P [--base REF] [--include-file PATH]... [--json]` | Diff `REQUIREMENTS.md` (including parent-attached Markdown tables) against a git ref (default `HEAD`) and list impacted source, test, and `--include-file` symbols |
@@ -393,7 +394,7 @@ Notes:
 
 - Repeatable `--include-file <PATH>` on `trace`, `srs-diff`, `impact`, and `srs-renumber` accepts project-relative supported files outside `src-dir` and `tests-dir` (enforcing strict `--prj-base` containment).
 - `srs-lint`, `srs-diff`, `impact`, and `srs-renumber` treat contiguous Markdown pipe tables immediately attached to a requirement bullet as part of that parent requirement (validating placeholders inside table rows and detecting table edits in diffs).
-- `catalog-check` validates all 17 canonical prompts and 5 canonical templates as non-symlink regular files, checks YAML frontmatter, uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`, canonical install tokens only (`%%ARGS%%`, `%%TEMPLATE_PATH%%`, `%%CLIUSEREQVERSION%%`), and zero `%%...%%` in templates, and dry-renders every prompt across all 7 providers verifying `name: req-<stem>`, zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}` placeholders. With `--json`, it emits a `schema_version: 1` report containing a sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0` when valid, `1` on errors).
+- `catalog-check` validates all 17 canonical prompts and 5 canonical templates as non-symlink regular files, checks YAML frontmatter, uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`, canonical install tokens only (`%%ARGS%%`, `%%TEMPLATE_PATH%%`, `%%CLIUSEREQVERSION%%`), and zero `%%...%%` in templates, and dry-renders every prompt across all supported providers verifying `name: req-<stem>`, zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}` placeholders. With `--json`, it emits a `schema_version: 1` report containing a sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0` when valid, `1` on errors).
 
 ### Git and docs subcommands
 
@@ -445,6 +446,7 @@ A startup release check queries the latest PyPI release (idle-gated to at most o
 - 🌟 **Antigravity CLI** 🌟 - Evolution of Gemini CLI; supports user-level skills from `~/.gemini/config/skills/`.
 - 👍 **OpenClaw** 👍 - Supports user-level skills from `~/.openclaw/workspace/skills/`.
 - 👍 **OpenCode** 👍 - Many models available; supports user-level skills from `~/.config/opencode/skills/`.
+- **Mistral Vibe CLI** (`vibe`) - Supports user-level skills from `~/.vibe/skills/`. [Mistral Vibe skills documentation](https://docs.mistral.ai/vibe/code/cli/skills)
 - ⚖️ **Claude Code** ⚖️ - Only supports Claude/Anthropic models; supports user-level skills from `~/.claude/skills/`.
 - ⚖️ **GitHub Copilot** ⚖️ - Supports user-level skills from `~/.copilot/skills/`.
 - 🆘 **OpenAI Codex** 🆘 - Only supports OpenAI models; supports user-level skills from `~/.codex/skills/`.
@@ -455,13 +457,14 @@ A startup release check queries the latest PyPI release (idle-gated to at most o
 - ✅ Antigravity CLI
 - ✅ Claude Code
 - ✅ GitHub Copilot
+- ✅ Mistral Vibe CLI
 - ✅ OpenAI Codex
 - ✅ OpenClaw
 - ✅ OpenCode
 
 | ✅ supported | ❌ not supported |
 
-The supported provider set is exactly the seven CLI names listed above and in the `providers` configuration array; any other CLI is unsupported, and a provider token outside that set is rejected with an English error and exit code 1. Prompts and agents are no longer supported artifacts: useReq installs skills only.
+Use the provider identifiers in the [Providers table](#providers) to configure these CLIs. An unknown provider token produces an English error and exit code 1. useReq installs skills only.
 
 ### Skills Details
 
@@ -472,6 +475,7 @@ Every enabled provider receives `req-<name>/SKILL.md` skill directories under it
 - ✅ OpenAI Codex: [`$req-create`] — `~/.codex/skills/req-create/SKILL.md`.
 - ✅ Claude Code: [`/req-create`] — `~/.claude/skills/req-create/SKILL.md`.
 - ✅ GitHub Copilot: [`/req-create`] — `~/.copilot/skills/req-create/SKILL.md`.
+- ✅ Mistral Vibe CLI: [`/req-create`] — `~/.vibe/skills/req-create/SKILL.md`.
 - ✅ OpenClaw: [`$req-create`] — `~/.openclaw/workspace/skills/req-create/SKILL.md`.
 - ✅ OpenCode: [`/req-create`] — `~/.config/opencode/skills/req-create/SKILL.md`.
 
