@@ -55,6 +55,8 @@ ALL_PROVIDERS = [
     "--enable",
     "copilot",
     "--enable",
+    "mistral-vibe",
+    "--enable",
     "openclaw",
     "--enable",
     "opencode",
@@ -68,11 +70,12 @@ EXPECTED_SKILL_ROOTS = {
     "claude": (".claude", "skills"),
     "codex": (".codex", "skills"),
     "copilot": (".copilot", "skills"),
+    "mistral-vibe": (".vibe", "skills"),
     "openclaw": (".openclaw", "workspace", "skills"),
     "opencode": (".config", "opencode", "skills"),
     "pi": (".pi", "agent", "skills"),
 }
-"""Hardcoded user-level skills roots per provider (SRS-382..SRS-386, SRS-354, SRS-486, SRS-493)."""
+"""Provider skills roots (SRS-382..SRS-386, SRS-354, SRS-486, SRS-493, SRS-837)."""
 
 EXPECTED_PROMPTS = sorted(
     path.stem for path in (cli.RESOURCE_ROOT / "prompts").glob("*.md")
@@ -206,6 +209,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
             ".pi",
             ".opencode",
             ".github",
+            ".vibe",
         ):
             self.assertFalse(
                 (self.TEST_DIR / hidden).exists(),
@@ -213,7 +217,10 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
             )
 
     def test_skills_roots_created_for_every_provider(self) -> None:
-        """SRS-382..SRS-386/SRS-486/SRS-493: skills roots are created under HOME."""
+        """!
+        @brief Verify skills roots are created under HOME.
+        @satisfies SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-486, SRS-493, SRS-837
+        """
         for provider, parts in EXPECTED_SKILL_ROOTS.items():
             root = self.HOME.joinpath(*parts)
             self.assertTrue(root.is_dir(), f"Missing {provider} skills root {root}")
@@ -248,7 +255,10 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertNotIn("%%ARGS%%", content)
 
     def test_skill_files_created_for_every_provider(self) -> None:
-        """Skills are created as req-<name>/SKILL.md for every enabled provider."""
+        """!
+        @brief Verify req-<name>/SKILL.md creation for every enabled provider.
+        @satisfies SRS-464, SRS-837
+        """
         for provider, parts in EXPECTED_SKILL_ROOTS.items():
             root = self.HOME.joinpath(*parts)
             for prompt in EXPECTED_PROMPTS:
@@ -2973,6 +2983,27 @@ class TestProviderLifecycleCommands(HomeIsolatedTestCase):
         self.assertFalse((self.TEST_DIR / ".pi" / "skills").exists())
         self.assertFalse((self.HOME / ".pi").exists())
 
+    def test_mistral_vibe_provider_lifecycle(self) -> None:
+        """!
+        @brief Configure Mistral Vibe and manage its user-level skills.
+        @satisfies SRS-364, SRS-837
+        """
+        skills_root = self.HOME / ".vibe" / "skills"
+        skill_file = skills_root / "req-orchestrate" / "SKILL.md"
+
+        self.assertEqual(self.run_cli(["--enable", "mistral-vibe"]), 0)
+        self.assertEqual(self._read_config()["providers"], ["mistral-vibe"])
+        self.assertFalse(skills_root.exists())
+
+        self.assertEqual(self.run_cli(["install"]), 0)
+        self.assertTrue(skill_file.is_file())
+        self.assertEqual(self.run_cli(["check"]), 0)
+        self.assertEqual(self.run_cli(["uninstall"]), 0)
+        self.assertFalse(skill_file.exists())
+
+        self.assertEqual(self.run_cli(["--disable", "mistral-vibe"]), 0)
+        self.assertEqual(self._read_config()["providers"], [])
+
     def test_enable_provider_replaces_named_provider_only(self) -> None:
         """SRS-279: re-enabling replaces the named provider, preserving others."""
         self.run_cli(["--enable", "codex"])
@@ -3496,7 +3527,10 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             self.assertNotIn(square_corner, output)
 
     def test_show_providers_table_is_alphabetical_with_skills_path(self) -> None:
-        """SRS-462/SRS-463/SRS-485/SRS-487/SRS-488: every configurable provider row."""
+        """!
+        @brief Verify the table includes every configurable provider.
+        @satisfies SRS-462, SRS-463, SRS-485, SRS-487, SRS-488
+        """
         self.run_cli(["--enable", "pi", "--enable", "openclaw", "--enable", "codex"])
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             rc = self.run_cli(["show"])
@@ -3510,6 +3544,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             "~/.claude/skills",
             "~/.codex/skills",
             "~/.copilot/skills",
+            "~/.vibe/skills",
             "~/.openclaw/workspace/skills",
             "~/.config/opencode/skills",
             "~/.pi/agent/skills",
@@ -3530,6 +3565,7 @@ class TestShowInstallUninstallCommands(HomeIsolatedTestCase):
             "claude": "no",
             "codex": "yes",
             "copilot": "no",
+            "mistral-vibe": "no",
             "openclaw": "yes",
             "opencode": "no",
             "pi": "yes",

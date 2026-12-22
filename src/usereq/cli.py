@@ -220,17 +220,15 @@ def format_home_relative_path(path: Path) -> str:
 def provider_skills_root(provider: str) -> Path:
     """!
     @brief Resolve the user-level skills installation root for one provider.
-    @details Maps ``provider`` to its hardcoded user-level skills directory under the
-    user HOME (antigravity -> ``~/.gemini/config/skills``, claude -> ``~/.claude/skills``,
-    codex -> ``~/.codex/skills``, copilot -> ``~/.copilot/skills``, openclaw ->
-    ``~/.openclaw/workspace/skills``, opencode -> ``~/.config/opencode/skills``, pi ->
-    ``~/.pi/agent/skills``). Paths are computed lazily from :func:`home_dir` so HOME
-    redirection stays consistent across a single process run. Skills are the only
-    supported artifact type (SRS-381). Complexity: O(1). Side effects: none.
-    @param provider {str} Provider selector from ``{antigravity, claude, codex, copilot, openclaw, opencode, pi}``.
+    @details Maps each supported provider to its hardcoded directory under the
+    effective user HOME, including ``~/.vibe/skills`` for Mistral Vibe.
+    Paths are computed lazily from :func:`home_dir` so HOME redirection stays
+    consistent across a single process run. Skills are the only supported
+    artifact type (SRS-381). Complexity: O(1). Side effects: none.
+    @param provider {str} Provider selector from ``VALID_PROVIDER_NAMES``.
     @return {Path} Absolute user-level skills target directory for the provider.
     @throws {ReqError} Raised with exit code 1 when the provider defines no user-level skills root.
-    @satisfies SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-354, SRS-486, SRS-493
+    @satisfies SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-354, SRS-486, SRS-493, SRS-837
     """
     home = home_dir()
     roots: dict[str, Path] = {
@@ -238,6 +236,7 @@ def provider_skills_root(provider: str) -> Path:
         "claude": home / ".claude" / "skills",
         "codex": home / ".codex" / "skills",
         "copilot": home / ".copilot" / "skills",
+        "mistral-vibe": home / ".vibe" / "skills",
         "openclaw": home / ".openclaw" / "workspace" / "skills",
         "opencode": home / ".config" / "opencode" / "skills",
         "pi": home / ".pi" / "agent" / "skills",
@@ -254,11 +253,10 @@ def provider_skills_root(provider: str) -> Path:
 def provider_skills_path(provider: str) -> str:
     """!
     @brief Render the home-relative hardcoded skills root shown in the `show` Providers table.
-    @details Joins the effective user HOME with the hardcoded provider skills root from
-    :func:`provider_skills_root` (SRS-382..SRS-386, SRS-486, SRS-493) and renders the result
-    through :func:`format_home_relative_path` as a `~/`-prefixed POSIX path without resolving
-    symbolic links. Complexity: O(1). Side effects: none.
-    @param provider {str} Provider selector from ``{antigravity, claude, codex, copilot, openclaw, opencode, pi}``.
+    @details Formats the path from :func:`provider_skills_root` through
+    :func:`format_home_relative_path` as a `~/`-prefixed POSIX path without
+    resolving symbolic links. Complexity: O(1). Side effects: none.
+    @param provider {str} Provider selector from ``VALID_PROVIDER_NAMES``.
     @return {str} Home-relative skills installation root such as ``~/.pi/agent/skills``.
     @throws {ReqError} Raised with exit code 1 when the provider is unknown.
     @satisfies SRS-462, SRS-463, SRS-485
@@ -483,6 +481,7 @@ def build_parser() -> argparse.ArgumentParser:
     ``<prj-base>/.usereq.conf`` (SRS-769, SRS-772); ``show`` accepts optional
     ``--prj-base`` (SRS-773), while ``install``, ``uninstall``, and ``check`` operate
     exclusively on user-level CLI skills directories under HOME (SRS-381, SRS-447, SRS-755).
+    @satisfies SRS-275, SRS-364
     """
     usage = (
         "req [-h] [--upgrade] [--develop] [--dev] [--force] [--uninstall] [--prj-base PRJ_BASE] [--git-base GIT_BASE] "
@@ -641,6 +640,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--debug", action="store_true", help="Show debug logs for diagnostics."
     )
+    provider_choices = ", ".join(VALID_PROVIDER_NAMES)
     parser.add_argument(
         "--enable",
         action="append",
@@ -649,7 +649,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Enable a provider without installing (repeatable); run the "
             "'install' subcommand to install its skills. "
-            "PROVIDER: one of antigravity|claude|codex|copilot|openclaw|opencode|pi."
+            f"PROVIDER: one of {provider_choices}."
         ),
     )
     parser.add_argument(
@@ -657,10 +657,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="PROVIDER",
         dest="disable_provider",
-        help=(
-            "Disable a provider (repeatable); one of "
-            "antigravity|claude|codex|copilot|openclaw|opencode|pi."
-        ),
+        help=f"Disable a provider (repeatable); one of {provider_choices}.",
     )
     parser.add_argument(
         "--enable-auto-install",
@@ -4108,7 +4105,7 @@ def _render_wrapped_table(
 def _provider_skill_installed(provider: str, skill_name: str) -> bool:
     """!
     @brief Detect whether one named skill artifact exists for a provider under HOME.
-    @param provider {str} Provider selector from `{antigravity, claude, codex, copilot, openclaw, opencode, pi}`.
+    @param provider {str} Provider selector from `VALID_PROVIDER_NAMES`.
     @param skill_name {str} Skill directory name such as `req-<prompt_name>`.
     @return {bool} True when the skill path exists under the user-level provider skills root.
     @details Per-skill installation-status detection for the `show` `Installation Status`
@@ -7512,8 +7509,8 @@ def run_catalog_check(args: Namespace) -> int:
     """!
     @brief Execute `catalog-check`: validate a prompt/template catalog offline without writes.
     @details Does not require `--prj-base`. Validates canonical prompts and templates,
-      dry-renders across all 7 providers in memory, emits schema-v1 JSON or text summary,
-      and returns exit code 0 when valid or 1 on validation errors.
+      dry-renders across all supported providers in memory, emits schema-v1 JSON or
+      a text summary, and returns exit code 0 when valid or 1 on validation errors.
     @param args {Namespace} Parsed CLI namespace carrying `--source`, optional `--tag`, `--json`.
     @return {int} Exit code 0 if `report['ok']` is True, 1 otherwise.
     @satisfies SRS-820, SRS-821

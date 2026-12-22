@@ -104,7 +104,7 @@ No explicit performance optimizations identified.
 - **SRS-666**: MUST declare `ruff` and `pyright` in `pyproject.toml` `[dependency-groups].dev` so `uv run` exposes them on `PATH` for the project `static-check` stage.
 - **SRS-064**: MUST load persisted `providers` from `~/.config/cli-usereq/config.json` for the `install` command and the implicit installation flow; if no provider remains enabled, it MUST raise a config-invalid error.
 - **SRS-275**: MUST implement the following behavior: The CLI MUST accept a repeatable `--enable PROVIDER` argument as the sole mechanism for provider enablement, accepting only the provider CLI name exactly like `--disable PROVIDER`.
-- **SRS-364**: MUST implement the following behavior: `PROVIDER` MUST be one of `antigravity`, `claude`, `codex`, `copilot`, `openclaw`, `opencode`, `pi`.
+- **SRS-364**: `PROVIDER` MUST be one of `antigravity`, `claude`, `codex`, `copilot`, `mistral-vibe`, `openclaw`, `opencode`, or `pi`.
 - **SRS-365**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-276**: MUST implement the following behavior: `--enable` MUST only update `~/.config/cli-usereq/config.json` and MUST NOT install provider artifacts.
 - **SRS-278**: MUST implement the following behavior: If an `--enable` or `--disable` token is unknown, invalid, or misplaced, the CLI MUST print an English error message identifying the invalid token and exit with code 1.
@@ -176,7 +176,7 @@ No explicit performance optimizations identified.
 - **SRS-773**: MUST accept optional `--prj-base` in `show`, resolving `docs-dir`, `tests-dir`, `src-dir`, and `static-check` from `<prj-base>/.usereq.conf` when supplied and from schema defaults otherwise.
 - **SRS-417**: MUST implement the following behavior: The `show` subcommand MUST print exactly one installation-status table titled `Installation Status` covering every enabled provider.
 - **SRS-462**: MUST implement the following behavior: The `show` Providers table MUST print every configurable provider with the `CLI`, `Enabled`, and `Skills Path` columns.
-- **SRS-463**: MUST render each `show` Providers `Skills Path` cell as the home-relative `~/`-prefixed hardcoded provider skills root defined in SRS-382..SRS-386, SRS-486, and SRS-493.
+- **SRS-463**: MUST render each `show` Providers `Skills Path` cell as the home-relative `~/`-prefixed hardcoded provider skills root defined in SRS-382..SRS-386, SRS-486, SRS-493, and SRS-837.
 - **SRS-464**: MUST pre-render all discovered prompts in memory and atomically write non-symlink `{skills_root}/req-{prompt_name}/SKILL.md` files for enabled providers, refusing symlink targets or unmanaged colliding directories.
 - **SRS-465**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-466**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -308,6 +308,7 @@ No explicit performance optimizations identified.
 - **SRS-752**: MUST copy the prompt front matter top-level `version` entry line verbatim into the generated `SKILL.md` front matter immediately after the `description` entry.
 - **SRS-753**: MUST copy the prompt front matter top-level `compatibility` entry block verbatim, after SRS-751 substitution, into the generated `SKILL.md` front matter immediately after the `version` entry.
 - **SRS-754**: MUST omit the `version` or `compatibility` entry from the generated `SKILL.md` front matter when the prompt front matter declares no such top-level entry.
+- **SRS-837**: MUST install provider `mistral-vibe` skills to `~/.vibe/skills`.
 
 ### 3.4 Removal and Cleanup
 - **SRS-390**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -729,7 +730,7 @@ No explicit performance optimizations identified.
 - **SRS-818**: `workflow-state` MUST compute `content_hash` as deterministic length/NUL-framed SHA-256 over sorted project-relative paths and working-tree bytes of all non-ignored contained files under `--prj-base`, including Markdown docs and dirty edits.
 - **SRS-819**: `context --json` MUST include `cli_version`, normalized `prompts_version` from bundled `prompts-version.txt` (fallback `"unknown"`), and `workflow_protocols` (`["1"]`) without mutating disk or bundled resources.
 - **SRS-820**: Offline zero-write `catalog-check --source DIR [--tag TAG] [--json]` (no `--prj-base`) MUST validate 17 canonical prompts and 5 templates as non-symlink files, valid YAML frontmatter, uniform version matching `--tag`, single trailing `%%ARGS%%`, and canonical tokens.
-- **SRS-821**: `catalog-check` MUST dry-render every prompt in memory across all 7 providers verifying `name` `req-<stem>`, zero `%%...%%`, preserved `$ARGUMENTS`/`{{...}}`, and emit `schema_version` `1` JSON with sorted SHA-256 `manifest`, `ok`, `errors`, `warnings` (exit `0`/`1`).
+- **SRS-821**: `catalog-check` MUST dry-render every prompt in memory across all supported providers, verify `name` `req-<stem>`, zero `%%...%%`, and preserved `$ARGUMENTS`/`{{...}}`, and emit `schema_version` `1` JSON with sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0`/`1`).
 
 ### 7.5 Hardened Skill Installer, Prompts Importer, and Distribution Archive Verification
 - **SRS-822**: `install` and `uninstall` MUST track managed skills per provider in sibling `installed-skills.json` using atomic temp-fsync-replace writes, refusing symlink destinations and never mutating `config.json` or `.usereq.conf`.

@@ -703,7 +703,8 @@ def test_catalog_check_bundled_resources_pass_and_manifest_shape(
     assert payload["prompt_count"] == len(CANONICAL_PROMPT_FILES) == 17  # nosec B101
     assert payload["template_count"] == len(CANONICAL_TEMPLATE_FILES) == 5  # nosec B101
     assert payload["providers_checked"] == list(SUPPORTED_CATALOG_PROVIDERS)  # nosec B101
-    assert len(payload["providers_checked"]) == 7  # nosec B101
+    assert len(payload["providers_checked"]) == 8  # nosec B101
+    assert "mistral-vibe" in payload["providers_checked"]  # nosec B101
     assert payload["errors"] == []  # nosec B101
     assert payload["warnings"] == []  # nosec B101
     manifest: dict[str, Any] = payload["manifest"]

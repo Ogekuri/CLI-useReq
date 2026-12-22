@@ -118,7 +118,7 @@ def _dry_render_skill_for_provider(
     @throws {TypeError} When YAML frontmatter does not parse to a mapping.
     @satisfies SRS-821
     """
-    del provider  # Rendered SKILL.md format is uniform across all 7 providers.
+    del provider  # Rendered SKILL.md format is uniform across providers.
     substituted = raw_content.replace("%%CLIUSEREQVERSION%%", cli_version)
     match = _FRONTMATTER_RE.match(substituted)
     if not match:
@@ -254,7 +254,7 @@ def _validate_prompt_source_and_render(
     errors: list[dict[str, str]],
 ) -> str | None:
     """!
-    @brief Validate one prompt's frontmatter, tokens, trailing `%%ARGS%%`, and 7-provider dry-renders.
+    @brief Validate one prompt's frontmatter, tokens, and dry-rendering for every provider.
     @param rel_posix {str} Catalog-relative POSIX path (`prompts/<name>.md`).
     @param prompt_path {Path} Prompt file path.
     @param raw_text {str} UTF-8 prompt file text.
@@ -429,7 +429,7 @@ def _validate_prompt_source_and_render(
                     ),
                 )
 
-    # 4. Dry-render in memory across all 7 providers and verify invariants.
+    # 4. Dry-render in memory across all supported providers and verify invariants.
     source_runtime_tokens = Counter(_RUNTIME_PLACEHOLDER_RE.findall(raw_text))
     source_arguments_count = body_text.count("$ARGUMENTS")
 
@@ -534,7 +534,7 @@ def validate_catalog(
       as non-symlink regular UTF-8 files, validates YAML frontmatter, uniform normalized
       version matching optional `--tag`, single trailing `%%ARGS%%`, canonical install
       tokens only, zero `%%...%%` tokens in templates, and in-memory dry-rendering across
-      all 7 providers verifying `name == req-<stem>`, zero leftover `%%...%%`, and
+      all supported providers verifying `name == req-<stem>`, zero leftover `%%...%%`, and
       preserved `$ARGUMENTS` and `{{...}}`. Builds a sorted SHA-256 `manifest` over all
       validated catalog files. Complexity: O(P * V * L) over P prompts, V providers, and
       content size L. Side effects: none (strictly read-only).
