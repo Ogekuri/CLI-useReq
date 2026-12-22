@@ -904,7 +904,7 @@ class TestVerilogAndSystemVerilogSupport:
         analyzer = SourceAnalyzer()
         elems = analyzer.analyze(str(sv_path), "systemverilog")
         analyzer.enrich(elems, "systemverilog", str(sv_path))
-        mod = [e for e in elems if e.element_type == ElementType.MODULE][0]
+        mod = next(e for e in elems if e.element_type == ElementType.MODULE)
         assert mod.doxygen_fields.get("brief") == ["Resettable register."]  # nosec B101
         assert mod.doxygen_fields.get("satisfies") == ["SRS-833"]  # nosec B101
 
