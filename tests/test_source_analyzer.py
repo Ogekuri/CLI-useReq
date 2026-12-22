@@ -41,6 +41,8 @@ EXTENSION_TO_LANGUAGE = {
     ".zig": "zig",
     ".ex": "elixir",
     ".cs": "csharp",
+    ".v": "verilog",
+    ".sv": "systemverilog",
 }
 
 ALL_LANGUAGES = sorted(EXTENSION_TO_LANGUAGE.values())
@@ -64,6 +66,9 @@ LANGUAGE_ALIASES = {
     "bash": "shell",
     "sh": "shell",
     "zsh": "shell",
+    "vh": "verilog",
+    "svh": "systemverilog",
+    "sva": "systemverilog",
 }
 
 
@@ -287,6 +292,30 @@ EXPECTED_COUNTS = {
         ElementType.UNION: 5,
         ElementType.VARIABLE: 5,
     },
+    "verilog": {
+        ElementType.COMMENT_MULTI: 3,
+        ElementType.COMMENT_SINGLE: 10,
+        ElementType.CONSTANT: 5,
+        ElementType.FUNCTION: 5,
+        ElementType.IMPORT: 5,
+        ElementType.MACRO: 5,
+        ElementType.MODULE: 5,
+        ElementType.TASK: 5,
+    },
+    "systemverilog": {
+        ElementType.CLASS: 5,
+        ElementType.COMMENT_MULTI: 3,
+        ElementType.COMMENT_SINGLE: 8,
+        ElementType.CONSTANT: 5,
+        ElementType.FUNCTION: 5,
+        ElementType.IMPORT: 6,
+        ElementType.INTERFACE: 5,
+        ElementType.MACRO: 5,
+        ElementType.MODULE: 5,
+        ElementType.PACKAGE: 5,
+        ElementType.TASK: 5,
+        ElementType.TYPEDEF: 5,
+    },
 }
 
 EXPECTED_NAMED = [
@@ -338,6 +367,13 @@ EXPECTED_NAMED = [
     ("csharp", ElementType.INTERFACE, "public interface IGreeter", 179),
     ("csharp", ElementType.STRUCT, "public readonly struct Point", 215),
     ("csharp", ElementType.ENUM, "public enum Color", 238),
+    ("verilog", ElementType.MODULE, "fixture_verilog", 24),
+    ("verilog", ElementType.FUNCTION, "inc_val", 35),
+    ("verilog", ElementType.TASK, "reset_task", 70),
+    ("systemverilog", ElementType.PACKAGE, "pkg_alpha", 25),
+    ("systemverilog", ElementType.INTERFACE, "if_alpha", 91),
+    ("systemverilog", ElementType.CLASS, "cls_alpha", 117),
+    ("systemverilog", ElementType.MODULE, "counter_sv", 140),
 ]
 
 # Languages with multi-line comment support
@@ -396,7 +432,7 @@ def analyzer():
 # ── Test Classes ──────────────────────────────────────────────────────────
 
 class TestAnalyzerAllLanguages:
-    """Parameterized tests for all 20 supported languages."""
+    """Parameterized tests for all 22 supported languages."""
 
     @pytest.mark.parametrize("language", ALL_LANGUAGES)
     def test_fixture_exists(self, language):
@@ -653,7 +689,7 @@ class TestBuildLanguageSpecs:
         assert isinstance(specs, dict)  # nosec B101
 
     def test_all_core_languages_present(self):
-        """All 20 core languages must be present."""
+        """All 22 core languages must be present."""
         specs = build_language_specs()
         for lang in ALL_LANGUAGES:
             assert lang in specs  # nosec B101
@@ -768,6 +804,8 @@ class TestTypeLabelProperty:
         (ElementType.CLASS, "CLASS"),
         (ElementType.STRUCT, "STRUCT"),
         (ElementType.ENUM, "ENUM"),
+        (ElementType.PACKAGE, "PACKAGE"),
+        (ElementType.TASK, "TASK"),
         (ElementType.COMMENT_SINGLE, "COMMENT"),
         (ElementType.COMMENT_MULTI, "COMMENT"),
     ])
@@ -777,3 +815,118 @@ class TestTypeLabelProperty:
             element_type=elem_type, line_start=1, line_end=1, extract="test",
         )
         assert elem.type_label == expected_label  # nosec B101
+
+
+class TestVerilogAndSystemVerilogSupport:
+    """!
+    @brief Dedicated tests for Verilog/SystemVerilog lexing, blocks, Doxygen, @satisfies, and compression.
+    @satisfies SRS-833, SRS-834, SRS-836
+    """
+
+    def test_string_delimiters_exclude_apostrophe(self):
+        """@satisfies SRS-833"""
+        specs = build_language_specs()
+        assert specs["verilog"].string_delimiters == ('"',)  # nosec B101
+        assert specs["systemverilog"].string_delimiters == ('"',)  # nosec B101
+
+    def test_hdl_keyword_block_ends_and_nesting(self, tmp_path):
+        """@satisfies SRS-834"""
+        sv_file = tmp_path / "blocks.sv"
+        sv_file.write_text(
+            "package my_pkg;\n"
+            "  typedef class fwd_cls;\n"
+            "  class my_cls;\n"
+            "    extern function void ext_fn();\n"
+            "    function automatic int add(input int a, input int b);\n"
+            "      begin\n"
+            "        if (a > 0) begin\n"
+            "          return a + b;\n"
+            "        end\n"
+            "      end\n"
+            "    endfunction\n"
+            "    task automatic run_it();\n"
+            "      // endtask inside comment must be ignored\n"
+            '      $display("endtask inside string must be ignored");\n'
+            "    endtask\n"
+            "  endclass\n"
+            "endpackage\n"
+            "interface bus_if;\n"
+            "  logic sig;\n"
+            "endinterface\n"
+            "module top;\n"
+            "  generate\n"
+            "    if (1'b1) begin : g_blk\n"
+            "      wire w = 1'b0;\n"
+            "    end\n"
+            "  endgenerate\n"
+            "endmodule\n",
+            encoding="utf-8",
+        )
+        analyzer = SourceAnalyzer()
+        elems = analyzer.analyze(str(sv_file), "systemverilog")
+        analyzer.enrich(elems, "systemverilog", str(sv_file))
+        by_name = {e.name: (e.line_start, e.line_end) for e in elems if e.name}
+        assert by_name["my_pkg"] == (1, 17)  # nosec B101
+        assert by_name["my_cls"] == (3, 16)  # nosec B101
+        assert by_name["add"] == (5, 11)  # nosec B101
+        assert by_name["run_it"] == (12, 15)  # nosec B101
+        assert by_name["bus_if"] == (18, 20)  # nosec B101
+        assert by_name["top"] == (21, 27)  # nosec B101
+
+    def test_literal_apostrophes_do_not_obscure_doxygen_satisfies_or_compression(self, tmp_path):
+        """@satisfies SRS-833, SRS-836"""
+        from usereq.compress import compress_source
+        from usereq.doxygen_parser import DOXYGEN_TAGS
+        from usereq.generate_markdown import extract_satisfies_by_owner
+
+        # Canonical 18 Doxygen tags remain untouched
+        assert len(DOXYGEN_TAGS) == 18  # nosec B101
+        assert "satisfies" in DOXYGEN_TAGS  # nosec B101
+        assert "clock" not in DOXYGEN_TAGS  # nosec B101
+
+        sv_code = (
+            "/// @brief Resettable register.\n"
+            "/// @satisfies SRS-833\n"
+            "module reg_unit (\n"
+            "    input  logic       clk,   ///< @brief Clock input.\n"
+            "    input  logic       rst_n, //!< @brief Active-low reset.\n"
+            "    output logic [7:0] q      /**< @brief Registered value. */\n"
+            ");\n"
+            "    always_ff @(posedge clk or negedge rst_n) begin\n"
+            "        if (!rst_n) q <= '0; // @satisfies SRS-831\n"
+            "        else q <= logic'(1'b1) ? 8'hFF : 1'b0; // @satisfies SRS-832\n"
+            "    end\n"
+            "endmodule\n"
+        )
+        sv_path = tmp_path / "reg_unit.sv"
+        sv_path.write_text(sv_code, encoding="utf-8")
+
+        analyzer = SourceAnalyzer()
+        elems = analyzer.analyze(str(sv_path), "systemverilog")
+        analyzer.enrich(elems, "systemverilog", str(sv_path))
+        mod = [e for e in elems if e.element_type == ElementType.MODULE][0]
+        assert mod.doxygen_fields.get("brief") == ["Resettable register."]  # nosec B101
+        assert mod.doxygen_fields.get("satisfies") == ["SRS-833"]  # nosec B101
+
+        # Verify postfix ///< comment is preserved as inline comment element
+        inline_comments = [e.extract for e in elems if e.element_type == ElementType.COMMENT_SINGLE and e.name == "inline"]
+        assert any("///< @brief Clock input." in c for c in inline_comments)  # nosec B101
+        assert any("//!< @brief Active-low reset." in c for c in inline_comments)  # nosec B101
+        assert any("// @satisfies SRS-831" in c for c in inline_comments)  # nosec B101
+        assert any("// @satisfies SRS-832" in c for c in inline_comments)  # nosec B101
+
+        # Verify extract_satisfies_by_owner finds all 3 SRS tags despite apostrophes
+        file_entries, sym_entries = extract_satisfies_by_owner(sv_code, "systemverilog", elems)
+        all_ids = {rid for _, rids in file_entries for rid in rids}
+        all_ids.update(rid for rids in sym_entries.values() for rid in rids)
+        assert {"SRS-831", "SRS-832", "SRS-833"}.issubset(all_ids)  # nosec B101
+
+        # Verify compress_source strips inline comments after apostrophe literals
+        compressed = compress_source(sv_code, "systemverilog")
+        assert "SRS-831" not in compressed  # nosec B101
+        assert "SRS-832" not in compressed  # nosec B101
+        assert "Clock input" not in compressed  # nosec B101
+        assert "8'hFF" in compressed  # nosec B101
+        assert "1'b0" in compressed  # nosec B101
+        assert "'0" in compressed  # nosec B101
+

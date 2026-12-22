@@ -26,8 +26,12 @@ EXT_LANG_MAP = {
     ".kt": "kotlin", ".scala": "scala", ".lua": "lua", ".sh": "shell",
     ".pl": "perl", ".pm": "perl", ".hs": "haskell", ".zig": "zig",
     ".ex": "elixir", ".exs": "elixir", ".cs": "csharp",
+    ".v": "verilog", ".vh": "verilog",
+    ".sv": "systemverilog", ".svh": "systemverilog", ".sva": "systemverilog",
 }
-"""! @brief Extension-to-language normalization map for compression input."""
+"""! @brief Extension-to-language normalization map for compression input.
+@satisfies SRS-131, SRS-833
+"""
 
 # Languages where indentation is semantically significant
 INDENT_SIGNIFICANT = {"python", "haskell", "elixir"}

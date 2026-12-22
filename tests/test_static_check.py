@@ -1076,8 +1076,8 @@ class TestParseEnableStaticCheck(unittest.TestCase):
             parse_enable_static_check("C=Command")
         self.assertEqual(ctx.exception.code, 1)
 
-    def test_all_20_languages_recognized(self) -> None:
-        """All 20 canonical languages from SRS-249 are recognized."""
+    def test_all_22_languages_recognized(self) -> None:
+        """All 22 canonical languages from SRS-249 are recognized."""
         canonical_langs = {
             "Python",
             "C",
@@ -1099,9 +1099,17 @@ class TestParseEnableStaticCheck(unittest.TestCase):
             "Haskell",
             "Zig",
             "Elixir",
+            "Verilog",
+            "SystemVerilog",
         }
         recognized = set(STATIC_CHECK_LANG_CANONICAL.values())
         self.assertEqual(recognized, canonical_langs)
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("verilog"), "Verilog")
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("vlog"), "Verilog")
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("systemverilog"), "SystemVerilog")
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("sv"), "SystemVerilog")
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("system-verilog"), "SystemVerilog")
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("system_verilog"), "SystemVerilog")
 
 
 # ---------------------------------------------------------------------------
@@ -1112,7 +1120,7 @@ class TestParseEnableStaticCheck(unittest.TestCase):
 class TestStaticCheckExtToLang(unittest.TestCase):
     """!
     @brief Tests for STATIC_CHECK_EXT_TO_LANG mapping (SRS-259, SRS-262).
-    @details Verifies extension-to-language mapping for all 20 SRS-131 languages.
+    @details Verifies extension-to-language mapping for all 22 SRS-131 languages.
     """
 
     def test_py_maps_to_python(self) -> None:
@@ -1154,12 +1162,20 @@ class TestStaticCheckExtToLang(unittest.TestCase):
     def test_sh_maps_to_shell(self) -> None:
         self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".sh"), "Shell")
 
+    def test_hdl_extensions_map_correctly(self) -> None:
+        """@satisfies SRS-259, SRS-831, SRS-832"""
+        self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".v"), "Verilog")
+        self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".vh"), "Verilog")
+        self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".sv"), "SystemVerilog")
+        self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".svh"), "SystemVerilog")
+        self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".sva"), "SystemVerilog")
+
     def test_unknown_ext_returns_none(self) -> None:
         self.assertIsNone(STATIC_CHECK_EXT_TO_LANG.get(".xyz"))
 
-    def test_covers_21_extensions(self) -> None:
-        """All 33 canonical language extensions (including headers, TSX/JSX, CJS/MTS/CTS, EXS, PM) are mapped."""
-        self.assertEqual(len(STATIC_CHECK_EXT_TO_LANG), 33)
+    def test_covers_38_extensions(self) -> None:
+        """All 38 canonical language extensions (including headers, TSX/JSX, CJS/MTS/CTS, EXS, PM, Verilog/SV) are mapped."""
+        self.assertEqual(len(STATIC_CHECK_EXT_TO_LANG), 38)
 
 
 # ---------------------------------------------------------------------------
@@ -4209,15 +4225,15 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
 class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
     """!
-    @brief Tests for the default static-check configuration resolution (SRS-424..SRS-426, SRS-618..SRS-620, SRS-631, SRS-429).
-    @details Verifies the trace-derived defaults for the 20 canonical languages (C, C++,
+    @brief Tests for the default static-check configuration resolution (SRS-424..SRS-426, SRS-618..SRS-620, SRS-631, SRS-831, SRS-832, SRS-429).
+    @details Verifies the trace-derived defaults for the 22 canonical languages (C, C++,
     C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua,
-    Shell, Perl, Haskell, Zig, Elixir, Python) and that a present `"static-check"` entry,
-    including an empty object, suppresses the defaults.
+    Shell, Perl, Haskell, Zig, Elixir, Python, Verilog, SystemVerilog) and that a present
+    `"static-check"` entry, including an empty object, suppresses the defaults.
     """
 
     def test_defaults_when_no_entry(self) -> None:
-        """SRS-424..SRS-426, SRS-618..SRS-620, SRS-631: missing file or key resolves to the default set."""
+        """SRS-424..SRS-426, SRS-618..SRS-620, SRS-631, SRS-831, SRS-832: missing file or key resolves to the default set."""
         from usereq import cli
 
         sc = cli.load_static_check_from_config(self.default_project)
@@ -4227,7 +4243,22 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 "C", "C++", "C#", "Rust", "JavaScript", "TypeScript",
                 "Java", "Go", "Ruby", "PHP", "Swift", "Kotlin", "Scala",
                 "Lua", "Shell", "Perl", "Haskell", "Zig", "Elixir", "Python",
+                "Verilog", "SystemVerilog",
             },
+        )
+        self.assertEqual(
+            sc["Verilog"]["checkers"],
+            [
+                {"module": "Command", "cmd": "verilator", "params": ["--lint-only", "-Wall"]},
+                {"module": "Command", "cmd": "verible-verilog-lint", "params": ["--rules_config_search"]},
+            ],
+        )
+        self.assertEqual(
+            sc["SystemVerilog"]["checkers"],
+            [
+                {"module": "Command", "cmd": "verilator", "params": ["--lint-only", "-Wall", "--sv"]},
+                {"module": "Command", "cmd": "verible-verilog-lint", "params": ["--rules_config_search"]},
+            ],
         )
         self.assertEqual(
             sc["C"]["checkers"],
@@ -4525,7 +4556,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         sc = cli.load_static_check_from_config(self.default_project)
         self.assertEqual(
             sum(len(obj["checkers"]) for obj in sc.values()),
-            4 + 4 + 2 + 3 + 2 + 2 + 14,
+            4 + 4 + 2 + 3 + 2 + 2 + 2 + 2 + 14,
         )
         for lang, obj in sc.items():
             for entry in obj["checkers"]:
@@ -4599,7 +4630,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         self.assertEqual(ctx.exception.code, 11)
 
     def test_disable_language_persists_disabled_empty_object(self) -> None:
-        """SRS-414/SRS-424/SRS-770/SRS-781: bare LANG disable persists disabled Python alongside all 20 languages."""
+        """SRS-414/SRS-424/SRS-770/SRS-781: bare LANG disable persists disabled Python alongside all 22 languages."""
         from usereq import cli
 
         self.write_project_config(

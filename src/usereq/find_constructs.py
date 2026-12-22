@@ -38,7 +38,12 @@ LANGUAGE_TAGS = {
     "zig": {"FUNCTION", "STRUCT", "ENUM", "UNION", "CONSTANT", "VARIABLE", "IMPORT"},
     "elixir": {"MODULE", "FUNCTION", "PROTOCOL", "IMPL", "STRUCT", "IMPORT"},
     "csharp": {"CLASS", "INTERFACE", "STRUCT", "ENUM", "NAMESPACE", "FUNCTION", "PROPERTY", "IMPORT", "DECORATOR", "CONSTANT"},
+    "verilog": {"MODULE", "FUNCTION", "TASK", "CONSTANT", "MACRO", "IMPORT"},
+    "systemverilog": {"MODULE", "INTERFACE", "PACKAGE", "CLASS", "FUNCTION", "TASK", "TYPEDEF", "CONSTANT", "MACRO", "IMPORT"},
 }
+"""! @brief Language-specific supported construct TAG identifiers.
+@satisfies SRS-834
+"""
 
 
 def format_available_tags() -> str:

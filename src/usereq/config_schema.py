@@ -110,6 +110,8 @@ STATIC_CHECK_LANGUAGES = (
     "Haskell",
     "Zig",
     "Elixir",
+    "Verilog",
+    "SystemVerilog",
 )
 """! @brief Canonical static-check language keys usable as `static-check` map keys (SRS-249, SRS-540)."""
 

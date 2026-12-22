@@ -139,14 +139,22 @@ STATIC_CHECK_LANG_CANONICAL: dict[str, str] = {
     "haskell": "Haskell",
     "zig": "Zig",
     "elixir": "Elixir",
+    "verilog": "Verilog",
+    "vlog": "Verilog",
+    "systemverilog": "SystemVerilog",
+    "sv": "SystemVerilog",
+    "system-verilog": "SystemVerilog",
+    "system_verilog": "SystemVerilog",
 }
 """!
 @brief Maps lowercase language identifiers (including aliases) to canonical language names.
-@details Covers all 20 languages from SRS-249 plus common aliases (cpp, csharp, js, ts, sh).
+@details Covers all 22 languages from SRS-249 plus common aliases (cpp, csharp, js, ts, sh,
+  vlog, sv, system-verilog, system_verilog).
   Canonical names: Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby,
-  PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir.
+  PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir, Verilog, SystemVerilog.
   Lookup MUST be performed on `value.strip().lower()` of the user-supplied language token.
 @see SRS-258, SRS-249
+@satisfies SRS-249, SRS-258
 """
 
 STATIC_CHECK_EXT_TO_LANG: dict[str, str] = {
@@ -183,12 +191,18 @@ STATIC_CHECK_EXT_TO_LANG: dict[str, str] = {
     ".zig": "Zig",
     ".ex": "Elixir",
     ".exs": "Elixir",
+    ".v": "Verilog",
+    ".vh": "Verilog",
+    ".sv": "SystemVerilog",
+    ".svh": "SystemVerilog",
+    ".sva": "SystemVerilog",
 }
 """!
 @brief Maps file extensions (lowercase, dot-prefixed) to canonical language names.
-@details Uses the extension set defined by SRS-131 language coverage, including both `.js` and `.mjs` for JavaScript.
+@details Uses the extension set defined by SRS-131 language coverage, including both `.js` and `.mjs` for JavaScript, `.v`/`.vh` for Verilog, and `.sv`/`.svh`/`.sva` for SystemVerilog.
   Lookup MUST be performed on `Path(filepath).suffix.lower()`.
 @see SRS-259, SRS-131
+@satisfies SRS-259, SRS-131
 """
 
 #: Canonical module names (lowercase -> display form).

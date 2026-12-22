@@ -18,7 +18,9 @@
     "Scala",
     "Shell",
     "Swift",
+    "SystemVerilog",
     "TypeScript",
+    "Verilog",
     "Zig"
   ],
   "checkers": {
@@ -365,6 +367,24 @@
         ]
       }
     ],
+    "SystemVerilog": [
+      {
+        "module": "Command",
+        "cmd": "verilator",
+        "params": [
+          "--lint-only",
+          "-Wall",
+          "--sv"
+        ]
+      },
+      {
+        "module": "Command",
+        "cmd": "verible-verilog-lint",
+        "params": [
+          "--rules_config_search"
+        ]
+      }
+    ],
     "TypeScript": [
       {
         "module": "Command",
@@ -401,6 +421,23 @@
           "--skipLibCheck"
         ],
         "scan-by-config": true
+      }
+    ],
+    "Verilog": [
+      {
+        "module": "Command",
+        "cmd": "verilator",
+        "params": [
+          "--lint-only",
+          "-Wall"
+        ]
+      },
+      {
+        "module": "Command",
+        "cmd": "verible-verilog-lint",
+        "params": [
+          "--rules_config_search"
+        ]
       }
     ],
     "Zig": [

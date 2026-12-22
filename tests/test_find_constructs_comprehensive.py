@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """! @brief Comprehensive unit tests for find_constructs covering all language-construct combinations.
-@details Validates extraction of all construct types for all 20 supported languages using fixture files.
+@details Validates extraction of all construct types for all 22 supported languages using fixture files.
 Tests verify that find_constructs_in_files() correctly identifies and extracts constructs matching
 the tag filter and regex pattern for each language-construct combination defined in FND-002.
 """
@@ -291,6 +291,26 @@ EXPECTED_CONSTRUCTS: dict[str, dict[str, set[str]]] = {
         "DECORATOR": {"Serializable", "Obsolete", "Route"},
         "CONSTANT": {"MaxSize", "ApiUrl", "Version"},
     },
+    "verilog": {
+        "MODULE": {"fixture_verilog", "passthrough_v", "inverter_v"},
+        "FUNCTION": {"inc_val", "dec_val", "mask_byte"},
+        "TASK": {"reset_task", "set_max_task", "step_up_task"},
+        "CONSTANT": {"WIDTH_P", "RESET_VAL", "MAX_VAL"},
+        "MACRO": {"WIDTH_ONE", "WIDTH_BYTE", "MASK_BYTE"},
+        "IMPORT": {'"hdr_alpha.vh"', '"hdr_beta.vh"'},
+    },
+    "systemverilog": {
+        "MODULE": {"counter_sv", "pass_sv", "inv_sv"},
+        "INTERFACE": {"if_alpha", "if_beta", "if_gamma"},
+        "PACKAGE": {"pkg_alpha", "pkg_beta", "pkg_gamma"},
+        "CLASS": {"cls_alpha", "cls_beta", "cls_gamma"},
+        "FUNCTION": {"fn_inc", "fn_dec", "fn_is_zero"},
+        "TASK": {"tk_nop", "tk_clear", "tk_inc"},
+        "TYPEDEF": {"byte_t", "half_t", "word_t"},
+        "CONSTANT": {"PKG_WIDTH", "PKG_DEPTH", "PKG_MASK"},
+        "MACRO": {"SV_W_BIT", "SV_W_BYTE", "SV_RESET_VAL"},
+        "IMPORT": {'"sv_alpha.svh"', "pkg_alpha::*"},
+    },
 }
 
 
@@ -333,12 +353,14 @@ class TestFindConstructsComprehensive:
             "zig": "zig",
             "elixir": "ex",
             "csharp": "cs",
+            "verilog": "v",
+            "systemverilog": "sv",
         }
         ext = extension_map[language]
         return fixtures_dir / f"fixture_{language}.{ext}"
 
     def test_language_tags_coverage(self):
-        """! @brief Verify EXPECTED_CONSTRUCTS covers all 20 supported languages."""
+        """! @brief Verify EXPECTED_CONSTRUCTS covers all 22 supported languages."""
         required_languages = set(LANGUAGE_TAGS.keys())
         covered_languages = set(EXPECTED_CONSTRUCTS.keys())
         assert required_languages == covered_languages, (  # nosec B101

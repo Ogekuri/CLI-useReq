@@ -5062,13 +5062,20 @@ SUPPORTED_EXTENSIONS = frozenset(
         ".rs",
         ".scala",
         ".sh",
+        ".sv",
+        ".sva",
+        ".svh",
         ".swift",
         ".ts",
         ".tsx",
+        ".v",
+        ".vh",
         ".zig",
     }
 )
-"""File extensions considered during source directory scanning."""
+"""File extensions considered during source directory scanning.
+@satisfies SRS-131, SRS-831, SRS-832
+"""
 
 EMPTY_REFERENCES_DIRECTIVE = (
     "[STATUS]: NO_SOURCE_CODE_DETECTED\n"

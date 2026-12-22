@@ -59,8 +59,15 @@ EXT_LANG_MAP = {
     ".ex": "elixir",
     ".exs": "elixir",
     ".cs": "csharp",
+    ".v": "verilog",
+    ".vh": "verilog",
+    ".sv": "systemverilog",
+    ".svh": "systemverilog",
+    ".sva": "systemverilog",
 }
-"""! @brief Extension-to-language normalization map for markdown generation."""
+"""! @brief Extension-to-language normalization map for markdown generation.
+@satisfies SRS-131, SRS-833
+"""
 
 
 def detect_language(filepath: str) -> str | None:

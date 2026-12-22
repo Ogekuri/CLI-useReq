@@ -50,6 +50,8 @@ class ElementType(Enum):
     PROPERTY = auto()
     SIGNAL = auto()
     TYPEDEF = auto()
+    PACKAGE = auto()
+    TASK = auto()
 
 
 @dataclass
@@ -110,6 +112,8 @@ class SourceElement:
             ElementType.PROPERTY: "PROPERTY",
             ElementType.SIGNAL: "SIGNAL",
             ElementType.TYPEDEF: "TYPEDEF",
+            ElementType.PACKAGE: "PACKAGE",
+            ElementType.TASK: "TASK",
         }
         return labels.get(self.element_type, "UNKNOWN")
 
@@ -676,6 +680,74 @@ def build_language_specs() -> dict:
     )
     specs["cs"] = specs["csharp"]
 
+    # ── Verilog (IEEE 1364) ────────────────────────────────────────────
+    specs["verilog"] = LanguageSpec(
+        name="Verilog",
+        single_comment="//",
+        multi_comment_start="/*",
+        multi_comment_end="*/",
+        string_delimiters=('"',),
+        patterns=[
+            (ElementType.MODULE, re.compile(
+                r"^(\s*(?:macromodule|module)\s+(\w+)\b)")),
+            (ElementType.FUNCTION, re.compile(
+                r"^(\s*function\s+(?:automatic\s+)?"
+                r"(?:\w+(?:::\w+)*\s+)?"
+                r"(?:(?:signed|unsigned)\s+)?"
+                r"(?:\[[^\]]+\]\s*)?(\w+)\s*(?:[;(]|$))")),
+            (ElementType.TASK, re.compile(
+                r"^(\s*task\s+(?:automatic\s+)?(\w+)\b)")),
+            (ElementType.CONSTANT, re.compile(
+                r"^(\s*(?:parameter|localparam)\s+"
+                r"(?:\w+(?:::\w+)*\s+)?"
+                r"(?:(?:signed|unsigned)\s+)?"
+                r"(?:\[[^\]]+\]\s*)?(\w+)\s*(?:[=,;)])?)")),
+            (ElementType.MACRO, re.compile(
+                r"^(\s*`define\s+(\w+)\b)")),
+            (ElementType.IMPORT, re.compile(
+                r"^(\s*`include\s+(.+?)\s*$)")),
+        ],
+    )
+
+    # ── SystemVerilog (IEEE 1800) ──────────────────────────────────────
+    specs["systemverilog"] = LanguageSpec(
+        name="SystemVerilog",
+        single_comment="//",
+        multi_comment_start="/*",
+        multi_comment_end="*/",
+        string_delimiters=('"',),
+        patterns=[
+            (ElementType.MODULE, re.compile(
+                r"^(\s*(?:macromodule|module)\s+(\w+)\b)")),
+            (ElementType.INTERFACE, re.compile(
+                r"^(\s*(?:virtual\s+)?interface\s+(?!class\b)(\w+)\b)")),
+            (ElementType.PACKAGE, re.compile(
+                r"^(\s*package\s+(\w+)\b)")),
+            (ElementType.CLASS, re.compile(
+                r"^(\s*(?:virtual\s+|interface\s+)?class\s+(\w+)\b)")),
+            (ElementType.FUNCTION, re.compile(
+                r"^(\s*(?:(?:virtual|static|protected|local|pure)\s+)*function\s+"
+                r"(?:(?:automatic|static)\s+)?"
+                r"(?:\w+(?:::\w+)*\s+)?"
+                r"(?:(?:signed|unsigned)\s+)?"
+                r"(?:\[[^\]]+\]\s*)?(\w+)\s*(?:[;(]|$))")),
+            (ElementType.TASK, re.compile(
+                r"^(\s*(?:(?:virtual|static|protected|local|pure)\s+)*task\s+"
+                r"(?:(?:automatic|static)\s+)?(\w+)\b)")),
+            (ElementType.TYPEDEF, re.compile(
+                r"^(\s*typedef\s+.+?\b(\w+)\s*(?:\[[^\]]*\])*\s*;)")),
+            (ElementType.CONSTANT, re.compile(
+                r"^(\s*(?:parameter|localparam)\s+(?:type\s+)?"
+                r"(?:\w+(?:::\w+)*\s+)?"
+                r"(?:(?:signed|unsigned)\s+)?"
+                r"(?:\[[^\]]+\]\s*)?(\w+)\b)")),
+            (ElementType.MACRO, re.compile(
+                r"^(\s*`define\s+(\w+)\b)")),
+            (ElementType.IMPORT, re.compile(
+                r"^(\s*(?:import\s+([\w:]+(?:::\*)?)\s*;|`include\s+(.+?)\s*$))")),
+        ],
+    )
+
     # Common aliases
     specs["js"] = specs["javascript"]
     specs["ts"] = specs["typescript"]
@@ -691,6 +763,11 @@ def build_language_specs() -> dict:
     specs["ex"] = specs["elixir"]
     specs["exs"] = specs["elixir"]
     specs["pl"] = specs["perl"]
+    specs["v"] = specs["verilog"]
+    specs["vh"] = specs["verilog"]
+    specs["sv"] = specs["systemverilog"]
+    specs["svh"] = specs["systemverilog"]
+    specs["sva"] = specs["systemverilog"]
 
     return specs
 
@@ -1118,6 +1195,10 @@ class SourceAnalyzer:
                 return start_idx + 1
             return end
 
+        # Verilog / SystemVerilog: keyword-delimited HDL blocks (SRS-833, SRS-834)
+        if language in ("verilog", "v", "vh", "systemverilog", "sv", "svh", "sva"):
+            return self._find_hdl_block_end(lines, start_idx, first_line, max_scan)
+
         # Ruby / Elixir / Lua: keyword `end`
         if language in ("ruby", "rb", "elixir", "ex", "exs", "lua"):
             # Elixir single-line `def foo(...), do: ...` ends on the same line
@@ -1151,6 +1232,138 @@ class SourceAnalyzer:
                 end += 1
             return end
 
+        return start_idx + 1
+
+    def _strip_hdl_line_for_keywords(
+        self, line: str, in_block_comment: bool
+    ) -> tuple[str, bool]:
+        """!
+        @brief Strip `//`, `/* ... */` comments and double-quoted strings from an HDL line.
+        @details Deliberately does NOT treat apostrophes `'` as string delimiters so
+          Verilog/SystemVerilog numeric literals (`1'b0`, `8'hFF`, `'0`) and casts
+          (`type'(expr)`) never obscure keywords or comments (SRS-833, SRS-834).
+        @param line Raw source line without trailing newline.
+        @param in_block_comment Whether a `/*` block comment is open entering this line.
+        @return Tuple `(code_only_text, next_in_block_comment)`.
+        @satisfies SRS-833, SRS-834
+        """
+        out: list[str] = []
+        i = 0
+        n = len(line)
+        in_str = False
+        while i < n:
+            if in_block_comment:
+                if line[i : i + 2] == "*/":
+                    in_block_comment = False
+                    i += 2
+                    out.append(" ")
+                    continue
+                i += 1
+                continue
+            if in_str:
+                if line[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if line[i] == '"':
+                    in_str = False
+                    out.append(" ")
+                i += 1
+                continue
+            if line[i : i + 2] == "//":
+                break
+            if line[i : i + 2] == "/*":
+                in_block_comment = True
+                i += 2
+                out.append(" ")
+                continue
+            if line[i] == '"':
+                in_str = True
+                out.append(" ")
+                i += 1
+                continue
+            out.append(line[i])
+            i += 1
+        return "".join(out), in_block_comment
+
+    def _find_hdl_block_end(
+        self, lines: list, start_idx: int, first_line: str, max_scan: int
+    ) -> int:
+        """!
+        @brief Find the closing line of a Verilog/SystemVerilog keyword-delimited block.
+        @details Tracks nesting for `module`/`macromodule`..`endmodule`,
+          `interface`..`endinterface`, `package`..`endpackage`, `class`..`endclass`,
+          `function`..`endfunction`, `task`..`endtask`, `generate`..`endgenerate`, and
+          `begin`..`end` while ignoring `//` and `/* ... */` comments and double-quoted
+          strings (leaving apostrophes `'` unquoted per SRS-833). Forward declarations
+          (`extern function`/`extern task`, `pure virtual`, `typedef class`) terminate on
+          their declaration line.
+        @param lines List of all file lines.
+        @param start_idx 0-based index of the block header line.
+        @param first_line Content of the block header line.
+        @param max_scan Maximum lines to scan.
+        @return 1-based line number of the block end.
+        @satisfies SRS-833, SRS-834
+        """
+        header_code, _ = self._strip_hdl_line_for_keywords(
+            first_line.rstrip("\n\r"), False
+        )
+        # Forward declarations have no closing end* keyword.
+        if re.search(r"\b(?:extern|pure\s+virtual)\s+(?:function|task)\b", header_code):
+            return start_idx + 1
+        if re.search(r"\btypedef\s+(?:interface\s+)?class\b", header_code):
+            return start_idx + 1
+
+        pairs = (
+            (r"class", r"endclass"),
+            (r"macromodule|module", r"endmodule"),
+            (r"interface", r"endinterface"),
+            (r"package", r"endpackage"),
+            (r"function", r"endfunction"),
+            (r"task", r"endtask"),
+            (r"generate", r"endgenerate"),
+            (r"begin", r"end"),
+        )
+        chosen: tuple[str, str] | None = None
+        for open_pat, close_pat in pairs:
+            if re.search(rf"(?<![.\w`$])(?:{open_pat})(?![\w$])", header_code):
+                chosen = (open_pat, close_pat)
+                break
+        if chosen is None:
+            return start_idx + 1
+
+        open_re = re.compile(rf"(?<![.\w`$])(?:{chosen[0]})(?![\w$])")
+        close_re = re.compile(rf"(?<![.\w`$])(?:{chosen[1]})(?![\w$])")
+        fwd_decl_re = re.compile(
+            r"\b(?:extern|pure\s+virtual)\s+(?:function|task)\b"
+            r"|\btypedef\s+(?:interface\s+)?class\b"
+        )
+        depth = 0
+        found_open = False
+        in_block_comment = False
+        limit = min(len(lines), start_idx + max_scan)
+        for idx in range(start_idx, limit):
+            code, in_block_comment = self._strip_hdl_line_for_keywords(
+                lines[idx].rstrip("\n\r"), in_block_comment
+            )
+            if not code.strip():
+                continue
+            # Ignore nested forward declarations that carry no end* terminator.
+            if idx > start_idx and chosen[0] in ("function", "task", "class") and fwd_decl_re.search(code):
+                continue
+            events: list[tuple[int, int]] = []
+            for m in open_re.finditer(code):
+                events.append((m.start(), 1))
+            for m in close_re.finditer(code):
+                events.append((m.start(), -1))
+            events.sort(key=lambda item: item[0])
+            for _pos, delta in events:
+                if delta > 0:
+                    depth += 1
+                    found_open = True
+                elif found_open:
+                    depth -= 1
+                    if depth <= 0:
+                        return idx + 1
         return start_idx + 1
 
     # ── Enrichment methods for LLM-optimized output ───────────────────
@@ -1783,6 +1996,8 @@ def _md_kind(elem) -> str:
         ElementType.EXTENSION: "ext",
         ElementType.PROTOCOL: "proto",
         ElementType.NAMESPACE: "ns",
+        ElementType.PACKAGE: "pkg",
+        ElementType.TASK: "task",
     }
     return mapping.get(elem.element_type, "unk")
 

@@ -108,6 +108,27 @@ class TestSrsDeterministicTools:
         assert not any(p.endswith("Google_C++_Style_Guide.md") for p in payload["guidelines_files"])  # nosec B101
         assert (proj / ".usereq.conf").read_text(encoding="utf-8") == conf_before  # nosec B101
 
+    def test_context_maps_verilog_and_systemverilog_guideline(self, tmp_path: Path, capsys) -> None:
+        """! @brief SRS-835/SRS-836: context --json maps both verilog and systemverilog to Google_Verilog_Style_Guide.md."""
+        for ext, expected_lang in ((".v", "verilog"), (".sv", "systemverilog")):
+            proj = tmp_path / f"hdl_{expected_lang}"
+            (proj / "src").mkdir(parents=True)
+            (proj / "tests").mkdir(parents=True)
+            (proj / "usereq" / "docs").mkdir(parents=True)
+            (proj / ".usereq.conf").write_text(
+                json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+                encoding="utf-8",
+            )
+            (proj / "src" / f"top{ext}").write_text("module top; endmodule\n", encoding="utf-8")
+            with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+                rc = cli.main(["context", "--prj-base", str(proj), "--json"])
+            assert rc == 0  # nosec B101
+            payload = json.loads(capsys.readouterr().out)
+            assert expected_lang in payload["languages"]  # nosec B101
+            assert any(
+                p.endswith("Google_Verilog_Style_Guide.md") for p in payload["guidelines_files"]
+            )  # nosec B101
+
     def test_init_project_bootstraps_sparse_config_and_template(self, tmp_path: Path) -> None:
         """!
         @brief SRS-804: init creates minimal .usereq.conf and seeds REQUIREMENTS.md when absent.

@@ -861,6 +861,29 @@ class TestPackagedGuidelinesDistribution(unittest.TestCase):
     RUST_STYLE_GUIDE_FILENAME = "Google_Rust_Style_Guide.md"
     """Bare file name of the packaged Google Rust Style Guide (SRS-746)."""
 
+    VERILOG_STYLE_GUIDE_FILENAME = "Google_Verilog_Style_Guide.md"
+    """Bare file name of the packaged Google Verilog & SystemVerilog Style Guide (SRS-835)."""
+
+    def test_verilog_style_guide_is_packaged(self) -> None:
+        """SRS-835/SRS-836: Google_Verilog_Style_Guide.md ships as a packaged guideline."""
+        guide = cli.RESOURCE_ROOT / "guidelines" / self.VERILOG_STYLE_GUIDE_FILENAME
+        self.assertTrue(guide.is_file())
+        self.assertFalse(guide.name.startswith("."))
+        self.assertGreater(guide.stat().st_size, 0)
+        head = guide.read_text(encoding="utf-8")[:500]
+        self.assertIn("# Google Verilog & SystemVerilog Style Guide", head)
+        self.assertIn("lowRISC Verilog", head)
+        self.assertIn("Apache-2.0", head)
+
+    def test_verilog_style_guide_is_enumerated(self) -> None:
+        """SRS-835/SRS-836: the Verilog guide enters the %%GUIDELINES_FILES%% pipeline."""
+        guide = cli.RESOURCE_ROOT / "guidelines" / self.VERILOG_STYLE_GUIDE_FILENAME
+        names = cli.generate_guidelines_file_names()
+        file_list = cli.generate_guidelines_file_list()
+        expected_entry = f"`{cli.format_home_relative_path(guide)}`"
+        self.assertIn(self.VERILOG_STYLE_GUIDE_FILENAME, names)
+        self.assertIn(expected_entry, file_list)
+
     def test_rust_style_guide_is_packaged(self) -> None:
         """SRS-746: Google_Rust_Style_Guide.md ships as a packaged guideline.
 
@@ -3034,7 +3057,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.config_path.write_text(json.dumps(payload), encoding="utf-8")
 
     def test_enable_static_check_config_only(self) -> None:
-        """SRS-248/SRS-415/SRS-770: enable merges onto defaults, persists all 20 languages and project defaults, and installs nothing."""
+        """SRS-248/SRS-415/SRS-770: enable merges onto defaults, persists all 22 languages and project defaults, and installs nothing."""
         with patch("shutil.which", side_effect=_which_resolves("mypy")):
             rc = self.run_cli(
                 self.base_argv + ["--enable-static-check", "Python=Command,mypy,--strict"]
@@ -3081,7 +3104,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertFalse(self.global_config.exists())
 
     def test_disable_static_check_exact_entry(self) -> None:
-        """SRS-414/SRS-770: SPEC form removes only the identity-matching entry and persists all 20 languages."""
+        """SRS-414/SRS-770: SPEC form removes only the identity-matching entry and persists all 22 languages."""
         rc = self.run_cli(
             self.base_argv
             + ["--disable-static-check", "Python=Command,pyright,--outputjson"]
@@ -3119,7 +3142,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertIn("unknown static-check language", mock_stderr.getvalue())
 
     def test_reset_static_check_resets_all_languages_and_preserves_other_keys(self) -> None:
-        """SRS-741..SRS-745: --reset-static-check resets all 20 languages to defaults and preserves unrelated/unknown keys."""
+        """SRS-741..SRS-745: --reset-static-check resets all 22 languages to defaults and preserves unrelated/unknown keys."""
         custom_python = [{"module": "Command", "cmd": "custom-lint"}]
         custom_java = [{"module": "Command", "cmd": "custom-java-lint"}]
         self._seed_static_check(
@@ -3153,7 +3176,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertEqual(config["static-check"], cli.default_static_check_map())
 
     def test_reset_static_check_replaces_empty_object_with_defaults(self) -> None:
-        """SRS-742/SRS-744/SRS-745: resetting an empty static-check object persists all 20 default languages."""
+        """SRS-742/SRS-744/SRS-745: resetting an empty static-check object persists all 22 default languages."""
         self._seed_static_check({})
         rc = self.run_cli(self.base_argv + ["--reset-static-check"])
         self.assertEqual(rc, 0)
@@ -3774,7 +3797,7 @@ class TestAuditCommand(HomeIsolatedTestCase):
     def test_audit_loads_defaults_when_key_absent(self) -> None:
         """SRS-623/SRS-675: absent "static-check" key resolves the SRS-424 default entries.
 
-        expected_output: the audit table contains the 31 default Command rows for all 20
+        expected_output: the audit table contains the 35 default Command rows for all 22
         canonical languages regardless of local binary availability, each rendered as the
         complete `cmd`-with-`params` command per the updated SRS-627 rendering, including
         the Python `pyright --outputjson` and `ruff check --output-format concise
@@ -3786,8 +3809,12 @@ class TestAuditCommand(HomeIsolatedTestCase):
         # Assert: exit 0 and the expected default Command rows are present.
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
-        self.assertEqual(len(rows) - 1, 31)
+        self.assertEqual(len(rows) - 1, 35)
         pairs = [row[:2] for row in rows]
+        self.assertIn(["Verilog", "verilator --lint-only -Wall"], pairs)
+        self.assertIn(["Verilog", "verible-verilog-lint --rules_config_search"], pairs)
+        self.assertIn(["SystemVerilog", "verilator --lint-only -Wall --sv"], pairs)
+        self.assertIn(["SystemVerilog", "verible-verilog-lint --rules_config_search"], pairs)
         for expected_pair in (
             [
                 "C",

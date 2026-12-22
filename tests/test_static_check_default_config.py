@@ -205,7 +205,7 @@ class TestPackagedDefaultConfigResource(unittest.TestCase):
         """!
         @brief SRS-729: the bootstrap-loaded map keys cover all canonical languages.
         @details arrange: imported `DEFAULT_STATIC_CHECK` and `STATIC_CHECK_LANGUAGES`; act:
-          key-set comparison; expected_output: exact set equality with the 20 canonical
+          key-set comparison; expected_output: exact set equality with the 22 canonical
           language names (SRS-249), preserving SRS-692 default-entry coverage.
         """
         self.assertEqual(set(DEFAULT_STATIC_CHECK), set(STATIC_CHECK_LANGUAGES))

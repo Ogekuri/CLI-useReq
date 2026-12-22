@@ -3,10 +3,10 @@
 @brief Integration tests verifying real activation of external static-analysis commands.
 @details Exercises the unmocked `static-check` (SRS-256) and `files-static-check`
   (SRS-253) dispatch pipelines against a fixture project that provides source files for
-  all 20 canonical languages (SRS-249), using a static-check configuration that covers
+  all 22 canonical languages (SRS-249), using a static-check configuration that covers
   every canonical language (SRS-692), merging the SRS-424 default entries of C, C++,
-  JavaScript, TypeScript, Python, and Rust with one conventional per-file checker entry
-  overriding each of the 14 remaining canonical languages. Every test is
+  JavaScript, TypeScript, Python, Rust, Verilog, and SystemVerilog with one conventional
+  per-file checker entry overriding each of the 14 remaining canonical languages. Every test is
   gated by the SRS-693 pre-flight: an `audit` execution (SRS-621..SRS-628) that MUST
   report the `Installed` cell `yes` for every configured entry; any not-installed
   configured checker MUST fail the gated test with an English diagnostic naming the
@@ -84,7 +84,7 @@ FIXTURE_SOURCE = (
 )
 """!
 @brief Committed fixture project template copied into `TEMP_BASE` for every test.
-@details Holds `src/sample.<ext>` and `tests/sample.<ext>` for all 20 canonical language
+@details Holds `src/sample.<ext>` and `tests/sample.<ext>` for all 22 canonical language
   extensions plus the project-managed `Cargo.toml`, `tsconfig.json`, and
   `eslint.config.cjs` files (SRS-691).
 """
@@ -123,19 +123,19 @@ ACTIVATION_STATIC_CHECK_CONFIG: dict[str, list[dict[str, Any]]] = {
     ],
 }
 """!
-@brief Activation static-check configuration covering all 20 canonical languages.
+@brief Activation static-check configuration covering all 22 canonical languages.
 @details Merges every SRS-424 default entry (C, C++, JavaScript, TypeScript, Python,
-  Rust) with one conventional per-file checker entry for each remaining canonical
-  language (SRS-692). Multi-entry languages (Python 3, C 4, C++ 4, JavaScript 2,
-  TypeScript 2, Rust 2) drive the SRS-695 complete multi-entry external-command
-  coverage assertions.
+  Rust, Verilog, SystemVerilog) with one conventional per-file checker entry for each
+  remaining canonical language (SRS-692). Multi-entry languages (Python 3, C 4, C++ 4,
+  JavaScript 2, TypeScript 2, Rust 2, Verilog 2, SystemVerilog 2) drive the SRS-695
+  complete multi-entry external-command coverage assertions.
 """
 
 _CANONICAL_LANGUAGES: frozenset[str] = frozenset(
     STATIC_CHECK_LANG_CANONICAL.values()
 )
 """!
-@brief The 20 canonical language names from SRS-249, derived from `STATIC_CHECK_LANG_CANONICAL`.
+@brief The 22 canonical language names from SRS-249, derived from `STATIC_CHECK_LANG_CANONICAL`.
 """
 
 PRE_FLIGHT_DIAGNOSTIC_PREFIX = (
@@ -228,6 +228,67 @@ class TestPreFlightFailureDiagnostic(unittest.TestCase):
         """
         with patch("shutil.which", return_value="/usr/bin/tool"):
             self.assertIsNone(pre_flight_failure_message())
+
+
+class TestVerilatorRealExecution(unittest.TestCase):
+    """!
+    @brief Real unmocked `verilator` verification against committed HDL fixtures.
+    @details Runs `static-check --json` on a temporary git project containing `sample.v`
+      and `sample.sv` using the packaged default HDL entries (SRS-831, SRS-832) without
+      weakening the SRS-693/SRS-698 pre-flight gate above. When `verilator` is absent
+      the test fails honestly; when `verible-verilog-lint` is absent it MUST appear in
+      `unavailable_checkers` rather than being masked.
+    @satisfies SRS-831, SRS-832, SRS-836
+    """
+
+    def test_real_verilator_passes_and_reports_missing_verible_honestly(self) -> None:
+        """@satisfies SRS-831, SRS-832, SRS-836"""
+        self.assertIsNotNone(
+            shutil.which("verilator"),
+            "verilator is required for unmocked HDL static-check verification.",
+        )
+        with tempfile.TemporaryDirectory(prefix="usereq-hdl-sc-") as tmp:
+            proj = Path(tmp)
+            (proj / "src").mkdir()
+            (proj / "tests").mkdir()
+            (proj / "usereq" / "docs").mkdir(parents=True)
+            (proj / ".usereq.conf").write_text(
+                json.dumps(
+                    {
+                        "docs-dir": "usereq/docs",
+                        "src-dir": ["src"],
+                        "tests-dir": "tests",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            shutil.copy2(FIXTURE_SOURCE / "src" / "sample.v", proj / "src" / "sample.v")
+            shutil.copy2(FIXTURE_SOURCE / "src" / "sample.sv", proj / "src" / "sample.sv")
+            subprocess.run(["git", "-C", str(proj), "init", "-q"], check=True)  # nosec B603 B607
+            subprocess.run(["git", "-C", str(proj), "add", "."], check=True)  # nosec B603 B607
+            with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+                buf = StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main(["static-check", "--prj-base", str(proj), "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["status"], "PASS")
+            self.assertEqual(payload["selected_file_count"], 2)
+            for lang, expected_cmd in (
+                ("Verilog", "verilator --lint-only -Wall"),
+                ("SystemVerilog", "verilator --lint-only -Wall --sv"),
+            ):
+                lang_data = payload["languages"][lang]
+                self.assertIn(expected_cmd, lang_data["available_checkers"])
+                self.assertTrue(
+                    all(inv["passed"] for inv in lang_data["invocations"])
+                )
+                if shutil.which("verible-verilog-lint") is None:
+                    self.assertIn(
+                        "verible-verilog-lint --rules_config_search",
+                        lang_data["unavailable_checkers"],
+                    )
 
 _COMMAND_REPORT_HEADER_RE = re.compile(
     r"^# Static-Check\(Command\[(?P<cmd>[^\]]+)\]"
@@ -333,7 +394,7 @@ def language_sample_extension(language: str) -> str:
     @return {str} The first file extension mapped to `language` by
       `STATIC_CHECK_EXT_TO_LANG` in stored order (SRS-259).
     @throws {StopIteration} When `language` has no extension mapping (never occurs for
-      the 20 canonical languages).
+      the 22 canonical languages).
     """
     return next(
         ext for ext, lang in STATIC_CHECK_EXT_TO_LANG.items() if lang == language
@@ -547,7 +608,7 @@ class TestStaticCheckActivationPreFlight(StaticCheckActivationIsolatedTestCase):
 
     def test_audit_table_covers_all_twenty_canonical_languages(self) -> None:
         """!
-        @brief SRS-692: the audit inventories entries for exactly the 20 canonical languages.
+        @brief SRS-692: the audit inventories entries for exactly the 22 canonical languages.
         expected_output: audit language set equals the SRS-249 canonical language set.
         """
         _rc, output = self.run_audit_command()

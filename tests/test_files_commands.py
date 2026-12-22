@@ -2318,9 +2318,14 @@ class TestSupportedExtensions:
             ".rs",
             ".scala",
             ".sh",
+            ".sv",
+            ".sva",
+            ".svh",
             ".swift",
             ".ts",
             ".tsx",
+            ".v",
+            ".vh",
             ".zig",
         }
         assert expected == SUPPORTED_EXTENSIONS  # nosec B101
