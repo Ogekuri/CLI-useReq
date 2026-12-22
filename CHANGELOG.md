@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.85.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.84.0..v0.85.0) - 2026-12-22
+### 🚜  Changes
+- add Mistral Vibe CLI support [useReq] *(providers)*
+
+### 📚  Documentation
+- document Mistral Vibe CLI support [useReq] *(readme)*
+
 ## [0.84.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.83.0..v0.84.0) - 2026-12-22
 ### 🐛  Bug Fixes
 - resolve Ruff RUF015 finding in HDL test [useReq] *(tests)*
@@ -2137,6 +2144,7 @@
 - \[0.82.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.82.0
 - \[0.83.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.83.0
 - \[0.84.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.84.0
+- \[0.85.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.85.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2221,3 +2229,4 @@
 [0.82.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.81.0..v0.82.0
 [0.83.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.82.0..v0.83.0
 [0.84.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.83.0..v0.84.0
+[0.85.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.84.0..v0.85.0
