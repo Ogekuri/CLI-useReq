@@ -24,7 +24,7 @@ from . import (
     token_counter,  # usereq.token_counter submodule
 )
 
-__version__ = "0.83.0"
+__version__ = "0.84.0"
 """! @brief Semantic version string of the package."""
 
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.84.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.83.0..v0.84.0) - 2026-12-22
+### 🐛  Bug Fixes
+- resolve Ruff RUF015 finding in HDL test [useReq] *(tests)*
+
+### 🚜  Changes
+- Update bundled prompts from v0.42.2 to v0.43.0 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.42.2 to v0.43.0.
+- add Verilog and SystemVerilog support [useReq] *(languages)*
+
 ## [0.83.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.82.0..v0.83.0) - 2026-12-20
 ### 🐛  Bug Fixes
 - Resolve Ruff lint errors and v0.42.2 test mismatches [useReq] *(pre-release)*
@@ -2127,6 +2136,7 @@
 - \[0.81.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.81.0
 - \[0.82.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.82.0
 - \[0.83.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.83.0
+- \[0.84.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.84.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2210,3 +2220,4 @@
 [0.81.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.80.0..v0.81.0
 [0.82.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.81.0..v0.82.0
 [0.83.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.82.0..v0.83.0
+[0.84.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.83.0..v0.84.0
