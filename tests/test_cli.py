@@ -369,7 +369,14 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         self.assertNotIn("templates//", content)
 
     def test_directory_tokens_use_schema_defaults(self) -> None:
-        """SRS-500/SRS-501/SRS-502/SRS-503: install renders packaged prompts cleanly with no leftover tokens."""
+        """!
+        @brief Packaged skills install with zero residual tokens while directory tokens are excluded.
+        @satisfies SRS-095, SRS-503
+        """
+        replacements = cli._build_skill_replacements()
+        self.assertNotIn("%%DOC_PATH%%", replacements)
+        self.assertNotIn("%%SRC_PATHS%%", replacements)
+        self.assertNotIn("%%TEST_PATH%%", replacements)
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         self.assertNotIn("%%DOC_PATH%%", content)
@@ -749,10 +756,16 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
 
 
 class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
-    """SRS-359/SRS-500..SRS-503: default directory token substitution."""
+    """!
+    @brief Verify removed directory token exclusion and preserved hardcoded config defaults.
+    @satisfies SRS-095, SRS-359, SRS-361, SRS-362, SRS-503, SRS-507
+    """
 
     def test_defaults_apply_without_persisted_directory_keys(self) -> None:
-        """SRS-359/SRS-361/SRS-362: hardcoded directory constants are returned."""
+        """!
+        @brief SRS-359/SRS-361/SRS-362: hardcoded directory constants are returned.
+        @satisfies SRS-359, SRS-361, SRS-362
+        """
         config = cli.load_config(None)
         self.assertEqual(config["docs-dir"], "usereq/docs")
         self.assertEqual(config["src-dir"], "src")
@@ -784,26 +797,48 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         return root
 
     def test_install_substitutes_directory_tokens_with_defaults(self) -> None:
-        """SRS-500/SRS-501/SRS-503: install renders default directory tokens without nested backticks."""
+        """!
+        @brief Removed directory tokens are excluded from replacement and debug logs while resource tokens substitute.
+        @satisfies SRS-095, SRS-503
+        """
+        replacements = cli._build_skill_replacements()
+        self.assertEqual(
+            set(replacements.keys()),
+            {
+                "%%GUIDELINES_FILES%%",
+                "%%GUIDELINES_PATH%%",
+                "%%TEMPLATE_PATH%%",
+                "%%ARGS%%",
+            },
+        )
         synthetic_root = self._make_synthetic_resource_root()
-        with patch.object(cli, "RESOURCE_ROOT", synthetic_root):
-            self.run_cli(["--enable", "claude", "install"])
+        stderr_buf = io.StringIO()
+        with (
+            patch.object(cli, "RESOURCE_ROOT", synthetic_root),
+            patch("sys.stderr", stderr_buf),
+        ):
+            rc = self.run_cli(["--debug", "--enable", "claude", "install"])
+        self.assertEqual(rc, 0)
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
-        self.assertNotIn("%%DOC_PATH%%", content)
-        self.assertNotIn("%%SRC_PATHS%%", content)
-        self.assertNotIn("%%TEST_PATH%%", content)
         self.assertNotIn("%%GUIDELINES_PATH%%", content)
         self.assertNotIn("%%GUIDELINES_FILES%%", content)
         self.assertNotIn("%%TEMPLATE_PATH%%", content)
-        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
-        self.assertIn("{{PRJ_BASE}}/src/", content)
-        self.assertIn("{{PRJ_BASE}}/tests/", content)
-        self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
+        self.assertNotIn("%%ARGS%%", content)
+        self.assertIn("Docs: %%DOC_PATH%%/REQUIREMENTS.md", content)
+        self.assertIn("Src: {{PRJ_BASE}}/%%SRC_PATHS%%", content)
+        self.assertIn("Tests: {{PRJ_BASE}}/%%TEST_PATH%%", content)
         self.assertNotIn("templates//", content)
+        debug_output = stderr_buf.getvalue()
+        self.assertNotIn("DOC_PATH=", debug_output)
+        self.assertNotIn("SRC_PATHS=", debug_output)
+        self.assertNotIn("TEST_PATH=", debug_output)
 
     def test_directory_tokens_render_default_lexical_values(self) -> None:
-        """SRS-500/SRS-506/SRS-507: schema default directory values render without resolution."""
+        """!
+        @brief Removed directory tokens remain unsubstituted and symlinked paths are not resolved.
+        @satisfies SRS-503, SRS-507
+        """
         # Arrange: a project-local configuration and a symlinked docs directory must
         # neither alter nor be resolved by the install-time substitution sources.
         project = Path(tempfile.mkdtemp(prefix="usereq-token-prj-"))
@@ -817,7 +852,7 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
         # Assert
-        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
+        self.assertIn("Docs: %%DOC_PATH%%/REQUIREMENTS.md", content)
         self.assertNotIn("real-docs", content)
 
 
@@ -2629,7 +2664,10 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         self.assertFalse(self.global_config.exists())
 
     def test_install_renders_default_directory_tokens(self) -> None:
-        """SRS-500..SRS-502: install consumes no --prj-base and renders hardcoded directory tokens."""
+        """!
+        @brief Install consumes no --prj-base, leaves removed directory tokens unsubstituted, and installs packaged prompts cleanly.
+        @satisfies SRS-095, SRS-503
+        """
         synthetic_root = Path(tempfile.mkdtemp(prefix="usereq-res-local-"))
         self.addCleanup(shutil.rmtree, synthetic_root, ignore_errors=True)
         shutil.copytree(cli.RESOURCE_ROOT / "guidelines", synthetic_root / "guidelines")
@@ -2649,15 +2687,34 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             encoding="utf-8",
         )
         self.run_cli(["--enable", "claude"])
-        with patch.object(cli, "RESOURCE_ROOT", synthetic_root):
-            self.assertEqual(self.run_cli(["install"]), 0)
+        stderr_buf = io.StringIO()
+        with (
+            patch.object(cli, "RESOURCE_ROOT", synthetic_root),
+            patch("sys.stderr", stderr_buf),
+        ):
+            self.assertEqual(self.run_cli(["--debug", "install"]), 0)
         skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
         content = skill.read_text(encoding="utf-8")
-        self.assertIn("usereq/docs/REQUIREMENTS.md", content)
-        self.assertIn("{{PRJ_BASE}}/src/", content)
-        self.assertIn("{{PRJ_BASE}}/tests/", content)
-        self.assertNotIn("{{PRJ_BASE}}/`src/`", content)
+        self.assertIn("Docs: %%DOC_PATH%%/REQUIREMENTS.md", content)
+        self.assertIn("Src: {{PRJ_BASE}}/%%SRC_PATHS%%", content)
+        self.assertIn("Tests: {{PRJ_BASE}}/%%TEST_PATH%%", content)
+        self.assertNotIn("usereq/docs/REQUIREMENTS.md", content)
         self.assertNotIn("unit-tests", content)
+        debug_output = stderr_buf.getvalue()
+        self.assertNotIn("DOC_PATH=", debug_output)
+        self.assertNotIn("SRC_PATHS=", debug_output)
+        self.assertNotIn("TEST_PATH=", debug_output)
+
+        # Packaged prompts install cleanly with zero leftover tokens
+        self.assertEqual(self.run_cli(["install"]), 0)
+        packaged_skill = (self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("%%DOC_PATH%%", packaged_skill)
+        self.assertNotIn("%%SRC_PATHS%%", packaged_skill)
+        self.assertNotIn("%%TEST_PATH%%", packaged_skill)
+        self.assertNotIn("%%TEMPLATE_PATH%%", packaged_skill)
+        self.assertNotIn("%%ARGS%%", packaged_skill)
 
 
 class TestPrjBaseRequirements(HomeIsolatedTestCase):

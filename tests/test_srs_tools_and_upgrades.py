@@ -91,20 +91,34 @@ class TestSrsDeterministicTools:
     """! @brief Tests for `context`, `init`, `srs-lint`, `trace`, `srs-diff`, `impact`, `srs-renumber`."""
 
     def test_context_cli_reads_hardcoded_dirs_without_mutating(self, tmp_path: Path, capsys) -> None:
+        """!
+        @brief SRS-803: context omits docs_dir, src_dir, tests_dir, and src_dirs in JSON and text output without mutating .usereq.conf.
+        @satisfies SRS-803
+        """
         proj = _make_sample_srs_project(tmp_path)
         conf_before = (proj / ".usereq.conf").read_text(encoding="utf-8")
         with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
             rc = cli.main(["context", "--prj-base", str(proj), "--json"])
         assert rc == 0  # nosec B101
         payload = json.loads(capsys.readouterr().out)
-        assert payload["docs_dir"] == "usereq/docs"  # nosec B101
-        assert payload["src_dir"] == "src"  # nosec B101
+        assert "docs_dir" not in payload  # nosec B101
+        assert "src_dir" not in payload  # nosec B101
+        assert "tests_dir" not in payload  # nosec B101
         assert "src_dirs" not in payload  # nosec B101
-        assert payload["tests_dir"] == "tests"  # nosec B101
         assert payload["languages"] == ["python"]  # nosec B101
         assert any(p.endswith("Google_Python_Style_Guide.md") for p in payload["guidelines_files"])  # nosec B101
         assert not any(p.endswith("Google_C++_Style_Guide.md") for p in payload["guidelines_files"])  # nosec B101
         assert (proj / ".usereq.conf").read_text(encoding="utf-8") == conf_before  # nosec B101
+
+        with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+            rc_text = cli.main(["context", "--prj-base", str(proj)])
+        assert rc_text == 0  # nosec B101
+        text_out = capsys.readouterr().out
+        assert "prj_base:" in text_out  # nosec B101
+        assert "docs_dir:" not in text_out  # nosec B101
+        assert "src_dir:" not in text_out  # nosec B101
+        assert "tests_dir:" not in text_out  # nosec B101
+        assert "src_dirs:" not in text_out  # nosec B101
 
     def test_context_maps_verilog_and_systemverilog_guideline(self, tmp_path: Path, capsys) -> None:
         """! @brief SRS-835/SRS-836: context --json maps both verilog and systemverilog to Google_Verilog_Style_Guide.md."""
@@ -124,22 +138,31 @@ class TestSrsDeterministicTools:
                 p.endswith("Google_Verilog_Style_Guide.md") for p in payload["guidelines_files"]
             )  # nosec B101
 
-    def test_init_project_bootstraps_sparse_config_and_template(self, tmp_path: Path) -> None:
+    def test_init_project_bootstraps_sparse_config_and_template(self, tmp_path: Path, capsys) -> None:
         """!
-        @brief SRS-804: init creates minimal empty .usereq.conf and seeds usereq/docs/REQUIREMENTS.md.
+        @brief SRS-804: init creates minimal empty .usereq.conf, seeds usereq/docs/REQUIREMENTS.md, and emits only prj_base, created, and skipped.
         @satisfies SRS-804
         """
         proj = tmp_path / "new-proj"
         proj.mkdir(parents=True)
         res = init_project(proj, cli.templates_dir())
-        assert res["docs_dir"] == "usereq/docs"  # nosec B101
-        assert res["src_dir"] == "src"  # nosec B101
+        assert set(res.keys()) == {"prj_base", "created", "skipped"}  # nosec B101
+        assert "docs_dir" not in res  # nosec B101
+        assert "src_dir" not in res  # nosec B101
+        assert "tests_dir" not in res  # nosec B101
         assert "src_dirs" not in res  # nosec B101
-        assert res["tests_dir"] == "tests"  # nosec B101
         conf_data = json.loads((proj / ".usereq.conf").read_text(encoding="utf-8"))
         assert conf_data == {}  # nosec B101
         srs_text = (proj / "usereq" / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
         assert srs_text.startswith("# new-proj Requirements")  # nosec B101
+
+        proj_cli = tmp_path / "new-proj-cli"
+        proj_cli.mkdir(parents=True)
+        with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+            rc = cli.main(["init", "--prj-base", str(proj_cli), "--json"])
+        assert rc == 0  # nosec B101
+        cli_payload = json.loads(capsys.readouterr().out)
+        assert set(cli_payload.keys()) == {"prj_base", "created", "skipped"}  # nosec B101
 
     def test_init_project_rejects_removed_keys_and_preserves_valid_conf(self, tmp_path: Path) -> None:
         """!
@@ -155,9 +178,11 @@ class TestSrsDeterministicTools:
 
         res = init_project(proj, cli.templates_dir(), force=False)
         assert conf_path.read_bytes() == original_bytes  # nosec B101
-        assert res["docs_dir"] == "usereq/docs"  # nosec B101
-        assert res["src_dir"] == "src"  # nosec B101
-        assert res["tests_dir"] == "tests"  # nosec B101
+        assert set(res.keys()) == {"prj_base", "created", "skipped"}  # nosec B101
+        assert "docs_dir" not in res  # nosec B101
+        assert "src_dir" not in res  # nosec B101
+        assert "tests_dir" not in res  # nosec B101
+        assert "src_dirs" not in res  # nosec B101
         assert str(conf_path) in res["skipped"]  # nosec B101
         seeded_srs = proj / "usereq" / "docs" / "REQUIREMENTS.md"
         assert seeded_srs.is_file()  # nosec B101
@@ -913,7 +938,7 @@ class TestProjectFilesContainmentAndStrictGitScan:
         proj.mkdir()
 
         init_res = init_project(proj, cli.templates_dir())
-        assert init_res["docs_dir"] == "usereq/docs"  # nosec B101
+        assert set(init_res.keys()) == {"prj_base", "created", "skipped"}  # nosec B101
         ctx = build_project_context(
             proj,
             None,
@@ -921,6 +946,10 @@ class TestProjectFilesContainmentAndStrictGitScan:
             cli.templates_dir(),
             cli.guidelines_dir(),
         )
+        assert "docs_dir" not in ctx  # nosec B101
+        assert "src_dir" not in ctx  # nosec B101
+        assert "tests_dir" not in ctx  # nosec B101
+        assert "src_dirs" not in ctx  # nosec B101
         assert ctx["templates_dir"] == str(cli.templates_dir())  # nosec B101
         assert ctx["guidelines_dir"] == str(cli.guidelines_dir())  # nosec B101
 

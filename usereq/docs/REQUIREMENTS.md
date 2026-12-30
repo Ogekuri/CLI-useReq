@@ -275,15 +275,15 @@ No explicit performance optimizations identified.
 - **SRS-384**: MUST install provider `antigravity` skills to `~/.gemini/config/skills`.
 - **SRS-385**: MUST install provider `opencode` skills to `~/.config/opencode/skills`.
 - **SRS-386**: MUST install provider `pi` skills to `~/.pi/agent/skills`.
-- **SRS-095**: MUST generate `SKILL.md` for each skill subdirectory of every enabled provider using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%DOC_PATH%%`, `%%SRC_PATHS%%`, `%%TEST_PATH%%`, `%%ARGS%%`, and `%%CLIUSEREQVERSION%%` tokens, and provider-resolved YAML front matter.
+- **SRS-095**: MUST generate `SKILL.md` for each enabled provider skill subdirectory using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%ARGS%%`, and `%%CLIUSEREQVERSION%%` tokens and provider-resolved YAML front matter.
 - **SRS-368**: MUST set `SKILL.md` YAML `name` to `req-<prompt_name>` and `description` to the YAML-escaped output of `extract_skill_description(prompt_frontmatter)`.
 - **SRS-389**: MUST NOT emit `model`, `tools`, or `allowed-tools` fields in generated skill artifacts.
 - **SRS-402**: MUST render the `%%GUIDELINES_PATH%%` substitution as the home-relative `~/`-prefixed GUIDELINES_DIR path ending with `/`.
 - **SRS-403**: MUST render the `%%GUIDELINES_FILES%%` substitution as a comma-separated list of home-relative `~/`-prefixed guideline file paths.
 - **SRS-498**: MUST render the `%%TEMPLATE_PATH%%` substitution as the home-relative `~/`-prefixed packaged `resources/templates` directory path of the running installation, ending with `/`.
-- **SRS-500**: MUST render `%%DOC_PATH%%` as the hardcoded `usereq/docs` value (SRS-359) because project directories are not configurable.
-- **SRS-501**: MUST render `%%SRC_PATHS%%` as the hardcoded single-folder `src/` value (SRS-362).
-- **SRS-502**: MUST render `%%TEST_PATH%%` as the hardcoded `tests/` value (SRS-361).
+- **SRS-500**: MUST treat `%%DOC_PATH%%` substitution as a removed legacy behavior and keep it unsupported without substituting `%%DOC_PATH%%` tokens.
+- **SRS-501**: MUST treat `%%SRC_PATHS%%` substitution as a removed legacy behavior and keep it unsupported without substituting `%%SRC_PATHS%%` tokens.
+- **SRS-502**: MUST treat `%%TEST_PATH%%` substitution as a removed legacy behavior and keep it unsupported without substituting `%%TEST_PATH%%` tokens.
 - **SRS-504**: MUST enumerate the `%%GUIDELINES_FILES%%` substitution without following symbolic links, excluding symbolic-link directory entries.
 - **SRS-505**: MUST render the `%%GUIDELINES_PATH%%` and `%%TEMPLATE_PATH%%` substitutions as lexical packaged directory paths without resolving symbolic links.
 - **SRS-404**: MUST NOT copy, create, update, or delete guideline files in project or user directories.
@@ -462,8 +462,8 @@ No explicit performance optimizations identified.
 - **SRS-492**: MUST include unit tests in `tests/test_cli.py` verifying the single `Installation Status` table with `Type`, `Name`, `CLI`, `Enabled`, and `Installed` columns reporting only enabled providers with `OK` and `MISSING` rows.
 - **SRS-494**: MUST include unit tests in `tests/test_cli.py` verifying that `codex` skills install to `~/.codex/skills` and `copilot` skills install to `~/.copilot/skills`.
 - **SRS-499**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%TEMPLATE_PATH%%` token and rendered template and guideline paths target the packaged resources of the running installation.
-- **SRS-503**: MUST include unit tests in `tests/test_cli.py` verifying installed skills contain no residual `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` tokens and render hardcoded `usereq/docs`, `src/`, and `tests/`.
-- **SRS-506**: MUST render the `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` substitutions from hardcoded SRS-500..SRS-502 constants without filesystem resolution.
+- **SRS-503**: MUST include unit tests in `tests/test_cli.py` verifying `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` are excluded from substitution and left unsubstituted while packaged skills contain no residual tokens.
+- **SRS-506**: MUST treat hardcoded `%%DOC_PATH%%`, `%%SRC_PATHS%%`, and `%%TEST_PATH%%` substitution plus install-time `DOC_PATH`/`SRC_PATHS`/`TEST_PATH` logging as a removed legacy behavior and keep it unsupported.
 - **SRS-507**: MUST include unit tests in `tests/test_cli.py` verifying substitution sources exclude or do not resolve symbolic links.
 - **SRS-517**: MUST include unit tests in `tests/test_cli.py` verifying that the installation completion report prints guidelines and templates directory paths followed by bare file-name lists without symbolic-link resolution.
 - **SRS-543**: MUST include unit tests in `tests/test_config_cli.py` verifying exact renderer output for single child, root siblings, nested siblings, detail-bearing leaves, branch details, empty collections, and requested subtrees.
@@ -706,8 +706,8 @@ No explicit performance optimizations identified.
 ## 7. Deterministic SRS Engineering Tools
 
 ### 7.1 Dynamic Context & Project Bootstrap
-- **SRS-803**: MUST provide a read-only `context --prj-base PRJ_BASE [--git-base GIT_BASE] [--json]` subcommand emitting hardcoded `docs_dir`, scalar `src_dir`, and `tests_dir` (no `src_dirs`), rejecting invalid `.usereq.conf` or removed keys.
-- **SRS-804**: MUST provide `init --prj-base PRJ_BASE [--force] [--json]` rejecting removed `--docs-dir`/`--src-dir`/`--tests-dir` flags and removed `.usereq.conf` keys, creating minimal `{}` `.usereq.conf` when absent or `--force`, and seeding `usereq/docs/REQUIREMENTS.md`.
+- **SRS-803**: MUST provide read-only `context --prj-base PRJ_BASE [--git-base GIT_BASE] [--json]` omitting `docs_dir`, `src_dir`, `tests_dir`, and `src_dirs` in JSON and text output while rejecting invalid `.usereq.conf` or removed keys.
+- **SRS-804**: MUST provide `init --prj-base PRJ_BASE [--force] [--json]` rejecting removed directory flags/keys, creating `{}` `.usereq.conf` (absent/`--force`) and `usereq/docs/REQUIREMENTS.md`, emitting only `prj_base`, `created`, and `skipped` without `docs_dir`, `src_dir`, `tests_dir`, or `src_dirs`.
 
 ### 7.2 SRS Linting, Traceability, Diff/Impact, and Renumbering
 - **SRS-805**: MUST provide `srs-lint --prj-base PRJ_BASE [--max-words N] [--json]` validating H1 title, unique IDs, RFC 2119, banned `shall`, bullet/table placeholders, `{{TODO}}`, zero-active-requirement errors (keeping `[UNIMPLEMENTED]` active), xrefs, word count, order, and empty sections.

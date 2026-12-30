@@ -200,7 +200,7 @@ Project directories are hardcoded and cannot be configured via `.usereq.conf` or
 - `src` — single source code directory (multi-folder source lists are not supported).
 - `tests` — unit test suite.
 
-Any `.usereq.conf` containing the removed keys `docs-dir`, `tests-dir`, or `src-dir` is rejected with an explicit error; the legacy `set-docs-dir`, `set-src-dir`, and `set-tests-dir` subcommands and `init --docs-dir/--src-dir/--tests-dir` flags are removed. `install` never creates project directories; install-time prompt substitution renders `%%DOC_PATH%%`/`%%SRC_PATHS%%`/`%%TEST_PATH%%` from these hardcoded constants.
+Any `.usereq.conf` containing the removed keys `docs-dir`, `tests-dir`, or `src-dir` is rejected with an explicit error; the legacy `set-docs-dir`, `set-src-dir`, and `set-tests-dir` subcommands and `init --docs-dir/--src-dir/--tests-dir` flags are removed. `install` never creates project directories.
 
 Project layout:
 
@@ -383,7 +383,7 @@ Protocol `"1"` deterministic subcommands provide structured inspection, validati
 
 | Subcommand | Purpose |
 | --- | --- |
-| `context --prj-base P [--git-base G] [--json]` | Emit resolved project context (`prj_base`, `git_base`, `docs_dir`, scalar `src_dir`, `tests_dir`, `templates_dir`, `guidelines_dir`, detected `languages`, `docs_files`, `source_file_count`) plus `cli_version`, normalized `prompts_version`, and `workflow_protocols` (`["1"]`) |
+| `context --prj-base P [--git-base G] [--json]` | Emit resolved project context (`prj_base`, `git_base`, `templates_dir`, `guidelines_dir`, detected `languages`, `docs_files`, `source_file_count`) plus `cli_version`, normalized `prompts_version`, and `workflow_protocols` (`["1"]`) |
 | `init --prj-base P [--force] [--json]` | Bootstrap a minimal empty `{}` `.usereq.conf`, `usereq/docs`, and `usereq/docs/REQUIREMENTS.md` template; preserves an existing valid `.usereq.conf` when `--force` is omitted |
 | `workflow-state --prj-base P [--json]` | Read-only Git state snapshot (`schema_version: 1`) using NUL-delimited Git porcelain and HEAD probes (`branch`, `head_state`, `head_commit`, `is_clean`), deterministic length/NUL-framed SHA-256 `content_hash` over all non-ignored contained working-tree files under `--prj-base`, and sorted project-relative `staged`, `unstaged`, `untracked`, `deleted`, and `renamed` inventories (fails closed outside Git) |
 | `catalog-check --source DIR [--tag TAG] [--json]` | Validates a prompt/template catalog (`prompts/` and `templates/`) offline and dry-renders it in memory for all supported providers. Runs without `--prj-base` and leaves files untouched. |
@@ -391,7 +391,7 @@ Protocol `"1"` deterministic subcommands provide structured inspection, validati
 | `trace --prj-base P [--summary] [--include-file PATH]... [--json]` | Build a bidirectional SRS traceability matrix mapping `usereq/docs/REQUIREMENTS.md` IDs to `@satisfies` tags across hardcoded `src`, `tests`, and repeatable `--include-file` paths |
 | `srs-diff --prj-base P [--base REF] [--include-file PATH]... [--json]` | Diff `REQUIREMENTS.md` (including parent-attached Markdown tables) against a git ref (default `HEAD`) and list impacted source, test, and `--include-file` symbols |
 | `impact --prj-base P REQ_ID [REQ_ID ...] [--include-file PATH]... [--json]` | Report requirement details (including parent-attached tables) and linked source, test, and `--include-file` symbols |
-| `srs-renumber --prj-base P [--apply] [--update-code] [--include-file PATH]... [--preserve-prefixes \| --no-preserve-prefixes] [--json]` | Deterministically renumber `REQUIREMENTS.md` IDs and internal cross-references (dry-run by default), optionally updating `@satisfies` tags in `src-dir`, `tests-dir`, and `--include-file` paths with transactional rollback of all touched files on write failure |
+| `srs-renumber --prj-base P [--apply] [--update-code] [--include-file PATH]... [--preserve-prefixes \| --no-preserve-prefixes] [--json]` | Deterministically renumber `REQUIREMENTS.md` IDs and internal cross-references (dry-run by default), optionally updating `@satisfies` tags in `src`, `tests`, and `--include-file` paths with transactional rollback of all touched files on write failure |
 
 Notes:
 

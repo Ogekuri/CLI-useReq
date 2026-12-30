@@ -1406,12 +1406,14 @@ def build_project_context(
 ) -> dict[str, Any]:
     """!
     @brief Build dynamic resolved project context payload for global LLM skills.
-    @details Resolves git root (auto-detected if omitted), hardcoded docs/src/tests paths
-      (`usereq/docs`, `src`, `tests`), detected project programming languages,
-      language-filtered guideline paths, canonical documentation presence/line counts,
-      CLI version, normalized bundled prompts version, and supported workflow protocol
-      versions without mutating disk or bundled resources. Rejects any removed directory
-      keys (`docs-dir`, `tests-dir`, `src-dir`) if present in `config`.
+    @details Resolves git root (auto-detected if omitted), validates containment of
+      hardcoded docs/src/tests paths (`usereq/docs`, `src`, `tests`), detects project
+      programming languages, filters language-matching guideline paths, inspects
+      canonical documentation presence/line counts, and emits CLI version, normalized
+      bundled prompts version, and supported workflow protocol versions without mutating
+      disk or bundled resources. Omits `docs_dir`, `src_dir`, `tests_dir`, and `src_dirs`
+      from the returned dictionary and rejects any removed directory keys (`docs-dir`,
+      `tests-dir`, `src-dir`) if present in `config`.
       Complexity: O(N) over N source files. Side effects: none (read-only).
     @param project_base {Path} Resolved project base directory.
     @param git_base {Path | None} Optional explicit git base directory.
@@ -1421,7 +1423,7 @@ def build_project_context(
     @param cli_version {str | None} Optional CLI version override; defaults to package `__version__`.
     @param prompts_version {str | None} Optional prompts version override; defaults to `load_prompts_version()`.
     @param workflow_protocols {Sequence[str] | None} Optional supported protocol list; defaults to `SUPPORTED_WORKFLOW_PROTOCOLS`.
-    @return {dict[str, Any]} JSON-serializable context dictionary (`src_dir` scalar string, no `src_dirs`).
+    @return {dict[str, Any]} JSON-serializable context dictionary omitting `docs_dir`, `src_dir`, `tests_dir`, and `src_dirs`.
     @throws {ProjectScanError} When hardcoded directories violate containment or `config` contains removed keys.
     @satisfies SRS-359, SRS-361, SRS-362, SRS-788, SRS-803, SRS-819
     """
@@ -1469,14 +1471,13 @@ def build_project_context(
         reject_target_symlink=False,
     )
     src_dir = src_root.relative_to(resolved_prj).as_posix()
-    tests_root = resolve_contained_path(
+    resolve_contained_path(
         resolved_prj,
         TESTS_DIR,
         label="tests",
         allow_project_root=True,
         reject_target_symlink=False,
     )
-    tests_dir = tests_root.relative_to(resolved_prj).as_posix()
 
     src_files = _walk_supported_files(resolved_prj, [src_dir], exclude_fixtures=True)
     detected_langs: set[str] = set()
@@ -1531,9 +1532,6 @@ def build_project_context(
         "git_base": resolved_git,
         "config_file": str(conf_path),
         "config_exists": conf_path.is_file(),
-        "docs_dir": docs_dir,
-        "src_dir": src_dir,
-        "tests_dir": tests_dir,
         "templates_dir": str(templates_path),
         "guidelines_dir": str(guidelines_path),
         "languages": sorted(detected_langs),
@@ -1555,14 +1553,15 @@ def init_project(
     """!
     @brief Bootstrap a project for SRS-driven development with minimal `.usereq.conf` and SRS template.
     @details Writes a clean minimal empty `{}` `.usereq.conf` when absent or `force=True`,
-      creates hardcoded `usereq/docs`, and seeds `usereq/docs/REQUIREMENTS.md` from
+      validates containment of hardcoded `usereq/docs`, `src`, and `tests`, creates
+      `usereq/docs`, and seeds `usereq/docs/REQUIREMENTS.md` from
       `Requirements_Template.md` if absent (or when `force=True`). Rejects invalid JSON,
       non-object `.usereq.conf`, or removed directory keys (`docs-dir`, `tests-dir`,
       `src-dir`) when `force=False` without mutating disk (SRS-788, SRS-799, SRS-804).
     @param project_base {Path} Project root directory.
     @param templates_path {Path} Packaged templates directory path.
     @param force {bool} When True, overwrite existing `.usereq.conf` and `REQUIREMENTS.md`.
-    @return {dict[str, Any]} Summary dict of created/existing artifacts (`src_dir` scalar string).
+    @return {dict[str, Any]} Summary dict containing only `prj_base`, `created`, and `skipped` (no `docs_dir`, `src_dir`, `tests_dir`, or `src_dirs`).
     @throws {ValueError} When `project_base` is missing or existing `.usereq.conf` is invalid or has removed keys.
     @satisfies SRS-359, SRS-361, SRS-362, SRS-788, SRS-799, SRS-804
     """
@@ -1602,22 +1601,20 @@ def init_project(
         reject_target_symlink=True,
     )
     chosen_docs = docs_root.relative_to(resolved_prj).as_posix()
-    src_root = resolve_contained_path(
+    resolve_contained_path(
         resolved_prj,
         SRC_DIR,
         label="src",
         allow_project_root=True,
         reject_target_symlink=True,
     )
-    chosen_src = src_root.relative_to(resolved_prj).as_posix()
-    tests_root = resolve_contained_path(
+    resolve_contained_path(
         resolved_prj,
         TESTS_DIR,
         label="tests",
         allow_project_root=True,
         reject_target_symlink=True,
     )
-    chosen_tests = tests_root.relative_to(resolved_prj).as_posix()
 
     srs_rel = f"{chosen_docs}/REQUIREMENTS.md"
     srs_path = resolve_contained_path(
@@ -1652,9 +1649,6 @@ def init_project(
 
     return {
         "prj_base": str(resolved_prj),
-        "docs_dir": chosen_docs,
-        "src_dir": chosen_src,
-        "tests_dir": chosen_tests,
         "created": created,
         "skipped": skipped,
     }

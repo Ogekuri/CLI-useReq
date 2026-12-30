@@ -1085,8 +1085,8 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[base_options],
         usage="req context --prj-base PRJ_BASE [--git-base GIT_BASE] [--json]",
         help=(
-            "Emit resolved project context (prj_base, git_base, docs_dir, src_dir, "
-            "tests_dir, templates_dir, guidelines_dir, detected languages, docs status)."
+            "Emit resolved project context (prj_base, git_base, templates_dir, "
+            "guidelines_dir, detected languages, docs status)."
         ),
     )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
@@ -3400,26 +3400,21 @@ def _extract_referenced_templates(prompt_text: str) -> list[str]:
 def _build_skill_replacements() -> dict[str, str]:
     """!
     @brief Build the deterministic install-time token substitution map for skill rendering.
-    @details Resolves home-relative lexical guidelines/templates paths and schema default
-    project directory tokens via `load_config(None)` without following symlinks or reading
-    any project config (SRS-359..SRS-362, SRS-402, SRS-403, SRS-498, SRS-500..SRS-506,
-    SRS-809). Complexity: O(G log G) over guideline files. Side effects: read-only probes.
+    @details Resolves home-relative lexical guidelines/templates paths without following
+    symlinks or reading any project config (SRS-095, SRS-360, SRS-402, SRS-403, SRS-498,
+    SRS-504, SRS-505, SRS-809). Does not substitute removed project directory tokens
+    (`%%DOC_PATH%%`, `%%SRC_PATHS%%`, `%%TEST_PATH%%`). Complexity: O(G log G) over
+    guideline files. Side effects: read-only probes.
     @return {dict[str, str]} Token-to-value replacement dictionary.
-    @satisfies SRS-359, SRS-360, SRS-361, SRS-362, SRS-402, SRS-403, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-809
+    @satisfies SRS-095, SRS-360, SRS-402, SRS-403, SRS-498, SRS-504, SRS-505, SRS-809
     """
     guidelines_file_list = generate_guidelines_file_list()
     guidelines_path_value = format_home_relative_path(guidelines_dir()).rstrip("/")
     templates_path_value = format_home_relative_path(templates_dir()).rstrip("/")
-    doc_path_value = DOCS_DIR
-    src_paths_value = f"{SRC_DIR}/"
-    test_path_value = f"{TESTS_DIR}/"
     return {
         "%%GUIDELINES_FILES%%": guidelines_file_list,
         "%%GUIDELINES_PATH%%": guidelines_path_value,
         "%%TEMPLATE_PATH%%": templates_path_value,
-        "%%DOC_PATH%%": doc_path_value,
-        "%%SRC_PATHS%%": src_paths_value,
-        "%%TEST_PATH%%": test_path_value,
         "%%ARGS%%": "$ARGUMENTS",
     }
 
@@ -4465,25 +4460,24 @@ def run(args: Namespace) -> None:
     """!
     @brief Handles the main installation flow installing user-level skills for persisted providers.
     @details Loads the persisted `"providers"` names from `~/.config/cli-usereq/config.json`
-    (SRS-064, SRS-279) requiring at least one enabled provider (SRS-035), resolves schema
-    default `docs-dir`/`src-dir`/`tests-dir` values via `load_config(None)` because install
-    never consumes `--prj-base` (SRS-359, SRS-361, SRS-362, SRS-447, SRS-500..SRS-502,
-    SRS-506), and installs `req-<prompt_name>/SKILL.md` skill artifacts exclusively into
-    user-level CLI configuration directories under user HOME (SRS-381..SRS-386, SRS-354,
-    SRS-464, SRS-486, SRS-493) without ever touching project or git-repository directories.
-    Substitutes `%%CLIUSEREQVERSION%%` before front matter extraction (SRS-751), copies
-    top-level `version` and `compatibility` front matter entries verbatim (SRS-752..SRS-754),
-    renders packaged guidelines/templates paths lexically without following symlinks (SRS-360,
-    SRS-402, SRS-403, SRS-498, SRS-504, SRS-505), never creates project directories or
-    persists project directory values (SRS-448), and prints the home-relative completion path,
-    resource report, and installation summary table (SRS-036, SRS-049, SRS-290, SRS-291,
-    SRS-513..SRS-516).
+    (SRS-064, SRS-279) requiring at least one enabled provider (SRS-035), never consumes
+    `--prj-base` (SRS-447), and installs `req-<prompt_name>/SKILL.md` skill artifacts
+    exclusively into user-level CLI configuration directories under user HOME
+    (SRS-381..SRS-386, SRS-354, SRS-464, SRS-486, SRS-493) without ever touching project
+    or git-repository directories. Substitutes `%%CLIUSEREQVERSION%%` before front matter
+    extraction (SRS-751), copies top-level `version` and `compatibility` front matter
+    entries verbatim (SRS-752..SRS-754), renders packaged guidelines/templates paths
+    lexically without following symlinks (SRS-095, SRS-360, SRS-402, SRS-403, SRS-498,
+    SRS-504, SRS-505), never substitutes or logs removed project directory tokens, never
+    creates project directories or persists project directory values (SRS-448), and prints
+    the home-relative completion path, resource report, and installation summary table
+    (SRS-036, SRS-049, SRS-290, SRS-291, SRS-513..SRS-516).
     Complexity: O(P * V) over P packaged prompts and V enabled providers.
     Side effects: creates user-level skills directories/files under HOME and writes stdout.
     @param args {Namespace} Parsed CLI namespace.
     @return {None} Function return value.
     @throws {ReqError} If no provider is enabled (code 4) or packaged prompts are missing (code 9).
-    @satisfies SRS-035, SRS-064, SRS-279, SRS-354, SRS-359, SRS-360, SRS-361, SRS-362, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-500, SRS-501, SRS-502, SRS-504, SRS-505, SRS-506, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754, SRS-809, SRS-822, SRS-823, SRS-824
+    @satisfies SRS-035, SRS-064, SRS-095, SRS-279, SRS-354, SRS-360, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-504, SRS-505, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754, SRS-809, SRS-822, SRS-823, SRS-824
     """
     global VERBOSE, DEBUG
     VERBOSE = getattr(args, "verbose", False)
@@ -4509,15 +4503,12 @@ def run(args: Namespace) -> None:
             4,
         )
 
-    # Resolve the packaged-resource and directory substitution values (SRS-359..SRS-362,
-    # SRS-402, SRS-403, SRS-498, SRS-500..SRS-506, SRS-809).
+    # Resolve the packaged-resource substitution values (SRS-095, SRS-360, SRS-402,
+    # SRS-403, SRS-498, SRS-504, SRS-505, SRS-809).
     skill_replacements = _build_skill_replacements()
     dlog(f"GUIDELINES_DIR={skill_replacements['%%GUIDELINES_PATH%%']}")
     dlog(f"GUIDELINES_FILE_LIST={skill_replacements['%%GUIDELINES_FILES%%']}")
     dlog(f"TEMPLATE_PATH={skill_replacements['%%TEMPLATE_PATH%%']}")
-    dlog(f"DOC_PATH={skill_replacements['%%DOC_PATH%%']}")
-    dlog(f"SRC_PATHS={skill_replacements['%%SRC_PATHS%%']}")
-    dlog(f"TEST_PATH={skill_replacements['%%TEST_PATH%%']}")
 
     # Resolve the running cli-usereq version for the %%CLIUSEREQVERSION%% substitution
     # (SRS-751).
@@ -7071,9 +7062,11 @@ def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
 def run_context(args: Namespace) -> int:
     """!
     @brief Execute `context`: print resolved dynamic project context without writing config.
-    @details Resolves project/git roots, configured directories, detected languages,
-      guidelines, canonical docs, CLI version, normalized bundled prompts version, and
-      supported workflow protocol versions strictly read-only.
+    @details Resolves project/git roots, packaged templates/guidelines directories,
+      detected languages, guidelines, canonical docs, CLI version, normalized bundled
+      prompts version, and supported workflow protocol versions strictly read-only,
+      omitting `docs_dir`, `src_dir`, `tests_dir`, and `src_dirs` in both JSON and text
+      output.
     @param args {Namespace} Parsed CLI namespace requiring `--prj-base`.
     @return {int} Process exit code 0.
     @satisfies SRS-392, SRS-803, SRS-819
@@ -7107,9 +7100,6 @@ def run_context(args: Namespace) -> int:
         for key in (
             "prj_base",
             "git_base",
-            "docs_dir",
-            "src_dir",
-            "tests_dir",
             "templates_dir",
             "guidelines_dir",
             "languages",
