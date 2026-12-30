@@ -252,17 +252,7 @@ class TestVerilatorRealExecution(unittest.TestCase):
             (proj / "src").mkdir()
             (proj / "tests").mkdir()
             (proj / "usereq" / "docs").mkdir(parents=True)
-            (proj / ".usereq.conf").write_text(
-                json.dumps(
-                    {
-                        "docs-dir": "usereq/docs",
-                        "src-dir": ["src"],
-                        "tests-dir": "tests",
-                    }
-                )
-                + "\n",
-                encoding="utf-8",
-            )
+            (proj / ".usereq.conf").write_text("{}\n", encoding="utf-8")
             shutil.copy2(FIXTURE_SOURCE / "src" / "sample.v", proj / "src" / "sample.v")
             shutil.copy2(FIXTURE_SOURCE / "src" / "sample.sv", proj / "src" / "sample.sv")
             subprocess.run(["git", "-C", str(proj), "init", "-q"], check=True)  # nosec B603 B607
@@ -480,17 +470,15 @@ class StaticCheckActivationIsolatedTestCase(unittest.TestCase):
         """!
         @brief Persist the activation project-local configuration driving both dispatch commands.
         @param project {Path} Absolute project base receiving `.usereq.conf`.
-        @details Writes `src-dir` root `src`, `tests-dir` root `tests` (SRS-256, SRS-336,
-          SRS-691) and the full `static-check` section (SRS-692) into
-          `<project>/.usereq.conf` (SRS-768).
+        @details Writes the full `static-check` section (SRS-692) into
+          `<project>/.usereq.conf` (SRS-768) for hardcoded `src` and `tests` roots
+          (SRS-256, SRS-336, SRS-691).
         @return {None} Function return value.
         """
         project.mkdir(parents=True, exist_ok=True)
         (project / ".usereq.conf").write_text(
             json.dumps(
                 {
-                    "src-dir": ["src"],
-                    "tests-dir": "tests",
                     "static-check": {
                         lang: {"enabled": "enable", "checkers": entries}
                         for lang, entries in ACTIVATION_STATIC_CHECK_CONFIG.items()

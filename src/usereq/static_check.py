@@ -1052,7 +1052,7 @@ def dispatch_static_check_for_directories(
     @throws ReqError If the module is not Command, or the Command entry is missing `"cmd"`.
     @details Mirrors `dispatch_static_check_for_directory` checker construction, then
       executes exactly one `run_directories(...)` invocation carrying every root as
-      consecutive command arguments (SRS-703; e.g. `ruff check <src-roots...> <tests-dir>`),
+      consecutive command arguments (SRS-703; e.g. `ruff check src tests`),
       replacing the SRS-588 one-invocation-per-root dispatch for multi-path-capable
       entries (SRS-702). Single-root sequences are equivalent to
       `dispatch_static_check_for_directory`.

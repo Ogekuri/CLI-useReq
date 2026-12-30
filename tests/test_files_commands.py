@@ -1100,11 +1100,10 @@ class TestSummarizeCommand:
         """! @brief Verify neutral empty-references payload without system-directive wrappers.
         @satisfies SRS-581, SRS-582, SRS-583
         """
-        src = repo_temp_dir / "empty_src"
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "notes.txt").write_text("documentation only\n", encoding="utf-8")
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["empty_src"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1129,25 +1128,24 @@ class TestSummarizeCommand:
         assert captured.err == ""  # nosec B101
 
     def test_summarize_with_here(self, capsys, repo_temp_dir, monkeypatch):
-        """CMD-009: Must load src-dir from the project-local configuration."""
-        src = repo_temp_dir / "cfg_lib"
+        """CMD-009: Must scan hardcoded src directory."""
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "main.py").write_text("def hello():\n    pass\n")
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_lib"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         assert len(captured.out) > 0  # nosec B101
-        assert "cfg_lib/main.py" in captured.out  # nosec B101
+        assert "src/main.py" in captured.out  # nosec B101
         assert str(repo_temp_dir) not in captured.out  # nosec B101
 
     def test_summarize_prepends_files_structure(
         self, capsys, repo_temp_dir, monkeypatch
     ):
         """CMD-015: Must prepend a fenced markdown tree of scanned source files."""
-        src = repo_temp_dir / "cfg_src"
+        src = repo_temp_dir / "src"
         nested = src / "pkg"
         nested.mkdir(parents=True)
         (repo_temp_dir / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
@@ -1156,25 +1154,23 @@ class TestSummarizeCommand:
         excluded = src / "__pycache__"
         excluded.mkdir()
         (excluded / "cached.py").write_text("x = 1\n")
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         assert captured.out.startswith("# Files Structure\n```")  # nosec B101
         assert "\n```\n\n# " in captured.out  # nosec B101
-        assert "cfg_src/pkg/main.py" in captured.out  # nosec B101
+        assert "src/pkg/main.py" in captured.out  # nosec B101
         assert "skip.txt" not in captured.out  # nosec B101
         assert "__pycache__/cached.py" not in captured.out  # nosec B101
 
     def test_summarize_from_config(self, capsys, repo_temp_dir, monkeypatch):
-        """CMD-014: Must load src-dir from config.json under --prj-base."""
-        src = repo_temp_dir / "lib"
+        """CMD-014: Must scan hardcoded src directory under --prj-base."""
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "code.py").write_text("x = 42\n")
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["lib"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config))
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1198,12 +1194,7 @@ class TestSummarizeCommand:
         copied_fixture = src / fixture_file.name
         shutil.copy(fixture_file, copied_fixture)
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         source_counts = _count_effective_exportable_doxygen_tags(copied_fixture)
 
@@ -1243,12 +1234,7 @@ class TestSummarizeCommand:
         copied_cli = src / "cli.py"
         shutil.copy(cli_source, copied_cli)
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1275,12 +1261,7 @@ class TestSummarizeCommand:
         source_file = src / "cmd_major_sample.py"
         _write_cmd_major_sample(source_file)
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["summarize", "--prj-base", str(repo_temp_dir)])
@@ -1307,18 +1288,17 @@ class TestCompressCommand:
         assert "--prj-base" in captured.err  # nosec B101
 
     def test_compress_with_here(self, capsys, repo_temp_dir, monkeypatch):
-        """CMD-011: Must load src-dir from the project-local configuration."""
-        src = repo_temp_dir / "cfg_mylib"
+        """CMD-011: Must scan hardcoded src directory."""
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "main.py").write_text("# comment\nx = 1\n\ny = 2\n")
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
         captured = capsys.readouterr()
         assert "@@@" in captured.out  # nosec B101
-        assert "cfg_mylib/main.py" in captured.out  # nosec B101
+        assert "src/main.py" in captured.out  # nosec B101
         assert str(repo_temp_dir) not in captured.out  # nosec B101
         assert "> Lines: 2-4" in captured.out  # nosec B101
         assert "```" in captured.out  # nosec B101
@@ -1326,12 +1306,11 @@ class TestCompressCommand:
     def test_compress_line_numbers_by_default(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        """CMD-017: Must suppress <n>: prefixes by default."""
-        src = repo_temp_dir / "cfg_mylib"
+        """CMD-017: Must emit <n>: prefixes by default."""
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "main.py").write_text("x = 1\n")
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1344,13 +1323,12 @@ class TestCompressCommand:
         self, capsys, repo_temp_dir, monkeypatch
     ):
         """SRS-612: compress prefixes must carry original source line numbers."""
-        src = repo_temp_dir / "cfg_mylib"
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "main.py").write_text(
             "# header comment\nx = 1\n\ndef foo():\n    return 1\n", encoding="utf-8"
         )
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_mylib"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["compress", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1386,15 +1364,14 @@ class TestTokensCommand:
         captured = capsys.readouterr()
         assert "--prj-base" in captured.err  # nosec B101
 
-    def test_tokens_implies_here_and_uses_config_docs_dir(
+    def test_tokens_implies_here_and_uses_hardcoded_docs_dir(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        """CMD-016: --tokens must use docs-dir from config under --prj-base."""
-        docs = repo_temp_dir / "cfg_docs"
-        docs.mkdir()
+        """CMD-016: --tokens must use hardcoded usereq/docs under --prj-base."""
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
         (docs / "REQUIREMENTS.md").write_text("# req\n", encoding="utf-8")
-        config = {"docs-dir": "cfg_docs", "tests-dir": "tests/", "src-dir": ["src"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1402,9 +1379,9 @@ class TestTokensCommand:
         assert "REQUIREMENTS.md" in captured.out  # nosec B101
 
     def test_tokens_counts_docs_files(self, capsys, repo_temp_dir, monkeypatch):
-        """CMD-016: --tokens must process only canonical docs files from configured docs-dir."""
-        docs = repo_temp_dir / "cfg_docs"
-        docs.mkdir()
+        """CMD-016: --tokens must process only canonical docs files from hardcoded usereq/docs."""
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
         (docs / "REQUIREMENTS.md").write_text("# A\n", encoding="utf-8")
         (docs / "WORKFLOW.md").write_text("wf\n", encoding="utf-8")
         (docs / "REFERENCES.md").write_text("ref\n", encoding="utf-8")
@@ -1413,8 +1390,7 @@ class TestTokensCommand:
         nested = docs / "nested"
         nested.mkdir()
         (nested / "skip.md").write_text("# ignored\n", encoding="utf-8")
-        config = {"docs-dir": "cfg_docs", "tests-dir": "tests/", "src-dir": ["src"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["tokens", "--prj-base", str(repo_temp_dir)])
         assert rc == 0  # nosec B101
@@ -1437,15 +1413,9 @@ class TestReferencesCommand:
     """
 
     @staticmethod
-    def _write_config(project_base: Path, src_dir: str, docs_dir: str = "docs") -> None:
-        """Persist the isolated project-local configuration used by the command.
-
-        @param project_base Absolute project base receiving `.usereq.conf`.
-        @param src_dir Project-relative src-dir entry stored under "src-dir".
-        @param docs_dir Project-relative docs-dir entry stored under "docs-dir".
-        """
-        config = {"docs-dir": docs_dir, "tests-dir": "tests/", "src-dir": [src_dir]}
-        (project_base / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+    def _write_config(project_base: Path) -> None:
+        """Persist an empty isolated project-local configuration."""
+        (project_base / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
     def test_references_requires_prj_base(self, capsys):
         """SRS-395/SRS-705: references must require --prj-base.
@@ -1462,18 +1432,13 @@ class TestReferencesCommand:
     def test_references_writes_summarize_output_and_prints_success(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        """SRS-706/SRS-707/SRS-711: REFERENCES.md equals the captured summarize stdout.
-
-        expected_output: exit code 0, stdout equal to "success\n", and a
-        REFERENCES.md file whose bytes equal the stdout payload produced by the
-        summarize command on the same selection.
-        """
-        src = repo_temp_dir / "ref_src"
+        """SRS-706/SRS-707/SRS-711: REFERENCES.md equals the captured summarize stdout."""
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "main.py").write_text("def hello():\n    return 1\n")
-        docs = repo_temp_dir / "docs"
-        docs.mkdir()
-        self._write_config(repo_temp_dir, "ref_src")
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
+        self._write_config(repo_temp_dir)
         monkeypatch.chdir(repo_temp_dir)
 
         summarize_buffer = io.StringIO()
@@ -1488,7 +1453,7 @@ class TestReferencesCommand:
         written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
         assert written == summarize_buffer.getvalue()  # nosec B101
         assert "# Files Structure" in written  # nosec B101
-        assert "ref_src/main.py" in written  # nosec B101
+        assert "src/main.py" in written  # nosec B101
 
     def test_references_empty_selection_writes_empty_directive(
         self, capsys, repo_temp_dir, monkeypatch
@@ -1496,12 +1461,12 @@ class TestReferencesCommand:
         """! @brief Verify references writes neutral empty-references payload and exits 0.
         @satisfies SRS-581, SRS-582, SRS-708, SRS-711, SRS-712
         """
-        src = repo_temp_dir / "empty_src"
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "notes.txt").write_text("documentation only\n", encoding="utf-8")
-        docs = repo_temp_dir / "docs"
-        docs.mkdir()
-        self._write_config(repo_temp_dir, "empty_src")
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
+        self._write_config(repo_temp_dir)
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
@@ -1522,19 +1487,15 @@ class TestReferencesCommand:
     def test_references_overwrites_existing_references_file(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        """SRS-706: an existing REFERENCES.md is replaced by the captured output.
-
-        expected_output: exit code 0 and REFERENCES.md content no longer equal
-        to the pre-existing stale payload.
-        """
-        src = repo_temp_dir / "ow_src"
+        """SRS-706: an existing REFERENCES.md is replaced by the captured output."""
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "main.py").write_text("def value():\n    return 2\n")
-        docs = repo_temp_dir / "docs"
-        docs.mkdir()
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
         stale = "stale content\n"
         (docs / "REFERENCES.md").write_text(stale, encoding="utf-8")
-        self._write_config(repo_temp_dir, "ow_src")
+        self._write_config(repo_temp_dir)
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
@@ -1544,30 +1505,28 @@ class TestReferencesCommand:
         assert captured.out == "success\n"  # nosec B101
         written = (docs / "REFERENCES.md").read_text(encoding="utf-8")
         assert written != stale  # nosec B101
-        assert "ow_src/main.py" in written  # nosec B101
+        assert "src/main.py" in written  # nosec B101
 
     def test_references_invalid_docs_dir_fails_without_success(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        """SRS-709: a docs-dir resolving to a file fails without printing success.
-
-        expected_output: exit code 5, an English stderr diagnostic, no
-        "success" stdout payload, and an untouched target file.
-        """
-        src = repo_temp_dir / "fail_src"
+        """SRS-709/SRS-788: removed docs-dir key in .usereq.conf fails without printing success."""
+        src = repo_temp_dir / "src"
         src.mkdir()
         (src / "main.py").write_text("def broken():\n    return 3\n")
         docs_file = repo_temp_dir / "docs_file"
         docs_file.write_text("not a directory\n", encoding="utf-8")
-        self._write_config(repo_temp_dir, "fail_src", docs_dir="docs_file")
+        (repo_temp_dir / ".usereq.conf").write_text(
+            json.dumps({"docs-dir": "docs_file"}), encoding="utf-8"
+        )
         monkeypatch.chdir(repo_temp_dir)
 
         rc = main(["references", "--prj-base", str(repo_temp_dir)])
 
-        assert rc == 5  # nosec B101
+        assert rc == 11  # nosec B101
         captured = capsys.readouterr()
         assert "success" not in captured.out  # nosec B101
-        assert "Error" in captured.err  # nosec B101
+        assert "removed project configuration key" in captured.err  # nosec B101
         assert docs_file.read_text(encoding="utf-8") == "not a directory\n"  # nosec B101
 
 
@@ -1613,11 +1572,10 @@ class TestFindCommandVerbose:
         assert "3:     return 1" in captured.out  # nosec B101
 
     def test_find_verbose_outputs_progress(self, capsys, repo_temp_dir, monkeypatch):
-        src_dir = repo_temp_dir / "cfg_src"
+        src_dir = repo_temp_dir / "src"
         src_dir.mkdir()
         (src_dir / "a.py").write_text("def foo():\n    return 1\n", encoding="utf-8")
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
             ["--verbose", "find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
@@ -1631,13 +1589,12 @@ class TestFindCommandVerbose:
     def test_find_as_is_extraction_line_numbers(
         self, capsys, repo_temp_dir, monkeypatch
     ):
-        src_dir = repo_temp_dir / "cfg_src"
+        src_dir = repo_temp_dir / "src"
         src_dir.mkdir()
         (src_dir / "a.py").write_text(
             "def foo():\n    # internal comment\n    return 1\n", encoding="utf-8"
         )
-        config = {"docs-dir": "docs/", "tests-dir": "tests/", "src-dir": ["cfg_src"]}
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
             ["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "foo"]
@@ -1806,12 +1763,7 @@ class TestFindCommandsDoxygen:
         copied_fixture = src / fixture_file.name
         shutil.copy(fixture_file, copied_fixture)
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         tag_filter = _build_language_tag_filter(copied_fixture)
         pattern = _build_fixture_specific_pattern(copied_fixture, tag_filter)
@@ -1863,12 +1815,7 @@ class TestFindCommandsDoxygen:
             encoding="utf-8",
         )
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(
@@ -1907,12 +1854,7 @@ class TestFindCommandsDoxygen:
             encoding="utf-8",
         )
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^inc$"])
@@ -1944,12 +1886,7 @@ class TestFindCommandsDoxygen:
         source_file = src / "cmd_major_sample.py"
         _write_cmd_major_sample(source_file)
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         monkeypatch.chdir(repo_temp_dir)
         rc = main(["find", "--prj-base", str(repo_temp_dir), "FUNCTION", "^cmd_major$"])
@@ -2104,12 +2041,7 @@ class TestProjectExamplesSummarizeDoxygenParity:
         copied = src / filepath.name
         shutil.copy(filepath, copied)
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         regex_counts = _count_source_doxygen_tags_with_regex(copied)
         expected_counts = _count_effective_exportable_doxygen_tags(copied)
@@ -2222,12 +2154,7 @@ class TestProjectExamplesFindDoxygenParity:
         copied = src / filepath.name
         shutil.copy(filepath, copied)
 
-        config = {
-            "docs-dir": "docs/",
-            "tests-dir": "tests/",
-            "src-dir": ["src"],
-        }
-        (repo_temp_dir / ".usereq.conf").write_text(json.dumps(config), encoding="utf-8")
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         tag_filter = _build_language_tag_filter(copied)
         constructs = _collect_expected_find_constructs(
@@ -2385,15 +2312,12 @@ class TestReferencesAtomicityFailClosedAndContainment:
         bad_file = src / "unreadable.py"
         good_file.write_text("def ok():\n    return 1\n", encoding="utf-8")
         bad_file.write_text("def broken():\n    return 2\n", encoding="utf-8")
-        docs = repo_temp_dir / "docs"
-        docs.mkdir()
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
         prior = "# Prior References\nkeep me verbatim\n"
         refs_path = docs / "REFERENCES.md"
         refs_path.write_text(prior, encoding="utf-8")
-        (repo_temp_dir / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "docs", "tests-dir": "tests", "src-dir": ["src"]}),
-            encoding="utf-8",
-        )
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         from usereq.source_analyzer import SourceAnalyzer
 
@@ -2423,15 +2347,12 @@ class TestReferencesAtomicityFailClosedAndContainment:
         src = repo_temp_dir / "src"
         src.mkdir()
         (src / "mod.py").write_text("def alpha():\n    return 1\n", encoding="utf-8")
-        docs = repo_temp_dir / "docs"
-        docs.mkdir()
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
         prior = "# Previous REFERENCES\n"
         refs_path = docs / "REFERENCES.md"
         refs_path.write_text(prior, encoding="utf-8")
-        (repo_temp_dir / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "docs", "tests-dir": "tests", "src-dir": ["src"]}),
-            encoding="utf-8",
-        )
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         def _boom_replace(_src, _dst):
             raise OSError("simulated atomic replace failure")
@@ -2457,12 +2378,9 @@ class TestReferencesAtomicityFailClosedAndContainment:
         src = repo_temp_dir / "src"
         src.mkdir()
         (src / "mod.py").write_text("def beta():\n    return 1\n", encoding="utf-8")
-        docs = repo_temp_dir / "docs"
-        docs.mkdir()
-        (repo_temp_dir / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "docs", "tests-dir": "tests", "src-dir": ["src"]}),
-            encoding="utf-8",
-        )
+        docs = repo_temp_dir / "usereq" / "docs"
+        docs.mkdir(parents=True)
+        (repo_temp_dir / ".usereq.conf").write_text("{}\n", encoding="utf-8")
 
         outside_target = tmp_path / "outside_refs.md"
         outside_target.write_text("OUTSIDE_SENTINEL\n", encoding="utf-8")
@@ -2485,11 +2403,11 @@ class TestReferencesAtomicityFailClosedAndContainment:
 
         refs_dir.rmdir()
         (repo_temp_dir / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "../outside", "tests-dir": "tests", "src-dir": ["src"]}),
+            json.dumps({"docs-dir": "../outside"}),
             encoding="utf-8",
         )
         rc_escape = main(["references", "--prj-base", str(repo_temp_dir)])
-        assert rc_escape == 5  # nosec B101
+        assert rc_escape == 11  # nosec B101
         out_escape = capsys.readouterr()
         assert "success" not in out_escape.out  # nosec B101
 

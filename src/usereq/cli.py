@@ -41,17 +41,19 @@ from .archive_check import CANONICAL_SKILL_NAMES
 from .config_schema import (
     CONFIG_KEYS,
     DEFAULT_AUTO_INSTALL,
-    DEFAULT_DOCS_DIR,
-    DEFAULT_SRC_DIRS,
     DEFAULT_STATIC_CHECK,
-    DEFAULT_TESTS_DIR,
+    DOCS_DIR,
     GLOBAL_CONFIG_KEYS,
     PROJECT_CONFIG_FILENAME,
     PROJECT_CONFIG_KEYS,
     SCOPE_GLOBAL,
     SCOPE_PROJECT,
+    SRC_DIR,
+    TESTS_DIR,
     VALID_PROVIDER_NAMES,
     default_static_check_map,
+    find_removed_project_config_keys,
+    format_removed_project_config_keys_error,
     normalize_relative_dir,
     parameter_scope,
 )
@@ -155,10 +157,10 @@ def get_project_config_path(project_base: Path) -> Path:
     """!
     @brief Resolve the project-local configuration file path.
     @details Composes `<project_base>/.usereq.conf` lexically from the validated
-    `--prj-base` project base; existence is never tested here. The file persists all
-    project-scoped keys `docs-dir`, `tests-dir`, `src-dir`, and `static-check`, saving
-    missing defaults automatically on read and write while preserving pre-existing values
-    (SRS-768, SRS-769, SRS-770, SRS-798).
+    `--prj-base` project base; existence is never tested here. The file persists only
+    `static-check` as a canonical key (project directories are hardcoded to `usereq/docs`,
+    `tests`, and `src`), saving missing defaults on explicit write while preserving
+    unknown third-party keys (SRS-768, SRS-769, SRS-770, SRS-788, SRS-789, SRS-798).
     @param project_base {Path} Absolute project base resolved from `--prj-base`.
     @return {Path} Absolute path of the project-local configuration file.
     @satisfies SRS-768, SRS-769, SRS-770, SRS-798
@@ -466,21 +468,22 @@ def build_parser() -> argparse.ArgumentParser:
     global base arguments ``--prj-base`` and ``--git-base`` both before and after the subcommand
     token; ``--prj-base`` is mandatory only for the SRS-396 project-scan subcommands (enforced by
     ``_require_prj_base``) and ``--git-base`` is never mandatory for any SRS-408 subcommand
-    (SRS-392, SRS-393, SRS-396, SRS-397, SRS-410). The SRS-657 commands (``set-docs-dir``,
-    ``set-src-dir``, ``set-tests-dir``, ``test-static-check``, ``git-check``, ``docs-check``,
-    ``git-wt-name``, ``git-wt-create``, ``git-wt-delete``) are bare subcommand tokens without
-    the ``--`` prefix (SRS-657); legacy ``--``-prefixed forms are not parsed (SRS-658) and the
-    global base arguments are accepted before and after each of these tokens (SRS-659). The
-    ``--force`` auxiliary argument is
+    (SRS-392, SRS-393, SRS-396, SRS-397, SRS-410). The SRS-657 commands (``test-static-check``,
+    ``git-check``, ``docs-check``, ``git-wt-name``, ``git-wt-create``, ``git-wt-delete``) are
+    bare subcommand tokens without the ``--`` prefix (SRS-657); removed directory commands
+    (``set-docs-dir``, ``set-src-dir``, ``set-tests-dir``) and legacy ``--``-prefixed forms
+    are not parsed (SRS-658) and the global base arguments are accepted before and after each
+    of these tokens (SRS-659). The ``--force`` auxiliary argument is
     accepted by ``--upgrade`` (with or without ``--develop``/``--dev``) and forces full
     package download and complete reinstallation (SRS-508, SRS-511). The ``audit``
     subcommand accepts optional ``--prj-base`` context, audits every configured
     static-check entry installation, and never requires ``--prj-base`` (SRS-621..SRS-628).
-    Directory and static-check configuration is project-scoped: ``set-*-dir`` and the
-    static-check configuration flags require ``--prj-base`` and persist in
-    ``<prj-base>/.usereq.conf`` (SRS-769, SRS-772); ``show`` accepts optional
-    ``--prj-base`` (SRS-773), while ``install``, ``uninstall``, and ``check`` operate
-    exclusively on user-level CLI skills directories under HOME (SRS-381, SRS-447, SRS-755).
+    Static-check configuration is project-scoped: the static-check configuration flags require
+    ``--prj-base`` and persist in ``<prj-base>/.usereq.conf`` (SRS-769, SRS-772); project
+    directories are hardcoded to ``usereq/docs``, ``tests``, and ``src`` (SRS-359, SRS-361,
+    SRS-362); ``show`` accepts optional ``--prj-base`` (SRS-773), while ``install``,
+    ``uninstall``, and ``check`` operate exclusively on user-level CLI skills directories
+    under HOME (SRS-381, SRS-447, SRS-755).
     @satisfies SRS-275, SRS-364
     """
     usage = (
@@ -489,7 +492,7 @@ def build_parser() -> argparse.ArgumentParser:
         "[--print [PATH]] [--info [PATH]] [--print-raw] [--write-config] [--get PATH] [--set PATH VALUE] [--unset PATH] "
         "[--enable PROVIDER] [--disable PROVIDER] [--enable-auto-install] [--disable-auto-install] "
         "[--enable-static-check SPEC] [--disable-static-check SPEC] [--reset-static-check] "
-        "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
+        "{test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
         "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,tokens,summarize,compress,find,"
         "files-static-check,static-check,references,context,init,srs-lint,trace,srs-diff,impact,srs-renumber,"
         "install,audit,uninstall,show,check} ..."
@@ -506,13 +509,13 @@ def build_parser() -> argparse.ArgumentParser:
         dest="prj_base",
         help=(
             "Absolute project base directory holding the project-local .usereq.conf "
-            "file (docs-dir, tests-dir, src-dir, static-check). Required for docs-check, "
-            "git-wt-create, set-*-dir, --enable/--disable/--reset-static-check, "
-            "--set/--unset on project-scoped paths, the project-scan analysis "
-            "subcommands (tokens, summarize, references, compress, find, static-check, "
-            "files-static-check), and the deterministic SRS subcommands (context, init, "
-            "srs-lint, trace, srs-diff, impact, srs-renumber); optional for show, audit, "
-            "--print, --info, and --get."
+            "file (static-check). Project directories are hardcoded to usereq/docs, "
+            "tests, and src. Required for docs-check, git-wt-create, "
+            "--enable/--disable/--reset-static-check, --set/--unset on project-scoped "
+            "paths, the project-scan analysis subcommands (tokens, summarize, references, "
+            "compress, find, static-check, files-static-check), and the deterministic SRS "
+            "subcommands (context, init, srs-lint, trace, srs-diff, impact, srs-renumber); "
+            "optional for show, audit, --print, --info, and --get."
         ),
     )
     parser.add_argument(
@@ -744,61 +747,23 @@ def build_parser() -> argparse.ArgumentParser:
         dest="command",
         title="subcommands",
         description=(
-            "Directory configuration, static-check testbed, git, and docs "
-            "subcommands (set-docs-dir, set-src-dir, set-tests-dir, "
-            "test-static-check, git-check, docs-check, git-wt-name, "
-            "git-wt-create, git-wt-delete) and project-scan analysis "
-            "subcommands (tokens, summarize, references, compress, find, "
-            "static-check, files-static-check) run with the global base "
-            "arguments accepted before and after the subcommand token; "
+            "Static-check testbed, git, and docs subcommands (test-static-check, "
+            "git-check, docs-check, git-wt-name, git-wt-create, git-wt-delete) "
+            "and project-scan analysis subcommands (tokens, summarize, references, "
+            "compress, find, static-check, files-static-check) run with the global "
+            "base arguments accepted before and after the subcommand token; "
             "--prj-base and --git-base are mandatory where required by each "
-            "subcommand. Legacy --prefixed forms are not accepted."
+            "subcommand. Removed set-*-dir commands and legacy --prefixed forms "
+            "are not accepted."
         ),
         metavar=(
-            "{set-docs-dir,set-src-dir,set-tests-dir,test-static-check,"
-            "git-check,docs-check,git-wt-name,git-wt-create,git-wt-delete,"
-            "files-tokens,files-summarize,files-compress,files-find,tokens,"
-            "summarize,compress,find,files-static-check,static-check,references,"
-            "context,init,srs-lint,trace,srs-diff,impact,srs-renumber,"
+            "{test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
+            "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,"
+            "tokens,summarize,compress,find,files-static-check,static-check,"
+            "references,context,init,srs-lint,trace,srs-diff,impact,srs-renumber,"
             "install,audit,uninstall,show,check}"
         ),
     )
-
-    # Directory configuration subcommands (SRS-657): bare tokens without the legacy
-    # -- prefix (SRS-658); --prj-base and --git-base are accepted before and after
-    # each token (SRS-659) and --prj-base stays mandatory for set-*-dir (SRS-396).
-    sub = subparsers.add_parser(
-        "set-docs-dir",
-        parents=[base_options],
-        usage="req set-docs-dir DOCS_DIR [--prj-base PRJ_BASE]",
-        help=(
-            "Configure DOCS_DIR as the project-relative documentation directory "
-            "(requires --prj-base)."
-        ),
-    )
-    sub.add_argument("set_docs_dir", metavar="DOCS_DIR")
-
-    sub = subparsers.add_parser(
-        "set-src-dir",
-        parents=[base_options],
-        usage="req set-src-dir SRC_DIR [SRC_DIR ...] [--prj-base PRJ_BASE]",
-        help=(
-            "Configure the ordered project-relative source directories; the "
-            "given SRC_DIR entries replace the stored list (requires --prj-base)."
-        ),
-    )
-    sub.add_argument("set_src_dir", nargs="+", metavar="SRC_DIR")
-
-    sub = subparsers.add_parser(
-        "set-tests-dir",
-        parents=[base_options],
-        usage="req set-tests-dir TESTS_DIR [--prj-base PRJ_BASE]",
-        help=(
-            "Configure TESTS_DIR as the project-relative test directory "
-            "(requires --prj-base)."
-        ),
-    )
-    sub.add_argument("set_tests_dir", metavar="TESTS_DIR")
 
     # Standalone static-check testbed subcommand (SRS-240, SRS-657, SRS-668): REMAINDER keeps
     # the historical behavior of consuming every following token, including tokens
@@ -834,7 +799,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req docs-check --prj-base PRJ_BASE",
         help=(
             "Check existence of REQUIREMENTS.md, WORKFLOW.md, and REFERENCES.md "
-            "in docs-dir (requires --prj-base)."
+            "in usereq/docs (requires --prj-base)."
         ),
     )
 
@@ -921,7 +886,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req tokens --prj-base PRJ_BASE",
         help=(
             "Count tokens/chars for REQUIREMENTS.md, WORKFLOW.md, and REFERENCES.md "
-            "in the configured docs-dir."
+            "in usereq/docs."
         ),
     )
 
@@ -931,7 +896,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req summarize --prj-base PRJ_BASE [--detail full|compact] [--trace-index]",
         help=(
             "Generate LLM reference markdown for all source files in the configured "
-            "src-dir directories."
+            "src directory."
         ),
     )
     sub.add_argument(
@@ -953,7 +918,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req references --prj-base PRJ_BASE [--detail full|compact] [--trace-index]",
         help=(
             "Execute summarize and overwrite REFERENCES.md in the configured "
-            "docs-dir with its captured output (requires --prj-base)."
+            "usereq/docs with its captured output (requires --prj-base)."
         ),
     )
     sub.add_argument(
@@ -975,7 +940,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req compress --prj-base PRJ_BASE",
         help=(
             "Generate compressed output for all source files in the configured "
-            "src-dir directories; code lines carry `<n>:` source line-number "
+            "src directory; code lines carry `<n>:` source line-number "
             "prefixes by default."
         ),
     )
@@ -985,7 +950,7 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[base_options],
         usage="req find --prj-base PRJ_BASE TAG PATTERN",
         help=(
-            "Find and extract specific constructs from the configured src-dir: "
+            "Find and extract specific constructs from the hardcoded src directory: "
             "find TAG PATTERN. TAG accepts pipe-separated tags; the per-language "
             "tag catalog is printed on invalid TAG or non-matching filter errors. "
             "Extracted code is emitted as-is with `<n>:` source line-number "
@@ -1019,7 +984,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage="req static-check --prj-base PRJ_BASE [--changed] [--since REF] [--lang LANG] [--json]",
         help=(
             "Run static analysis on source and test files selected from the "
-            "configured src-dir and tests-dir directories."
+            "hardcoded src and tests directories."
         ),
     )
     sub.add_argument(
@@ -1120,7 +1085,7 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[base_options],
         usage="req context --prj-base PRJ_BASE [--git-base GIT_BASE] [--json]",
         help=(
-            "Emit resolved project context (prj_base, git_base, docs_dir, src_dirs, "
+            "Emit resolved project context (prj_base, git_base, docs_dir, src_dir, "
             "tests_dir, templates_dir, guidelines_dir, detected languages, docs status)."
         ),
     )
@@ -1129,14 +1094,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = subparsers.add_parser(
         "init",
         parents=[base_options],
-        usage="req init --prj-base PRJ_BASE [--docs-dir DIR] [--src-dir DIR ...] [--tests-dir DIR] [--force] [--json]",
+        usage="req init --prj-base PRJ_BASE [--force] [--json]",
         help=(
-            "Bootstrap a project with a minimal .usereq.conf and REQUIREMENTS.md template."
+            "Bootstrap a project with a minimal .usereq.conf and usereq/docs/REQUIREMENTS.md template."
         ),
     )
-    sub.add_argument("--docs-dir", dest="init_docs_dir", default=None, help="Docs directory override.")
-    sub.add_argument("--src-dir", dest="init_src_dirs", nargs="+", default=None, help="Source directories override.")
-    sub.add_argument("--tests-dir", dest="init_tests_dir", default=None, help="Tests directory override.")
     sub.add_argument("--force", dest="init_force", action="store_true", default=False, help="Overwrite existing .usereq.conf and REQUIREMENTS.md.")
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
 
@@ -1156,7 +1118,7 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[base_options],
         usage="req trace --prj-base PRJ_BASE [--summary] [--include-file PATH]... [--json]",
         help=(
-            "Build a bidirectional SRS traceability matrix mapping REQUIREMENTS.md IDs to @satisfies tags in src-dir, tests-dir, and explicit included files."
+            "Build a bidirectional SRS traceability matrix mapping REQUIREMENTS.md IDs to @satisfies tags in src, tests, and explicit included files."
         ),
     )
     sub.add_argument("--summary", action="store_true", default=False, help="Print compact summary without full table.")
@@ -1166,7 +1128,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="PATH",
-        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+        help="Repeatable project-relative supported file to include alongside src and tests.",
     )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
 
@@ -1185,7 +1147,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="PATH",
-        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+        help="Repeatable project-relative supported file to include alongside src and tests.",
     )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
 
@@ -1204,7 +1166,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="PATH",
-        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+        help="Repeatable project-relative supported file to include alongside src and tests.",
     )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
 
@@ -1217,14 +1179,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     sub.add_argument("--apply", action="store_true", default=False, help="Write updated REQUIREMENTS.md to disk (default: dry-run).")
-    sub.add_argument("--update-code", action="store_true", default=False, help="Also update @satisfies tags in src-dir, tests-dir, and included files (requires --apply).")
+    sub.add_argument("--update-code", action="store_true", default=False, help="Also update @satisfies tags in src, tests, and included files (requires --apply).")
     sub.add_argument(
         "--include-file",
         dest="include_files",
         action="append",
         default=[],
         metavar="PATH",
-        help="Repeatable project-relative supported file to include alongside src-dir and tests-dir.",
+        help="Repeatable project-relative supported file to include alongside src and tests.",
     )
     sub.add_argument(
         "--preserve-prefixes",
@@ -2452,10 +2414,10 @@ def validate_wt_name(wt_name: str) -> bool:
 def _project_payload_missing_defaults(raw: Mapping[str, Any]) -> bool:
     """!
     @brief Detect whether a project-local raw payload omits any canonical hardcoded default.
-    @details Checks `PROJECT_CONFIG_KEYS` (`docs-dir`, `tests-dir`, `src-dir`, `static-check`)
-      and verifies that every canonical language in `DEFAULT_STATIC_CHECK` exists inside
-      `"static-check"` as a mapping with both `"enabled"` and `"checkers"` (SRS-771, SRS-791,
-      SRS-798, SRS-799). Complexity: O(L) over 20 canonical languages. Side effects: none.
+    @details Checks `PROJECT_CONFIG_KEYS` (`static-check`) and verifies that every canonical
+      language in `DEFAULT_STATIC_CHECK` exists inside `"static-check"` as a mapping with
+      both `"enabled"` and `"checkers"` (SRS-771, SRS-791, SRS-798, SRS-799).
+      Complexity: O(L) over canonical languages. Side effects: none.
     @param raw {Mapping[str, Any]} Raw JSON object read from `<prj-base>/.usereq.conf`.
     @return {bool} True when at least one canonical project parameter or language field is absent.
     @satisfies SRS-771, SRS-791, SRS-798, SRS-799
@@ -2543,21 +2505,6 @@ def _sync_project_payload(
     if exists and not _project_payload_missing_defaults(stored):
         return stored
     completed: dict[str, Any] = {
-        "docs-dir": (
-            copy.deepcopy(stored["docs-dir"])
-            if "docs-dir" in stored
-            else DEFAULT_DOCS_DIR
-        ),
-        "tests-dir": (
-            copy.deepcopy(stored["tests-dir"])
-            if "tests-dir" in stored
-            else DEFAULT_TESTS_DIR
-        ),
-        "src-dir": (
-            copy.deepcopy(stored["src-dir"])
-            if "src-dir" in stored
-            else list(DEFAULT_SRC_DIRS)
-        ),
         "static-check": _merge_project_static_check(stored.get("static-check")),
     }
     for key, value in stored.items():
@@ -2591,37 +2538,26 @@ def load_full_config(project_base: Path) -> dict:
 
 def save_config(
     project_base: Path,
-    doc_dir_value: str,
-    test_dir_value: str,
-    src_dir_values: list[str],
     static_check_config: dict | None = None,
     providers: list[str] | None = None,
 ) -> None:
     """!
-    @brief Persist directory and static-check parameters in the project-local configuration file.
+    @brief Persist static-check parameters in the project-local configuration file.
     @param project_base {Path} Absolute project base resolved from `--prj-base`.
-    @param doc_dir_value Project-relative docs directory value.
-    @param test_dir_value Project-relative tests directory value.
-    @param src_dir_values Ordered project-relative source directory values.
     @param static_check_config Optional dict of static-check config to persist under key
       `"static-check"`; preserved unchanged when falsy (or filled from packaged defaults when absent).
     @param providers Optional list of provider names to persist under the `"providers"`
       key of the user-global file (SRS-279).
-    @details Read-modify-write of `<prj-base>/.usereq.conf`: replaces `docs-dir`, `tests-dir`,
-      `src-dir`, and `static-check` (when supplied), preserves every other stored
-      project-scoped key and unknown key, and persists all canonical project defaults
-      including all 20 `static-check` languages without omitting default-equal values
-      (SRS-768, SRS-769, SRS-770, SRS-798). `providers` (when truthy) is written to
-      `~/.config/cli-usereq/config.json`. `--prj-base` and `--git-base` are never written
-      (SRS-394). Complexity: O(K + L + E). Side effects: atomic configuration file write(s).
+    @details Read-modify-write of `<prj-base>/.usereq.conf`: updates `static-check` (when
+      supplied), preserves unknown third-party keys, and persists all canonical `static-check`
+      languages without omitting default-equal values (SRS-768, SRS-769, SRS-770, SRS-789,
+      SRS-798). Rejects removed directory keys (`docs-dir`, `tests-dir`, `src-dir`, SRS-788).
+      `providers` (when truthy) is written to `~/.config/cli-usereq/config.json`.
     @return {None} Function return value.
-    @throws ReqError If a configuration file holds invalid JSON or the atomic write fails.
-    @satisfies SRS-279, SRS-288, SRS-394, SRS-768, SRS-769, SRS-770, SRS-798
+    @throws ReqError If a configuration file holds invalid JSON, removed keys, or write fails.
+    @satisfies SRS-279, SRS-288, SRS-394, SRS-768, SRS-769, SRS-770, SRS-788, SRS-798
     """
     payload = _read_project_payload(project_base)
-    payload["docs-dir"] = doc_dir_value
-    payload["tests-dir"] = test_dir_value
-    payload["src-dir"] = list(src_dir_values)
     if static_check_config:
         payload["static-check"] = static_check_config
     _write_project_payload(project_base, payload)
@@ -2631,118 +2567,27 @@ def save_config(
         _write_config_payload(global_payload)
 
 
-def update_directory_config(
-    project_base: Path,
-    docs_dir_value: str | None = None,
-    tests_dir_value: str | None = None,
-    src_dir_values: list[str] | None = None,
-) -> None:
+def load_config(project_base: Path | None) -> dict[str, str]:
     """!
-    @brief Persist one or more directory configuration keys while preserving unrelated keys.
-    @details Loads the existing raw payload of `<prj-base>/.usereq.conf` when present,
-      replaces only the supplied directory keys, fills missing canonical project defaults,
-      and atomically writes the complete project configuration without omitting default-equal
-      values (SRS-394, SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-798).
-      Complexity: O(K + L + E). Side effects: atomic project-local file write.
-    @param project_base {Path} Absolute project base resolved from `--prj-base`.
-    @param docs_dir_value Project-relative docs directory value, or None to keep current.
-    @param tests_dir_value Project-relative tests directory value, or None to keep current.
-    @param src_dir_values Ordered project-relative source directory values, or None to keep current.
-    @return {None} Function return value.
-    @throws ReqError If the project-local configuration file holds invalid JSON or the atomic
-      write fails.
-    @satisfies SRS-394, SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-798
-    """
-    payload = _read_project_payload(project_base)
-    if docs_dir_value is not None:
-        payload["docs-dir"] = docs_dir_value
-    if tests_dir_value is not None:
-        payload["tests-dir"] = tests_dir_value
-    if src_dir_values is not None:
-        payload["src-dir"] = list(src_dir_values)
-    _write_project_payload(project_base, payload)
-
-
-def load_config(project_base: Path | None) -> dict[str, str | list[str]]:
-    """!
-    @brief Load directory parameters from `<prj-base>/.usereq.conf` strictly read-only in memory.
-    @details Reads `<prj-base>/.usereq.conf`; when `project_base` is None or the file/keys
-      are absent, resolves missing keys strictly in memory to defaults (`usereq/docs`,
-      `tests`, `src`) without creating or mutating `<prj-base>/.usereq.conf` (SRS-359,
-      SRS-361, SRS-362, SRS-771, SRS-798, SRS-799). Rejects invalid JSON, non-object root
-      payloads, or invalid directory values with `ReqError` exit 11 without mutating disk.
-      Present values are normalized via `normalize_relative_dir` (SRS-788). Project-scoped
-      keys are never read from the user-global file (SRS-388) and `--prj-base`/`--git-base`
-      are never read from any file (SRS-394). Complexity: O(K + L + E + s). Side effects:
-      none (read-only).
+    @brief Return hardcoded project directories after validating `<prj-base>/.usereq.conf` when given.
+    @details Project directories are hardcoded to `DOCS_DIR = "usereq/docs"`, `TESTS_DIR = "tests"`,
+      and `SRC_DIR = "src"` (single folder, SRS-359, SRS-361, SRS-362). When `project_base`
+      is provided, reads `<prj-base>/.usereq.conf` strictly read-only to reject invalid JSON,
+      non-object roots, or removed directory keys (`docs-dir`, `tests-dir`, `src-dir`, SRS-788,
+      SRS-799). Side effects: none (read-only).
     @param project_base {Optional[Path]} Absolute project base resolved from `--prj-base`, or
       None when the caller carries no project context.
-    @return {dict[str, str | list[str]]} Normalized `docs-dir`, `tests-dir`, and `src-dir`.
-    @throws {ReqError} Exit 11 if the project-local file or any directory value is invalid.
+    @return {dict[str, str]} Hardcoded `{"docs-dir": DOCS_DIR, "tests-dir": TESTS_DIR, "src-dir": SRC_DIR}`.
+    @throws {ReqError} Exit 11 if `.usereq.conf` is invalid or contains removed directory keys.
     @satisfies SRS-359, SRS-361, SRS-362, SRS-388, SRS-394, SRS-771, SRS-788, SRS-798, SRS-799
     """
-    payload: dict[str, Any] = (
-        _read_project_payload(project_base) if project_base is not None else {}
-    )
-    doc_dir_raw = payload.get("docs-dir", DEFAULT_DOCS_DIR)
-    test_dir_raw = payload.get("tests-dir", DEFAULT_TESTS_DIR)
-    src_dir_raw = payload.get("src-dir", list(DEFAULT_SRC_DIRS))
-    if not isinstance(doc_dir_raw, str) or not normalize_relative_dir(doc_dir_raw):
-        raise ReqError(
-            "Error: missing or invalid 'docs-dir' field in the project configuration file",
-            11,
-        )
-    if not isinstance(test_dir_raw, str) or not normalize_relative_dir(test_dir_raw):
-        raise ReqError(
-            "Error: missing or invalid 'tests-dir' field in the project configuration file",
-            11,
-        )
-    if (
-        not isinstance(src_dir_raw, list)
-        or not src_dir_raw
-        or not all(
-            isinstance(item, str) and normalize_relative_dir(item)
-            for item in src_dir_raw
-        )
-    ):
-        raise ReqError(
-            "Error: missing or invalid 'src-dir' field in the project configuration file",
-            11,
-        )
     if project_base is not None:
-        try:
-            resolve_contained_path(
-                project_base,
-                doc_dir_raw,
-                label="docs-dir",
-                allow_project_root=True,
-                reject_target_symlink=False,
-            )
-            resolve_contained_path(
-                project_base,
-                test_dir_raw,
-                label="tests-dir",
-                allow_project_root=True,
-                reject_target_symlink=False,
-            )
-            for item in src_dir_raw:
-                resolve_contained_path(
-                    project_base,
-                    item,
-                    label="src-dir",
-                    allow_project_root=True,
-                    reject_target_symlink=False,
-                )
-        except ProjectScanError as exc:
-            raise ReqError(
-                f"Error: invalid directory in the project configuration file: {exc}",
-                11,
-            ) from exc
+        payload = _read_project_payload(project_base)
         _sync_project_payload(project_base, raw=payload, persist=False)
     return {
-        "docs-dir": normalize_relative_dir(doc_dir_raw),
-        "tests-dir": normalize_relative_dir(test_dir_raw),
-        "src-dir": [normalize_relative_dir(item) for item in src_dir_raw],
+        "docs-dir": DOCS_DIR,
+        "tests-dir": TESTS_DIR,
+        "src-dir": SRC_DIR,
     }
 
 
@@ -2943,6 +2788,11 @@ def _read_project_payload(project_base: Path) -> dict:
             f"Error: project configuration file {config_path} must contain a JSON object",
             11,
         )
+    removed = find_removed_project_config_keys(payload)
+    if removed:
+        raise ReqError(
+            format_removed_project_config_keys_error(removed, config_path), 11
+        )
     return payload
 
 
@@ -2951,17 +2801,16 @@ def _write_project_payload(project_base: Path, payload: dict) -> None:
     @brief Write the complete project-local configuration payload with all canonical defaults.
     @param project_base {Path} Absolute project base resolved from `--prj-base`.
     @param payload {dict} Resulting payload; all `PROJECT_CONFIG_KEYS` entries (including
-      default-equal values and all 20 `static-check` languages) plus preserved unknown keys
-      are persisted.
+      default-equal values and all canonical `static-check` languages) plus preserved unknown
+      third-party keys are persisted.
     @return {None} Function return value.
-    @throws {ReqError} Raised when the existing file is unreadable, a symlink, or the atomic write fails
-      (exit code 11); the original file is preserved.
-    @details Delegates to `config_cli.write_project_config`: persists all canonical project
-      defaults without omitting default-equal values or deleting the file (SRS-768, SRS-770,
-      SRS-798), preserves unknown keys (SRS-789), and never persists `--prj-base`/`--git-base`
-      (SRS-394). Rejects symlink targets via `resolve_contained_path` (SRS-392).
-    @satisfies SRS-392, SRS-394, SRS-768, SRS-769, SRS-770, SRS-789, SRS-798
+    @throws {ReqError} Raised when removed directory keys are present, the existing file is
+      unreadable, a symlink, or the atomic write fails (exit code 11).
+    @satisfies SRS-392, SRS-394, SRS-768, SRS-769, SRS-770, SRS-788, SRS-789, SRS-798
     """
+    removed = find_removed_project_config_keys(payload)
+    if removed:
+        raise ReqError(format_removed_project_config_keys_error(removed), 11)
     try:
         config_path = resolve_contained_path(
             project_base,
@@ -3176,11 +3025,10 @@ def apply_reset_static_check(project_base: Path) -> None:
       JSON without mutation, SRS-790, SRS-799), replaces the entire `"static-check"` section
       with `default_static_check_map()` covering all 20 canonical languages with
       `"enabled": "enable"` and packaged default `"checkers"` (SRS-424, SRS-742), preserves
-      pre-existing non-`static-check` keys (`docs-dir`, `tests-dir`, `src-dir`, and unknown
-      keys, SRS-743, SRS-789), and persists the complete project configuration including
-      missing canonical project defaults atomically with trailing `\n` (SRS-744, SRS-768,
-      SRS-770, SRS-787, SRS-798). Complexity: O(K + L + E). Side effects: one atomic
-      project-local config write.
+      pre-existing unknown third-party keys (SRS-743, SRS-789), rejects removed directory
+      keys (`docs-dir`, `tests-dir`, `src-dir`, SRS-788), and persists the complete project
+      configuration atomically with trailing `\n` (SRS-744, SRS-768, SRS-770, SRS-787,
+      SRS-798). Complexity: O(K + L + E). Side effects: one atomic project-local config write.
     @param project_base {Path} Absolute project base resolved from mandatory `--prj-base`.
     @return {None} Function return value.
     @throws {ReqError} Exit 11 on malformed `.usereq.conf` or atomic write failure.
@@ -3562,12 +3410,9 @@ def _build_skill_replacements() -> dict[str, str]:
     guidelines_file_list = generate_guidelines_file_list()
     guidelines_path_value = format_home_relative_path(guidelines_dir()).rstrip("/")
     templates_path_value = format_home_relative_path(templates_dir()).rstrip("/")
-    directory_config = load_config(None)
-    doc_path_value = str(directory_config["docs-dir"])
-    src_paths_value = ", ".join(
-        f"{src_entry}/" for src_entry in directory_config["src-dir"]
-    )
-    test_path_value = f"{directory_config['tests-dir']}/"
+    doc_path_value = DOCS_DIR
+    src_paths_value = f"{SRC_DIR}/"
+    test_path_value = f"{TESTS_DIR}/"
     return {
         "%%GUIDELINES_FILES%%": guidelines_file_list,
         "%%GUIDELINES_PATH%%": guidelines_path_value,
@@ -4387,19 +4232,17 @@ def run_show(args: Namespace) -> None:
     @satisfies SRS-381, SRS-416, SRS-417, SRS-462, SRS-463, SRS-485, SRS-488, SRS-489, SRS-490, SRS-491, SRS-773
     """
     project_base = _optional_prj_base(args)
-    config = load_config(project_base)
-    doc_dir_value = str(config["docs-dir"])
-    test_dir_value = str(config["tests-dir"])
-    src_dir_value = ", ".join(str(item) for item in config["src-dir"])
+    if project_base is not None:
+        _read_project_payload(project_base)
     auto_install_state = "enabled" if load_auto_install_enabled() else "disabled"
     print("Active Configuration")
     print(
         _render_simple_table(
             ["Setting", "Value"],
             [
-                ["docs-dir", doc_dir_value],
-                ["tests-dir", test_dir_value],
-                ["src-dir", src_dir_value],
+                ["docs-dir", DOCS_DIR],
+                ["tests-dir", TESTS_DIR],
+                ["src-dir", SRC_DIR],
                 ["auto-install", auto_install_state],
             ],
         )
@@ -4584,86 +4427,6 @@ def _maybe_auto_install_after_upgrade(argv_list: list[str]) -> None:
             f"Error: post-upgrade auto-install failed (code {result.returncode})",
             result.returncode,
         )
-
-
-def run_set_directories(args: Namespace) -> None:
-    """!
-    @brief Persist `set-docs-dir`, `set-src-dir`, and `set-tests-dir` positional values.
-    @details Requires `--prj-base` (SRS-396), normalizes each supplied path against the
-      project base, rejects absolute or escaping paths, and writes the supplied keys plus
-      any missing canonical project defaults to `<prj-base>/.usereq.conf` while preserving
-      pre-existing unrelated and unknown keys and retaining default-equal values (SRS-398,
-      SRS-399, SRS-400, SRS-401, SRS-768, SRS-770, SRS-789, SRS-798). No project directory is
-      created and no provider artifact is generated.
-    @param args Parsed CLI namespace carrying the `set_docs_dir`, `set_src_dir`, and
-      `set_tests_dir` values.
-    @return {None} Function return value.
-    @throws ReqError If `--prj-base` is absent or a supplied path escapes the project base.
-    @satisfies SRS-396, SRS-398, SRS-399, SRS-400, SRS-401, SRS-768, SRS-769, SRS-770, SRS-772, SRS-798
-    """
-    project_base = _require_prj_base(args)
-    resolved_base = project_base.resolve()
-
-    docs_value = getattr(args, "set_docs_dir", None)
-    tests_value = getattr(args, "set_tests_dir", None)
-    src_values = getattr(args, "set_src_dir", None)
-
-    normalized_docs: str | None = None
-    if docs_value is not None:
-        try:
-            resolved_docs = resolve_contained_path(
-                resolved_base,
-                docs_value,
-                label="docs-dir",
-                allow_project_root=True,
-                reject_target_symlink=True,
-            )
-        except ProjectScanError as exc:
-            raise ReqError(f"Error: {exc}", 4) from exc
-        normalized_docs = resolved_docs.relative_to(resolved_base).as_posix()
-
-    normalized_tests: str | None = None
-    if tests_value is not None:
-        try:
-            resolved_tests = resolve_contained_path(
-                resolved_base,
-                tests_value,
-                label="tests-dir",
-                allow_project_root=True,
-                reject_target_symlink=True,
-            )
-        except ProjectScanError as exc:
-            raise ReqError(f"Error: {exc}", 4) from exc
-        normalized_tests = resolved_tests.relative_to(resolved_base).as_posix()
-
-    normalized_srcs: list[str] | None = None
-    if src_values:
-        normalized_srcs = []
-        for src_value in src_values:
-            try:
-                resolved_src = resolve_contained_path(
-                    resolved_base,
-                    src_value,
-                    label="src-dir",
-                    allow_project_root=True,
-                    reject_target_symlink=True,
-                )
-            except ProjectScanError as exc:
-                raise ReqError(f"Error: {exc}", 4) from exc
-            normalized_srcs.append(resolved_src.relative_to(resolved_base).as_posix())
-
-    update_directory_config(
-        project_base,
-        docs_dir_value=normalized_docs,
-        tests_dir_value=normalized_tests,
-        src_dir_values=normalized_srcs,
-    )
-    if docs_value is not None:
-        log(f"OK: docs-dir set to {normalized_docs}")
-    if tests_value is not None:
-        log(f"OK: tests-dir set to {normalized_tests}")
-    if normalized_srcs is not None:
-        log(f"OK: src-dir set to {', '.join(normalized_srcs)}")
 
 
 def _validate_enable_static_check_command_executables(
@@ -5207,23 +4970,6 @@ def _is_project_scan_command(args: Namespace) -> bool:
     }
 
 
-def _is_directory_config_command(args: Namespace) -> bool:
-    """!
-    @brief Check if args select a directory configuration subcommand.
-    @param args Parsed CLI namespace.
-    @return True when any bare `set-*-dir` subcommand token is selected.
-    @details Configuration subcommands persist project-relative directories and therefore
-      require `--prj-base` without activating the installation flow (SRS-396, SRS-398,
-      SRS-399, SRS-400, SRS-657); the legacy `--`-prefixed flag forms are not parsed
-      (SRS-658).
-    """
-    return getattr(args, "command", None) in {
-        "set-docs-dir",
-        "set-src-dir",
-        "set-tests-dir",
-    }
-
-
 def _require_prj_base(args: Namespace) -> Path:
     """!
     @brief Return the mandatory absolute project base directory for the current command.
@@ -5232,7 +4978,7 @@ def _require_prj_base(args: Namespace) -> Path:
     @throws {ReqError} Exit code 1 if `--prj-base` is absent; exit code 2 if missing or not a directory.
     @details `--prj-base` is command-line only and is never loaded from configuration
     (SRS-392, SRS-394, SRS-395, SRS-396). It locates `<prj-base>/.usereq.conf`, the sole
-    source of `docs-dir`, `tests-dir`, `src-dir`, and `static-check` (SRS-388, SRS-768).
+    source of `static-check` (SRS-388, SRS-768).
     Complexity: O(1).
     @satisfies SRS-392, SRS-394, SRS-395, SRS-396, SRS-768
     """
@@ -5368,18 +5114,12 @@ def run_docs_check(args: Namespace) -> None:
     """
     project_base = _require_prj_base(args)
     resolved_base = project_base.resolve()
-    full_cfg = load_full_config(project_base)
-    docs_dir_raw = full_cfg.get("docs-dir", DEFAULT_DOCS_DIR)
-    if not isinstance(docs_dir_raw, str):
-        raise ReqError(
-            "Error: missing or invalid 'docs-dir' field in the project configuration file",
-            11,
-        )
+    _read_project_payload(project_base)
     try:
         doc_path = resolve_contained_path(
             resolved_base,
-            docs_dir_raw,
-            label="docs-dir",
+            DOCS_DIR,
+            label="docs",
             allow_project_root=True,
             reject_target_symlink=False,
         )
@@ -6005,16 +5745,13 @@ def run_references(args: Namespace) -> None:
     """
     project_base = _resolve_project_base(args)
     resolved_base = project_base.resolve()
-    raw_payload = _read_project_payload(project_base)
-    docs_dir_raw = raw_payload.get("docs-dir", DEFAULT_DOCS_DIR)
-    if not isinstance(docs_dir_raw, str):
-        load_config(project_base)
-    ensure_doc_directory(str(docs_dir_raw), project_base)
+    _read_project_payload(project_base)
+    ensure_doc_directory(DOCS_DIR, project_base)
     try:
         docs_root = resolve_contained_path(
             resolved_base,
-            str(docs_dir_raw),
-            label="--docs-dir",
+            DOCS_DIR,
+            label="docs",
             allow_project_root=True,
             reject_target_symlink=True,
         )
@@ -6149,14 +5886,13 @@ def run_tokens(args: Namespace) -> None:
     """
     project_base = _resolve_project_base(args)
     resolved_base = project_base.resolve()
-    config = load_config(project_base)
-    docs_dir_value = str(config["docs-dir"])
-    ensure_doc_directory(docs_dir_value, project_base)
+    _read_project_payload(project_base)
+    ensure_doc_directory(DOCS_DIR, project_base)
     try:
         docs_dir = resolve_contained_path(
             resolved_base,
-            docs_dir_value,
-            label="--docs-dir",
+            DOCS_DIR,
+            label="docs",
             allow_project_root=True,
             reject_target_symlink=False,
         )
@@ -6423,22 +6159,7 @@ def run_files_static_check_cmd(
     as_json = bool(getattr(args, "as_json", False))
     sc_config = load_static_check_from_config(project_base)
 
-    fixture_roots: list[str] = ["tests/fixtures"]
-    try:
-        full_cfg = load_full_config(project_base)
-        tests_dir_val = full_cfg.get("tests-dir", DEFAULT_TESTS_DIR)
-        if isinstance(tests_dir_val, str) and normalize_relative_dir(tests_dir_val):
-            normalized_tests = normalize_relative_dir(tests_dir_val)
-            tests_dir_rel = normalize_relative_dir(
-                make_relative_if_contains_project(normalized_tests, project_base)
-            )
-            configured_root = (
-                "fixtures" if tests_dir_rel in {"", "."} else f"{tests_dir_rel}/fixtures"
-            )
-            if configured_root not in fixture_roots:
-                fixture_roots.append(configured_root)
-    except ReqError:
-        pass
+    fixture_roots: list[str] = [f"{TESTS_DIR}/fixtures"]
     existing_fixture_roots: list[str] = [
         fixture_root
         for fixture_root in fixture_roots
@@ -6638,29 +6359,9 @@ def run_project_static_check_cmd(args: Namespace) -> int:
     project_base, src_dirs = _resolve_project_src_dirs(args)
     as_json = bool(getattr(args, "as_json", False))
     sc_config = load_static_check_from_config(project_base)
-    selection_dirs = list(src_dirs)
-    tests_dir_rel: str | None = None
+    selection_dirs = list(src_dirs) + [TESTS_DIR]
 
-    # SRS-336: append tests-dir to file selection; skip silently if missing/invalid
-    try:
-        full_cfg = load_full_config(project_base)
-        tests_dir_val = full_cfg.get("tests-dir", DEFAULT_TESTS_DIR)
-        if isinstance(tests_dir_val, str) and normalize_relative_dir(tests_dir_val):
-            normalized_tests = normalize_relative_dir(tests_dir_val)
-            selection_dirs.append(normalized_tests)
-            tests_dir_rel = normalize_relative_dir(
-                make_relative_if_contains_project(normalized_tests, project_base)
-            )
-    except ReqError:
-        pass
-
-    fixture_roots: list[str] = ["tests/fixtures"]
-    if tests_dir_rel is not None:
-        configured_root = (
-            "fixtures" if tests_dir_rel in {"", "."} else f"{tests_dir_rel}/fixtures"
-        )
-        if configured_root not in fixture_roots:
-            fixture_roots.append(configured_root)
+    fixture_roots: list[str] = [f"{TESTS_DIR}/fixtures"]
 
     files = _collect_source_files(selection_dirs, project_base)
     resolved_base = project_base.resolve()
@@ -7016,33 +6717,17 @@ def _resolve_project_base(args: Namespace) -> Path:
 
 def _resolve_project_src_dirs(args: Namespace) -> tuple[Path, list[str]]:
     """!
-    @brief Resolve project base and src-dirs for project source commands.
-    @details Loads the `src-dir` list from the project-local configuration file
-    (`<prj-base>/.usereq.conf`; SRS-362 default when absent) and resolves it against the
-    mandatory `--prj-base` project base (SRS-392, SRS-396, SRS-388, SRS-771).
+    @brief Resolve project base and hardcoded single source directory (`SRC_DIR`).
+    @details Validates `<prj-base>/.usereq.conf` strictly read-only (rejecting invalid JSON,
+      non-object roots, or removed directory keys per SRS-788) and returns `(project_base, [SRC_DIR])`.
     @param args Input parameter `args`.
-    @return {tuple[Path, list[str]]} Tuple `(project_base, src_dirs)`.
-    @throws ReqError If `--prj-base` is missing or `src-dir` is invalid.
-    @satisfies SRS-392, SRS-396
+    @return {tuple[Path, list[str]]} Tuple `(project_base, [SRC_DIR])`.
+    @throws ReqError If `--prj-base` is missing or `.usereq.conf` is invalid or has removed keys.
+    @satisfies SRS-362, SRS-392, SRS-396, SRS-788
     """
     project_base = _resolve_project_base(args)
-
-    src_dirs: list[str]
-    config = load_config(project_base)
-    raw_src_dirs = config.get("src-dir", [])
-    if not isinstance(raw_src_dirs, list) or not all(
-        isinstance(item, str) for item in raw_src_dirs
-    ):
-        raise ReqError(
-            "Error: missing or invalid 'src-dir' field in the project configuration file",
-            11,
-        )
-    src_dirs = raw_src_dirs
-
-    if not src_dirs:
-        raise ReqError("Error: no source directories configured.", 1)
-
-    return project_base, src_dirs
+    _read_project_payload(project_base)
+    return project_base, [SRC_DIR]
 
 
 def _is_config_schema_command(args: Namespace) -> bool:
@@ -7205,27 +6890,6 @@ def run_config_schema_command(args: Namespace) -> int:
                 updated = config_cli.apply_set(
                     current, set_arguments[0], set_arguments[1]
                 )
-                try:
-                    for dir_key in ("docs-dir", "tests-dir"):
-                        if dir_key in updated:
-                            resolve_contained_path(
-                                project_base,
-                                str(updated[dir_key]),
-                                label=dir_key,
-                                allow_project_root=True,
-                                reject_target_symlink=True,
-                            )
-                    for src_entry in updated.get("src-dir", []):
-                        resolve_contained_path(
-                            project_base,
-                            str(src_entry),
-                            label="src-dir",
-                            allow_project_root=True,
-                            reject_target_symlink=True,
-                        )
-                except ProjectScanError as exc:
-                    print(f"Error: {exc}", file=sys.stderr)
-                    return 1
                 config_cli.persist_config(target, updated, keys)
                 return 0
             config_cli.handle_set(
@@ -7338,23 +7002,17 @@ def _collect_git_changed_files(
 
 def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
     """!
-    @brief Read project directory configuration from `<prj-base>/.usereq.conf` without mutating disk.
-    @details Resolves absent file or missing directory keys strictly in memory to defaults
-      (`usereq/docs`, `["src"]`, `tests`) while normalizing present relative paths and
-      enforcing strict `project_base` containment (SRS-392, SRS-771, SRS-788, SRS-798).
-      Rejects invalid JSON, unreadable files, non-object root JSON payloads, or escaping
-      configured roots with `ReqError` exit 11 without mutating disk (SRS-799, SRS-803).
-      Complexity: O(S) over `src-dir` entries. Side effects: none (read-only).
+    @brief Read `<prj-base>/.usereq.conf` strictly read-only and reject removed directory keys.
+    @details Validates that `<prj-base>/.usereq.conf` (when present) is a valid JSON object
+      and does not contain removed keys (`docs-dir`, `tests-dir`, `src-dir`, SRS-788).
+      Also verifies hardcoded directories stay contained within `project_base` (SRS-392).
+      Side effects: none (read-only).
     @param project_base {Path} Resolved project base directory.
-    @return {dict[str, Any]} Effective `docs-dir`, `src-dir`, and `tests-dir` mapping.
-    @throws {ReqError} Exit 11 on unreadable file, invalid JSON, non-object payload, or escaping paths.
-    @satisfies SRS-392, SRS-771, SRS-788, SRS-798, SRS-799, SRS-803
+    @return {dict[str, Any]} Parsed JSON object (or `{}` when absent).
+    @throws {ReqError} Exit 11 on unreadable file, invalid JSON, non-object payload, removed keys, or escaping paths.
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-392, SRS-788, SRS-798, SRS-799, SRS-803
     """
-    effective: dict[str, Any] = {
-        "docs-dir": DEFAULT_DOCS_DIR,
-        "src-dir": list(DEFAULT_SRC_DIRS),
-        "tests-dir": DEFAULT_TESTS_DIR,
-    }
+    raw: dict[str, Any] = {}
     try:
         conf_path = resolve_contained_path(
             project_base,
@@ -7367,63 +7025,47 @@ def _load_project_config_readonly(project_base: Path) -> dict[str, Any]:
         raise ReqError(f"Error: {exc}", 11) from exc
     if conf_path.is_file():
         try:
-            raw = json.loads(conf_path.read_text(encoding="utf-8"))
+            parsed = json.loads(conf_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ReqError(
                 f"Error: invalid project config {conf_path}: {exc}", 11
             ) from exc
-        if not isinstance(raw, dict):
+        if not isinstance(parsed, dict):
             raise ReqError(
                 f"Error: project configuration file {conf_path} must contain a JSON object",
                 11,
             )
-        if isinstance(raw.get("docs-dir"), str) and raw["docs-dir"].strip():
-            normalized_docs = normalize_relative_dir(raw["docs-dir"])
-            if normalized_docs:
-                effective["docs-dir"] = normalized_docs
-        if isinstance(raw.get("src-dir"), list) and raw["src-dir"]:
-            normalized_srcs = [
-                normalize_relative_dir(str(s))
-                for s in raw["src-dir"]
-                if str(s).strip()
-            ]
-            cleaned_srcs = [s for s in normalized_srcs if s]
-            if cleaned_srcs:
-                effective["src-dir"] = cleaned_srcs
-        elif isinstance(raw.get("src-dir"), str) and raw["src-dir"].strip():
-            normalized_src = normalize_relative_dir(raw["src-dir"])
-            if normalized_src:
-                effective["src-dir"] = [normalized_src]
-        if isinstance(raw.get("tests-dir"), str) and raw["tests-dir"].strip():
-            normalized_tests = normalize_relative_dir(raw["tests-dir"])
-            if normalized_tests:
-                effective["tests-dir"] = normalized_tests
+        removed = find_removed_project_config_keys(parsed)
+        if removed:
+            raise ReqError(
+                format_removed_project_config_keys_error(removed, conf_path), 11
+            )
+        raw = parsed
     try:
         resolve_contained_path(
             project_base,
-            str(effective["docs-dir"]),
-            label="docs-dir",
+            DOCS_DIR,
+            label="docs",
             allow_project_root=True,
             reject_target_symlink=False,
         )
-        for src_entry in effective["src-dir"]:
-            resolve_contained_path(
-                project_base,
-                str(src_entry),
-                label="src-dir",
-                allow_project_root=True,
-                reject_target_symlink=False,
-            )
         resolve_contained_path(
             project_base,
-            str(effective["tests-dir"]),
-            label="tests-dir",
+            SRC_DIR,
+            label="src",
+            allow_project_root=True,
+            reject_target_symlink=False,
+        )
+        resolve_contained_path(
+            project_base,
+            TESTS_DIR,
+            label="tests",
             allow_project_root=True,
             reject_target_symlink=False,
         )
     except ProjectScanError as exc:
         raise ReqError(f"Error: {exc}", 11) from exc
-    return effective
+    return raw
 
 
 def run_context(args: Namespace) -> int:
@@ -7466,7 +7108,7 @@ def run_context(args: Namespace) -> int:
             "prj_base",
             "git_base",
             "docs_dir",
-            "src_dirs",
+            "src_dir",
             "tests_dir",
             "templates_dir",
             "guidelines_dir",
@@ -7543,9 +7185,6 @@ def run_init(args: Namespace) -> int:
         result = init_project(
             project_base,
             templates_dir(),
-            docs_dir=getattr(args, "init_docs_dir", None),
-            src_dirs=getattr(args, "init_src_dirs", None),
-            tests_dir=getattr(args, "init_tests_dir", None),
             force=bool(getattr(args, "init_force", False)),
         )
     except (ValueError, OSError) as exc:
@@ -7602,8 +7241,8 @@ def run_srs_lint(args: Namespace) -> int:
     from .srs_tools import format_lint_text, lint_srs_document
 
     project_base = _require_prj_base(args)
-    cfg = _load_project_config_readonly(project_base)
-    srs_path = _resolve_srs_file_for_cli(project_base, str(cfg["docs-dir"]))
+    _load_project_config_readonly(project_base)
+    srs_path = _resolve_srs_file_for_cli(project_base, DOCS_DIR)
     report = lint_srs_document(srs_path, max_words=int(getattr(args, "max_words", 35)))
     if getattr(args, "as_json", False):
         print(json.dumps(report, indent=2))
@@ -7620,15 +7259,12 @@ def run_trace(args: Namespace) -> int:
     from .srs_tools import build_traceability_matrix, format_trace_text
 
     project_base = _require_prj_base(args)
-    cfg = _load_project_config_readonly(project_base)
-    _resolve_srs_file_for_cli(project_base, str(cfg["docs-dir"]))
+    _load_project_config_readonly(project_base)
+    _resolve_srs_file_for_cli(project_base, DOCS_DIR)
     include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = build_traceability_matrix(
             project_base,
-            str(cfg["docs-dir"]),
-            list(cfg["src-dir"]),
-            str(cfg["tests-dir"]),
             include_files=include_files,
         )
     except ProjectScanError as exc:
@@ -7654,15 +7290,12 @@ def run_srs_diff(args: Namespace) -> int:
     from .srs_tools import diff_srs_against_git
 
     project_base = _require_prj_base(args)
-    cfg = _load_project_config_readonly(project_base)
-    _resolve_srs_file_for_cli(project_base, str(cfg["docs-dir"]))
+    _load_project_config_readonly(project_base)
+    _resolve_srs_file_for_cli(project_base, DOCS_DIR)
     include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = diff_srs_against_git(
             project_base,
-            str(cfg["docs-dir"]),
-            list(cfg["src-dir"]),
-            str(cfg["tests-dir"]),
             base_ref=str(getattr(args, "base_ref", "HEAD")),
             include_files=include_files,
         )
@@ -7692,16 +7325,13 @@ def run_impact(args: Namespace) -> int:
     from .srs_tools import compute_impact
 
     project_base = _require_prj_base(args)
-    cfg = _load_project_config_readonly(project_base)
-    _resolve_srs_file_for_cli(project_base, str(cfg["docs-dir"]))
+    _load_project_config_readonly(project_base)
+    _resolve_srs_file_for_cli(project_base, DOCS_DIR)
     req_ids = list(getattr(args, "impact_ids", []) or [])
     include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = compute_impact(
             project_base,
-            str(cfg["docs-dir"]),
-            list(cfg["src-dir"]),
-            str(cfg["tests-dir"]),
             req_ids,
             include_files=include_files,
         )
@@ -7737,18 +7367,15 @@ def run_srs_renumber(args: Namespace) -> int:
     from .srs_tools import renumber_srs
 
     project_base = _require_prj_base(args)
-    cfg = _load_project_config_readonly(project_base)
+    _load_project_config_readonly(project_base)
     apply_flag = bool(getattr(args, "apply", False))
     _resolve_srs_file_for_cli(
-        project_base, str(cfg["docs-dir"]), reject_target_symlink=apply_flag
+        project_base, DOCS_DIR, reject_target_symlink=apply_flag
     )
     include_files = list(getattr(args, "include_files", []) or [])
     try:
         report = renumber_srs(
             project_base,
-            str(cfg["docs-dir"]),
-            list(cfg["src-dir"]),
-            str(cfg["tests-dir"]),
             apply=apply_flag,
             update_code=bool(getattr(args, "update_code", False)),
             preserve_prefixes=bool(getattr(args, "preserve_prefixes", True)),
@@ -7775,9 +7402,6 @@ def run_srs_renumber(args: Namespace) -> int:
 
 _KNOWN_SUBCOMMAND_TOKENS = frozenset(
     {
-        "set-docs-dir",
-        "set-src-dir",
-        "set-tests-dir",
         "test-static-check",
         "git-check",
         "docs-check",
@@ -7900,10 +7524,6 @@ def main(argv: list[str] | None = None) -> int:
         # never trigger provider installation (SRS-519).
         if _is_config_schema_command(args):
             return run_config_schema_command(args)
-        # Directory configuration commands require --prj-base only (SRS-396, SRS-398..SRS-401).
-        if _is_directory_config_command(args):
-            run_set_directories(args)
-            return 0
         # Provider/auto-install configuration commands persist to
         # ~/.config/cli-usereq/config.json; static-check configuration commands persist to
         # <prj-base>/.usereq.conf; none installs by itself (SRS-276, SRS-413, SRS-414,

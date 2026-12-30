@@ -1380,9 +1380,6 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
     def _write_config(self, sc_config: dict) -> None:
         """Write the project-local config file with base fields and given static-check section."""
         payload = {
-            "docs-dir": "docs",
-            "tests-dir": "tests",
-            "src-dir": ["src"],
             "static-check": self._wrap_sc(sc_config),
         }
         self.write_project_config(payload)
@@ -1493,9 +1490,6 @@ class TestFilesStaticCheckCLI(GlobalConfigIsolatedTestCase):
 
         self.write_project_config(
             {
-                "docs-dir": "docs",
-                "tests-dir": "tests",
-                "src-dir": ["src"],
                 "static-check": {
                     "Python": {
                         "enabled": "enable",
@@ -1658,11 +1652,7 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
             shutil.rmtree(self.tmp)
 
     def _write_config(self, sc_config: dict) -> None:
-        payload = {
-            "docs-dir": "docs",
-            "tests-dir": "tests",
-            "src-dir": ["src"],
-        }
+        payload: dict = {}
         if sc_config:
             payload["static-check"] = self._wrap_sc(sc_config)
         self.write_project_config(payload)
@@ -1772,9 +1762,6 @@ class TestStaticCheckProjectScan(GlobalConfigIsolatedTestCase):
         _make_temp_file(self.tmp / "src", "main.c", "int main(){return 0;}\n")
         self.write_project_config(
             {
-                "docs-dir": "docs",
-                "tests-dir": "tests",
-                "src-dir": ["src"],
                 "static-check": {
                     "Python": {
                         "enabled": "enable",
@@ -2996,9 +2983,6 @@ class TestScanByDirProjectDispatch(GlobalConfigIsolatedTestCase):
 
     def _write_config(self, sc_config: dict) -> None:
         payload = {
-            "docs-dir": "docs",
-            "tests-dir": "tests",
-            "src-dir": ["src"],
             "static-check": self._wrap_sc(sc_config),
         }
         self.write_project_config(payload)
@@ -3144,9 +3128,6 @@ class TestFilesStaticCheckIgnoresScanByDir(GlobalConfigIsolatedTestCase):
         target = _make_temp_file(self.tmp, "one.py")
         self.write_project_config(
             {
-                "docs-dir": "docs",
-                "tests-dir": "tests",
-                "src-dir": ["src"],
                 "static-check": self._wrap_sc(
                     {
                         "Python": [
@@ -3582,9 +3563,6 @@ class TestConfigFileScanProjectDispatch(GlobalConfigIsolatedTestCase):
 
     def _write_config(self, sc_config: dict) -> None:
         payload = {
-            "docs-dir": "docs",
-            "tests-dir": "tests",
-            "src-dir": ["src"],
             "static-check": self._wrap_sc(sc_config),
         }
         self.write_project_config(payload)
@@ -3880,7 +3858,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 ],
             }
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
+        save_config(self.tmp, static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
         self.assertIn("Python", result)
         self.assertEqual(result["Python"]["checkers"][0]["module"], "Command")
@@ -3898,7 +3876,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 ],
             }
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
+        save_config(self.tmp, static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
         self.assertIn("C", result)
         self.assertEqual(result["C"]["checkers"][0]["module"], "Command")
@@ -3918,7 +3896,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             },
             "C": {"enabled": "enable", "checkers": [{"module": "Command", "cmd": "mytool"}]},
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
+        save_config(self.tmp, static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
         self.assertIn("Python", result)
         self.assertIn("C", result)
@@ -3938,7 +3916,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             lang: {"enabled": "enable", "checkers": entries}
             for lang, entries in merged.items()
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=sc)
+        save_config(self.tmp, static_check_config=sc)
         result = load_static_check_from_config(self.tmp)
         self.assertEqual(
             [entry["cmd"] for entry in result["Python"]["checkers"]],
@@ -3959,11 +3937,9 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
 
         from usereq.cli import default_static_check_map, save_config
 
-        save_config(self.tmp, "docs", "tests", ["src"])
+        save_config(self.tmp)
         payload = json.loads(self.config_path.read_text())
-        self.assertEqual(payload["docs-dir"], "docs")
-        self.assertEqual(payload["tests-dir"], "tests")
-        self.assertEqual(payload["src-dir"], ["src"])
+        self.assertEqual(sorted(payload), ["static-check"])
         self.assertEqual(payload["static-check"], default_static_check_map())
 
     def test_load_static_check_returns_defaults_when_key_absent(self) -> None:
@@ -3978,7 +3954,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
             lang: {"enabled": "enable", "checkers": entries}
             for lang, entries in DEFAULT_STATIC_CHECK.items()
         }
-        save_config(self.tmp, "docs", "tests", ["src"])
+        save_config(self.tmp)
         result = load_static_check_from_config(self.tmp)
         self.assertEqual(result, expected)
 
@@ -4058,7 +4034,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 ],
             }
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
+        save_config(self.tmp, static_check_config=existing_sc)
         # Simulate merge logic: load existing then add identical new entry.
         loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
@@ -4089,7 +4065,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 ],
             }
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
+        save_config(self.tmp, static_check_config=existing_sc)
         loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "ruff", "params": ["check"]}
@@ -4119,7 +4095,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 ],
             }
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
+        save_config(self.tmp, static_check_config=existing_sc)
         loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "cppcheck", "params": ["--enable=all"]}
@@ -4155,7 +4131,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 ],
             }
         }
-        save_config(self.tmp, "docs", "tests", ["src"], static_check_config=existing_sc)
+        save_config(self.tmp, static_check_config=existing_sc)
         loaded = load_static_check_from_config(self.tmp)
         merged: dict = {k: list(v["checkers"]) for k, v in loaded.items()}
         new_entry = {"module": "Command", "cmd": "pyright", "params": ["--outputjson"]}
@@ -4174,9 +4150,6 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         from usereq import cli
 
         existing_payload = {
-            "docs-dir": "docs",
-            "tests-dir": "tests",
-            "src-dir": ["src"],
             "providers": ["claude:prompts"],
             "base-path": str(self.tmp),
             "git-path": str(self.tmp),
@@ -4189,7 +4162,7 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
                 }
             },
         }
-        (self.tmp / "docs").mkdir(parents=True, exist_ok=True)
+        (self.tmp / "usereq" / "docs").mkdir(parents=True, exist_ok=True)
         (self.tmp / "tests").mkdir(parents=True, exist_ok=True)
         (self.tmp / "src").mkdir(parents=True, exist_ok=True)
         subprocess.run(  # nosec B603 B607
@@ -4648,9 +4621,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         )
         self.assertEqual(rc, 0)
         payload = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.assertEqual(payload["docs-dir"], "usereq/docs")
-        self.assertEqual(payload["tests-dir"], "tests")
-        self.assertEqual(payload["src-dir"], ["src"])
+        self.assertEqual(sorted(payload), ["static-check"])
         self.assertEqual(
             sorted(payload["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK)
         )
@@ -4687,9 +4658,6 @@ class TestDisabledLanguageSkip(GlobalConfigIsolatedTestCase):
         (self.tmp / "src").mkdir()
         self.write_project_config(
             {
-                "docs-dir": "docs",
-                "tests-dir": "tests",
-                "src-dir": ["src"],
                 "static-check": {
                     "Python": {
                         "enabled": "disable",

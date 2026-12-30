@@ -6,10 +6,12 @@ typed path resolution, strict schema validation, atomic persistence, JSON reads,
 single recursive tree renderer shared by `--print` and `--info` (SRS-519..SRS-545).
 The module never imports `usereq.cli`; callers pass the resolved configuration file path
 of the addressed storage scope and translate `ConfigError` into the CLI error channel.
-Storage scopes (SRS-774): global-scoped keys persist in `~/.config/cli-usereq/config.json`;
-project-scoped keys persist in `<prj-base>/.usereq.conf`. Both files persist all canonical
-defaults of their storage scope whenever missing on read or write while preserving
-pre-existing values (SRS-768, SRS-769, SRS-770, SRS-771, SRS-798, SRS-799).
+Storage scopes (SRS-774): global-scoped keys (`providers`, `auto-install`) persist in
+`~/.config/cli-usereq/config.json`; only `static-check` is project-scoped and persists in
+`<prj-base>/.usereq.conf`. Removed directory keys (`docs-dir`, `tests-dir`, `src-dir`) are
+rejected fail-closed (SRS-788). Missing defaults resolve in memory on read and persist only
+on explicit write while preserving unknown third-party keys (SRS-768..SRS-771, SRS-789,
+SRS-798, SRS-799).
 @author useReq
 @version 0.75.3
 """
@@ -38,14 +40,18 @@ from .config_schema import (
     KIND_MAP,
     KIND_SECTION,
     KIND_STRING,
+    PROJECT_CONFIG_FILENAME,
     PROJECT_CONFIG_KEYS,
+    REMOVED_PROJECT_CONFIG_KEYS,
     ROOT_LABEL,
     SCOPE_PROJECT,
     STATIC_CHECK_LANGUAGES,
     SchemaNode,
     default_static_check_map,
     find_field,
-    normalize_relative_dir,
+    find_removed_project_config_keys,
+    format_removed_project_config_key_path_error,
+    format_removed_project_config_keys_error,
     parameter_scope,
     schema_parameter,
     static_check_dir_scan_default,
@@ -170,6 +176,12 @@ def read_raw_payload(config_path: Path) -> dict[str, Any]:
         raise ConfigError(
             f"Error: configuration file '{config_path}' must contain a JSON object."
         )
+    if config_path.name == PROJECT_CONFIG_FILENAME:
+        removed = find_removed_project_config_keys(payload)
+        if removed:
+            raise ConfigError(
+                format_removed_project_config_keys_error(removed, config_path)
+            )
     return payload
 
 
@@ -330,34 +342,13 @@ def _normalize_static_check_map(
 
 def _normalize_effective_values(config: dict[str, Any]) -> dict[str, Any]:
     """!
-    @brief Normalize project directory values and static-check language objects in place.
-    @details Applies `normalize_relative_dir` to `docs-dir`, `tests-dir`, and `src-dir`
-      elements (rejecting empty normalized paths) and completes any partial `static-check`
-      language objects per SRS-791. Complexity: O(L + E + S). Side effects: mutates `config`.
+    @brief Complete any partial static-check language objects in place.
+    @details Normalizes `static-check` language objects per SRS-791. Complexity: O(L + E).
+      Side effects: mutates `config`.
     @param config {dict[str, Any]} Validated configuration dictionary.
     @return {dict[str, Any]} The normalized configuration dictionary.
-    @throws {ConfigError} Raised when a normalized directory string becomes empty.
-    @satisfies SRS-788, SRS-791
+    @satisfies SRS-791
     """
-    for dir_key in ("docs-dir", "tests-dir"):
-        if dir_key in config and isinstance(config[dir_key], str):
-            normalized = normalize_relative_dir(config[dir_key])
-            if not normalized:
-                raise ConfigError(f"Error: '{dir_key}' must be a non-empty string.")
-            config[dir_key] = normalized
-    if "src-dir" in config and isinstance(config["src-dir"], list):
-        normalized_srcs: list[str] = []
-        for idx, item in enumerate(config["src-dir"]):
-            if isinstance(item, str):
-                normalized_item = normalize_relative_dir(item)
-                if not normalized_item:
-                    raise ConfigError(
-                        f"Error: 'src-dir:{idx}' must be a non-empty string."
-                    )
-                normalized_srcs.append(normalized_item)
-            else:
-                normalized_srcs.append(item)
-        config["src-dir"] = normalized_srcs
     if "static-check" in config and isinstance(config["static-check"], dict):
         config["static-check"] = _normalize_static_check_map(config["static-check"])
     return config
@@ -368,18 +359,23 @@ def normalize_config(
 ) -> dict[str, Any]:
     """!
     @brief Merge a raw payload over the schema defaults and validate stored values.
-    @details Keys outside `keys` are outside the addressed storage scope and are ignored
-      here (SRS-288, SRS-530, SRS-769). Project directory keys normalize via
-      `normalize_relative_dir` (SRS-788), and `static-check` merges stored per-language
-      overrides over `default_static_check_map()` (SRS-424, SRS-781, SRS-791). Complexity:
-      O(K + L + E). Side effects: none.
+    @details Rejects removed project directory keys (`docs-dir`, `tests-dir`, `src-dir`)
+      when targeting `PROJECT_CONFIG_KEYS` (SRS-788). Keys outside `keys` are outside the
+      addressed storage scope and are ignored here (SRS-288, SRS-530, SRS-769).
+      `static-check` merges stored per-language overrides over `default_static_check_map()`
+      (SRS-424, SRS-781, SRS-791). Complexity: O(K + L + E). Side effects: none.
     @param payload {dict[str, Any]} Raw stored JSON payload.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope; every
       other key of `payload` is ignored.
     @return {dict[str, Any]} Effective configuration holding every requested key.
-    @throws {ConfigError} Raised when a stored canonical value violates the schema.
+    @throws {ConfigError} Raised when a stored canonical value violates the schema or
+      removed project directory keys are present.
     @satisfies SRS-288, SRS-424, SRS-530, SRS-769, SRS-781, SRS-788, SRS-791
     """
+    if tuple(keys) == PROJECT_CONFIG_KEYS:
+        removed = find_removed_project_config_keys(payload)
+        if removed:
+            raise ConfigError(format_removed_project_config_keys_error(removed))
     config = default_config(keys)
     for key, value in payload.items():
         if key not in keys:
@@ -432,25 +428,28 @@ def _build_complete_payload(
     raw: Mapping[str, Any],
     keys: Sequence[str],
     *,
-    normalize_dirs: bool = False,
     preserve_unknown: bool = False,
 ) -> dict[str, Any]:
     """!
     @brief Materialize a complete scope payload filling only absent canonical defaults.
     @details Preserves every pre-existing canonical value in `raw`, fills missing top-level
       keys from schema defaults, and merges `"static-check"` over `default_static_check_map()`
-      so all 20 canonical languages declare `"enabled"` and `"checkers"` (SRS-424, SRS-770,
-      SRS-771, SRS-791, SRS-798). When `normalize_dirs` is True, normalizes `docs-dir`,
-      `tests-dir`, and `src-dir` through `normalize_relative_dir` (SRS-788). When
-      `preserve_unknown` is True, retains keys outside `CONFIG_KEYS` (SRS-789). Complexity:
-      O(K + L + E). Side effects: none.
+      so all canonical languages declare `"enabled"` and `"checkers"` (SRS-424, SRS-770,
+      SRS-771, SRS-791, SRS-798). When `preserve_unknown` is True, retains unknown
+      third-party keys outside `CONFIG_KEYS` while always rejecting removed directory keys
+      (`docs-dir`, `tests-dir`, `src-dir`, SRS-788, SRS-789). Complexity: O(K + L + E).
+      Side effects: none.
     @param raw {Mapping[str, Any]} Stored or merged input mapping.
     @param keys {Sequence[str]} Canonical keys owned by the addressed storage scope.
-    @param normalize_dirs {bool} True on explicit writes to normalize directory strings.
-    @param preserve_unknown {bool} True to keep non-canonical keys outside `CONFIG_KEYS`.
+    @param preserve_unknown {bool} True to keep third-party keys outside `CONFIG_KEYS`.
     @return {dict[str, Any]} Complete payload ready for atomic persistence.
+    @throws {ConfigError} Raised if removed project directory keys appear in `raw`.
     @satisfies SRS-424, SRS-770, SRS-771, SRS-788, SRS-789, SRS-791, SRS-798
     """
+    if tuple(keys) == PROJECT_CONFIG_KEYS or preserve_unknown:
+        removed = find_removed_project_config_keys(raw)
+        if removed:
+            raise ConfigError(format_removed_project_config_keys_error(removed))
     defaults = default_config(keys)
     completed: dict[str, Any] = {}
     for key in keys:
@@ -458,20 +457,13 @@ def _build_complete_payload(
             value = raw[key]
             if key == "static-check" and isinstance(value, Mapping):
                 completed[key] = _normalize_static_check_map(value)
-            elif normalize_dirs and key in ("docs-dir", "tests-dir") and isinstance(value, str):
-                completed[key] = normalize_relative_dir(value)
-            elif normalize_dirs and key == "src-dir" and isinstance(value, list):
-                completed[key] = [
-                    normalize_relative_dir(item) if isinstance(item, str) else item
-                    for item in value
-                ]
             else:
                 completed[key] = copy.deepcopy(value)
         else:
             completed[key] = defaults[key]
     if preserve_unknown:
         for key, value in raw.items():
-            if key not in CONFIG_KEYS:
+            if key not in CONFIG_KEYS and key not in REMOVED_PROJECT_CONFIG_KEYS:
                 completed[key] = copy.deepcopy(value)
     return completed
 
@@ -507,7 +499,7 @@ def sync_missing_defaults(
     if exists and not _has_missing_defaults(raw, keys):
         return effective
     persisted = _build_complete_payload(
-        raw, keys, normalize_dirs=False, preserve_unknown=preserve_unknown
+        raw, keys, preserve_unknown=preserve_unknown
     )
     write_config(config_path, persisted, keys, preserve_unknown=preserve_unknown)
     return effective
@@ -624,6 +616,11 @@ def write_config(
     """
     ordered: dict[str, Any] = {key: config[key] for key in keys if key in config}
     if preserve_unknown:
+        removed = find_removed_project_config_keys(config)
+        if removed:
+            raise ConfigError(
+                format_removed_project_config_keys_error(removed, config_path)
+            )
         for key, val in config.items():
             if key not in ordered and key not in CONFIG_KEYS:
                 ordered[key] = val
@@ -689,24 +686,28 @@ def ensure_config_file(
 def write_project_config(config_path: Path, payload: Mapping[str, Any]) -> bool:
     """!
     @brief Persist the complete project-local configuration payload with all canonical defaults.
-    @details Merges `payload` over any existing stored keys in `config_path`, normalizes
-      project-relative directory values (`docs-dir`, `tests-dir`, `src-dir`) via
-      `normalize_relative_dir` (SRS-788), materializes every missing canonical key in
-      `PROJECT_CONFIG_KEYS` and every missing canonical language in `static-check` from
-      packaged defaults (SRS-768, SRS-770, SRS-798), preserves pre-existing values and
-      unknown non-canonical keys outside `CONFIG_KEYS` (SRS-288, SRS-789), and never omits
-      default-equal values or deletes the file. Skips redundant disk rewrites when the
-      existing file already holds the identical complete payload; otherwise persists
-      atomically with trailing `\n` (SRS-531, SRS-787). `--prj-base` and `--git-base` are
-      never persisted (SRS-394). Complexity: O(K + L + E). Side effects: at most one atomic
-      file write.
+    @details Rejects removed directory keys (`docs-dir`, `tests-dir`, `src-dir`, SRS-788).
+      Merges `payload` over any existing stored keys in `config_path`, materializes every
+      missing canonical key in `PROJECT_CONFIG_KEYS` and every missing canonical language
+      in `static-check` from packaged defaults (SRS-768, SRS-770, SRS-798), preserves
+      pre-existing values and unknown third-party keys outside `CONFIG_KEYS` (SRS-288,
+      SRS-789), and never omits default-equal values or deletes the file. Skips redundant
+      disk rewrites when the existing file already holds the identical complete payload;
+      otherwise persists atomically with trailing `\n` (SRS-531, SRS-787). `--prj-base` and
+      `--git-base` are never persisted (SRS-394). Complexity: O(K + L + E). Side effects:
+      at most one atomic file write.
     @param config_path {Path} Absolute `<prj-base>/.usereq.conf` path.
     @param payload {Mapping[str, Any]} Resulting project-scoped payload.
     @return {bool} True when the file was written; False when already identical on disk.
-    @throws {ConfigError} Raised when the existing file is unreadable or the atomic write
-      fails; the original file is preserved on write failure.
+    @throws {ConfigError} Raised when removed keys are present, the existing file is
+      unreadable, or the atomic write fails; the original file is preserved on write failure.
     @satisfies SRS-288, SRS-387, SRS-394, SRS-531, SRS-768, SRS-769, SRS-770, SRS-787, SRS-788, SRS-789, SRS-798
     """
+    removed_in_payload = find_removed_project_config_keys(payload)
+    if removed_in_payload:
+        raise ConfigError(
+            format_removed_project_config_keys_error(removed_in_payload, config_path)
+        )
     existing_raw = read_raw_payload(config_path) if config_path.is_file() else {}
     merged_input: dict[str, Any] = dict(existing_raw)
     for key, val in payload.items():
@@ -714,7 +715,6 @@ def write_project_config(config_path: Path, payload: Mapping[str, Any]) -> bool:
     final_payload = _build_complete_payload(
         merged_input,
         PROJECT_CONFIG_KEYS,
-        normalize_dirs=True,
         preserve_unknown=True,
     )
     if config_path.is_file() and existing_raw == final_payload:
@@ -774,13 +774,16 @@ def _out_of_range(owner_path: str, index: int, length: int) -> ConfigError:
 
 def _child_of_section(spec: SchemaNode, token: str, path: str) -> SchemaNode:
     """!
-    @brief Resolve one section/dictionary field token or raise an unknown-token error.
+    @brief Resolve one section/dictionary field token or raise an unknown/removed-token error.
     @param spec {SchemaNode} Section or dictionary node holding candidate fields.
     @param token {str} Exact canonical field token.
     @param path {str} Canonical path used inside diagnostics.
     @return {SchemaNode} Matching field node.
-    @throws {ConfigError} Raised when the token is not a canonical schema token.
+    @throws {ConfigError} Raised when the token is removed (`docs-dir`, `tests-dir`,
+      `src-dir`) or not a canonical schema token.
     """
+    if spec.kind == KIND_SECTION and token in REMOVED_PROJECT_CONFIG_KEYS:
+        raise ConfigError(format_removed_project_config_key_path_error(token, path))
     child = find_field(spec, token)
     if child is None:
         raise ConfigError(
@@ -1014,6 +1017,9 @@ def apply_set(config: dict[str, Any], path: str, text: str) -> dict[str, Any]:
             ) from exc
         if not isinstance(parsed_root, dict):
             raise ConfigError(f"Error: '{path}' must be replaced by a JSON object.")
+        removed = find_removed_project_config_keys(parsed_root)
+        if removed:
+            raise ConfigError(format_removed_project_config_keys_error(removed))
         working = normalize_config(parsed_root)
     else:
         parsed = parse_cli_value(
@@ -1243,10 +1249,7 @@ def _example_key(map_node: SchemaNode) -> str:
     return "ExampleKey"
 
 
-_STRING_EXAMPLES: dict[str, str] = {
-    "docs-dir": "documentation",
-    "tests-dir": "unittests",
-}
+_STRING_EXAMPLES: dict[str, str] = {}
 """! @brief Schema-valid alternative example values for string parameters (SRS-541)."""
 
 

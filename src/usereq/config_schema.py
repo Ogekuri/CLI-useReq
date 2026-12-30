@@ -7,9 +7,12 @@ path resolver, typed value parser, tree renderer, and help generator of `usereq.
 consume this schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain
 duplicated parameter lists (SRS-521, SRS-542, SRS-774). Storage scopes: `providers` and
 `auto-install` are global-scoped and persist in `~/.config/cli-usereq/config.json`;
-`docs-dir`, `tests-dir`, `src-dir`, and `static-check` are project-scoped and persist in
-`<prj-base>/.usereq.conf` with all canonical defaults saved when missing while preserving
-pre-existing values (SRS-288, SRS-769, SRS-770, SRS-798).
+only `static-check` is project-scoped and persists in `<prj-base>/.usereq.conf`, saving
+missing defaults on explicit write while preserving unknown third-party keys
+(SRS-288, SRS-769, SRS-770, SRS-789, SRS-798). Project directories are hardcoded to
+`DOCS_DIR = "usereq/docs"`, `TESTS_DIR = "tests"`, and `SRC_DIR = "src"`; removed keys
+(`docs-dir`, `tests-dir`, `src-dir`) are rejected fail-closed (SRS-359, SRS-361, SRS-362,
+SRS-788).
 The default `static-check` map is not declared in code:
 it is loaded once at application bootstrap from the packaged resource
 `static-check-default-config.json` beside this module (SRS-728, SRS-729).
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,17 +59,65 @@ PROJECT_CONFIG_FILENAME = ".usereq.conf"
 NO_DEFAULT: Any = object()
 """! @brief Sentinel marking a schema node without a declared default value (SRS-536)."""
 
-DEFAULT_DOCS_DIR = "usereq/docs"
-"""! @brief Default docs-dir value when the configuration stores no docs-dir entry (SRS-359)."""
+DOCS_DIR = "usereq/docs"
+"""! @brief Hardcoded project-relative documentation directory (SRS-359)."""
 
-DEFAULT_TESTS_DIR = "tests"
-"""! @brief Default tests-dir value when the configuration stores no tests-dir entry (SRS-361)."""
+TESTS_DIR = "tests"
+"""! @brief Hardcoded project-relative unit-test directory (SRS-361)."""
 
-DEFAULT_SRC_DIRS = ("src",)
-"""! @brief Default src-dir list when the configuration stores no src-dir entry (SRS-362)."""
+SRC_DIR = "src"
+"""! @brief Hardcoded single project-relative source directory (SRS-362)."""
+
+REMOVED_PROJECT_CONFIG_KEYS: tuple[str, ...] = ("docs-dir", "tests-dir", "src-dir")
+"""! @brief Removed project configuration keys rejected fail-closed in `.usereq.conf` and CLI (SRS-788)."""
 
 DEFAULT_AUTO_INSTALL = True
 """! @brief Default auto-install state when the configuration stores no entry (SRS-420)."""
+
+
+def find_removed_project_config_keys(payload: Mapping[str, Any]) -> list[str]:
+    """!
+    @brief Return any removed directory keys present in a `.usereq.conf` payload.
+    @param payload {Mapping[str, Any]} Parsed JSON object from `<prj-base>/.usereq.conf`.
+    @return {list[str]} Ordered list of removed keys found in `payload`.
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-788
+    """
+    return [key for key in REMOVED_PROJECT_CONFIG_KEYS if key in payload]
+
+
+def format_removed_project_config_keys_error(
+    keys: Sequence[str], config_path: Path | str | None = None
+) -> str:
+    """!
+    @brief Build the canonical fail-closed error message for removed `.usereq.conf` directory keys.
+    @param keys {Sequence[str]} Removed configuration keys detected.
+    @param config_path {Path | str | None} Optional path to the offending `.usereq.conf`.
+    @return {str} Explicit English error message naming hardcoded directory paths.
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-788
+    """
+    found = ", ".join(f"'{key}'" for key in keys)
+    target = f" '{config_path}'" if config_path is not None else ""
+    return (
+        f"Error: removed project configuration key(s) {found} are not allowed in "
+        f".usereq.conf{target}; project directories are hardcoded to "
+        f"docs='{DOCS_DIR}', tests='{TESTS_DIR}', and src='{SRC_DIR}'. "
+        "Remove these keys from .usereq.conf."
+    )
+
+
+def format_removed_project_config_key_path_error(token: str, path: str) -> str:
+    """!
+    @brief Build the canonical fail-closed error message for removed directory keys in CLI config paths.
+    @param token {str} Removed key token (`docs-dir`, `tests-dir`, or `src-dir`).
+    @param path {str} Full canonical CLI path supplied by the user.
+    @return {str} Explicit English error message naming hardcoded directory paths.
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-788
+    """
+    return (
+        f"Error: removed project configuration key '{token}' is not allowed in "
+        f"path '{path}'; project directories are hardcoded to "
+        f"docs='{DOCS_DIR}', tests='{TESTS_DIR}', and src='{SRC_DIR}'."
+    )
 
 VALID_PROVIDER_NAMES = (
     "antigravity",
@@ -549,41 +601,6 @@ CONFIG_SECTION = SchemaNode(
     type_label="Section",
     constraints="",
     children=(
-        SchemaNode(
-            token="docs-dir",  # nosec B106
-            kind=KIND_STRING,
-            description="Project-relative documentation directory.",
-            type_label="String",
-            constraints="non-empty",
-            default=DEFAULT_DOCS_DIR,
-            non_empty=True,
-            scope=SCOPE_PROJECT,
-        ),
-        SchemaNode(
-            token="tests-dir",  # nosec B106
-            kind=KIND_STRING,
-            description="Project-relative unit-test directory.",
-            type_label="String",
-            constraints="non-empty",
-            default=DEFAULT_TESTS_DIR,
-            non_empty=True,
-            scope=SCOPE_PROJECT,
-        ),
-        SchemaNode(
-            token="src-dir",  # nosec B106
-            kind=KIND_ARRAY,
-            description="Ordered project-relative source directories.",
-            type_label="Array[String]",
-            constraints="non-empty items",
-            default=list(DEFAULT_SRC_DIRS),
-            scope=SCOPE_PROJECT,
-            item=SchemaNode(
-                token="",  # nosec B106
-                kind=KIND_STRING,
-                description="One project-relative source directory.",
-                non_empty=True,
-            ),
-        ),
         SchemaNode(
             token="providers",  # nosec B106
             kind=KIND_ARRAY,

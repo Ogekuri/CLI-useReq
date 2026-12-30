@@ -7,8 +7,7 @@
 # smoke-test configuration.
 # @details Resolves repository-relative paths, isolates HOME to a disposable
 # directory, removes previously generated user-level provider skills directories
-# from the disposable HOME, recreates the required project directory scaffold,
-# persists the project-relative docs/src/tests directories, and invokes
+# from the disposable HOME, persists the user-level provider list, and invokes
 # `scripts/cli-usereq.sh` with the canonical installation argument set.
 # The provider list includes Pi skills so `~/.pi/agent/skills` resources are
 # exercised during smoke installation.
@@ -99,20 +98,9 @@ else
     done
 
     # make dirs
-    mkdir -p "${FOLDER_PATH}/docs"
+    mkdir -p "${FOLDER_PATH}/usereq/docs"
     mkdir -p "${FOLDER_PATH}/tests"
     mkdir -p "${FOLDER_PATH}/src"
-
-    # @brief Prints and executes the smoke-test directory configuration commands.
-    # @details Persists the project-relative docs/src/tests directories in the
-    # project-local `${FOLDER_PATH}/.usereq.conf` file before installation using
-    # separate subcommand invocations.
-    echo "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-docs-dir docs
-    "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-docs-dir docs
-    echo "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-src-dir src
-    "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-src-dir src
-    echo "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-tests-dir tests
-    "${SCRIPT_PATH}/cli-usereq.sh" --prj-base "${FOLDER_PATH}" set-tests-dir tests
 
     # @brief Prints the exact smoke-test configuration command line.
     # @details Persists providers in the disposable HOME configuration file and

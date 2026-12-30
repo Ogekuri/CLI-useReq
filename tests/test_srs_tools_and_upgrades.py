@@ -50,14 +50,11 @@ def _init_git_repo(repo_dir: Path) -> None:
 def _make_sample_srs_project(tmp_path: Path) -> Path:
     """! @brief Create a synthetic git-backed Python project with SRS, source, and tests."""
     proj = tmp_path / "sample-proj"
-    (proj / "custom-docs").mkdir(parents=True)
-    (proj / "app").mkdir(parents=True)
-    (proj / "spec").mkdir(parents=True)
-    (proj / ".usereq.conf").write_text(
-        json.dumps({"docs-dir": "custom-docs", "src-dir": ["app"], "tests-dir": "spec"}) + "\n",
-        encoding="utf-8",
-    )
-    (proj / "custom-docs" / "REQUIREMENTS.md").write_text(
+    (proj / "usereq" / "docs").mkdir(parents=True)
+    (proj / "src").mkdir(parents=True)
+    (proj / "tests").mkdir(parents=True)
+    (proj / ".usereq.conf").write_text("{}\n", encoding="utf-8")
+    (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
         "# Sample Requirements\n\n"
         "## 1. Functions\n"
         "- **REQ-010**: MUST compute a deterministic sum of two integers.\n"
@@ -66,7 +63,7 @@ def _make_sample_srs_project(tmp_path: Path) -> Path:
         "- **REQ-040**: MUST return zero for empty input lists.\n",
         encoding="utf-8",
     )
-    (proj / "app" / "calc.py").write_text(
+    (proj / "src" / "calc.py").write_text(
         '"""!\n@file calc.py\n@brief Calculator helpers.\n"""\n\n'
         "def add(\n"
         "    a: int,\n"
@@ -79,7 +76,7 @@ def _make_sample_srs_project(tmp_path: Path) -> Path:
         "    return a + b\n",
         encoding="utf-8",
     )
-    (proj / "spec" / "test_calc.py").write_text(
+    (proj / "tests" / "test_calc.py").write_text(
         '"""!\n@brief Calculator tests.\n@satisfies REQ-010\n"""\n\n'
         "def test_add() -> None:\n"
         '    """! @brief Test add. @satisfies REQ-002 """\n'
@@ -93,16 +90,17 @@ def _make_sample_srs_project(tmp_path: Path) -> Path:
 class TestSrsDeterministicTools:
     """! @brief Tests for `context`, `init`, `srs-lint`, `trace`, `srs-diff`, `impact`, `srs-renumber`."""
 
-    def test_context_cli_reads_custom_usereq_conf_without_mutating(self, tmp_path: Path, capsys) -> None:
+    def test_context_cli_reads_hardcoded_dirs_without_mutating(self, tmp_path: Path, capsys) -> None:
         proj = _make_sample_srs_project(tmp_path)
         conf_before = (proj / ".usereq.conf").read_text(encoding="utf-8")
         with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
             rc = cli.main(["context", "--prj-base", str(proj), "--json"])
         assert rc == 0  # nosec B101
         payload = json.loads(capsys.readouterr().out)
-        assert payload["docs_dir"] == "custom-docs"  # nosec B101
-        assert payload["src_dirs"] == ["app"]  # nosec B101
-        assert payload["tests_dir"] == "spec"  # nosec B101
+        assert payload["docs_dir"] == "usereq/docs"  # nosec B101
+        assert payload["src_dir"] == "src"  # nosec B101
+        assert "src_dirs" not in payload  # nosec B101
+        assert payload["tests_dir"] == "tests"  # nosec B101
         assert payload["languages"] == ["python"]  # nosec B101
         assert any(p.endswith("Google_Python_Style_Guide.md") for p in payload["guidelines_files"])  # nosec B101
         assert not any(p.endswith("Google_C++_Style_Guide.md") for p in payload["guidelines_files"])  # nosec B101
@@ -115,10 +113,7 @@ class TestSrsDeterministicTools:
             (proj / "src").mkdir(parents=True)
             (proj / "tests").mkdir(parents=True)
             (proj / "usereq" / "docs").mkdir(parents=True)
-            (proj / ".usereq.conf").write_text(
-                json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
-                encoding="utf-8",
-            )
+            (proj / ".usereq.conf").write_text("{}\n", encoding="utf-8")
             (proj / "src" / f"top{ext}").write_text("module top; endmodule\n", encoding="utf-8")
             with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
                 rc = cli.main(["context", "--prj-base", str(proj), "--json"])
@@ -131,57 +126,49 @@ class TestSrsDeterministicTools:
 
     def test_init_project_bootstraps_sparse_config_and_template(self, tmp_path: Path) -> None:
         """!
-        @brief SRS-804: init creates minimal .usereq.conf and seeds REQUIREMENTS.md when absent.
+        @brief SRS-804: init creates minimal empty .usereq.conf and seeds usereq/docs/REQUIREMENTS.md.
         @satisfies SRS-804
         """
         proj = tmp_path / "new-proj"
-        (proj / "lib").mkdir(parents=True)
-        (proj / "spec").mkdir(parents=True)
+        proj.mkdir(parents=True)
         res = init_project(proj, cli.templates_dir())
-        assert res["src_dirs"] == ["lib"]  # nosec B101
-        assert res["tests_dir"] == "spec"  # nosec B101
+        assert res["docs_dir"] == "usereq/docs"  # nosec B101
+        assert res["src_dir"] == "src"  # nosec B101
+        assert "src_dirs" not in res  # nosec B101
+        assert res["tests_dir"] == "tests"  # nosec B101
         conf_data = json.loads((proj / ".usereq.conf").read_text(encoding="utf-8"))
-        assert conf_data == {"docs-dir": "usereq/docs", "src-dir": ["lib"], "tests-dir": "spec"}  # nosec B101
+        assert conf_data == {}  # nosec B101
         srs_text = (proj / "usereq" / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
         assert srs_text.startswith("# new-proj Requirements")  # nosec B101
 
-    def test_init_project_respects_existing_docs_dir_without_force(self, tmp_path: Path) -> None:
+    def test_init_project_rejects_removed_keys_and_preserves_valid_conf(self, tmp_path: Path) -> None:
         """!
-        @brief SRS-804: init without --force respects existing configured docs-dir and preserves .usereq.conf.
-        @satisfies SRS-799, SRS-804
+        @brief SRS-788/SRS-804: init without --force rejects removed directory keys and preserves valid .usereq.conf.
+        @satisfies SRS-788, SRS-799, SRS-804
         """
         proj = tmp_path / "existing-proj"
         proj.mkdir()
-        existing_conf = {
-            "docs-dir": "spec/requirements",
-            "src-dir": ["app"],
-            "tests-dir": "unit",
-            "custom-meta": {"keep": True},
-        }
         conf_path = proj / ".usereq.conf"
+        existing_conf = {"custom-meta": {"keep": True}}
         original_bytes = (json.dumps(existing_conf, indent=2) + "\n").encode("utf-8")
         conf_path.write_bytes(original_bytes)
 
-        # First init without --force: keeps .usereq.conf, seeds spec/requirements/REQUIREMENTS.md
         res = init_project(proj, cli.templates_dir(), force=False)
         assert conf_path.read_bytes() == original_bytes  # nosec B101
-        assert res["docs_dir"] == "spec/requirements"  # nosec B101
-        assert res["src_dirs"] == ["app"]  # nosec B101
-        assert res["tests_dir"] == "unit"  # nosec B101
+        assert res["docs_dir"] == "usereq/docs"  # nosec B101
+        assert res["src_dir"] == "src"  # nosec B101
+        assert res["tests_dir"] == "tests"  # nosec B101
         assert str(conf_path) in res["skipped"]  # nosec B101
-        seeded_srs = proj / "spec" / "requirements" / "REQUIREMENTS.md"
+        seeded_srs = proj / "usereq" / "docs" / "REQUIREMENTS.md"
         assert seeded_srs.is_file()  # nosec B101
         assert str(seeded_srs) in res["created"]  # nosec B101
-        assert not (proj / "usereq" / "docs" / "REQUIREMENTS.md").exists()  # nosec B101
 
-        # Second init without --force skips both .usereq.conf and existing REQUIREMENTS.md
         res2 = init_project(proj, cli.templates_dir(), force=False)
         assert str(conf_path) in res2["skipped"]  # nosec B101
         assert str(seeded_srs) in res2["skipped"]  # nosec B101
         assert res2["created"] == []  # nosec B101
 
-        # Non-object or invalid JSON .usereq.conf fails cleanly without mutation when force=False
-        for bad_payload in (b"[]\n", b'"str"\n', b"123\n", b"{invalid\n"):
+        for bad_payload in (b'{"docs-dir": "docs"}\n', b"[]\n", b'"str"\n', b"123\n", b"{invalid\n"):
             conf_path.write_bytes(bad_payload)
             with pytest.raises(ValueError):
                 init_project(proj, cli.templates_dir(), force=False)
@@ -226,21 +213,21 @@ class TestSrsDeterministicTools:
 
     def test_trace_and_impact_report_coverage_dangling_and_tombstoned(self, tmp_path: Path) -> None:
         proj = _make_sample_srs_project(tmp_path)
-        trace = build_traceability_matrix(proj, "custom-docs", ["app"], "spec")
+        trace = build_traceability_matrix(proj)
         assert trace["stats"]["active_requirements"] == 3  # nosec B101
         assert trace["stats"]["covered_in_src"] == 2  # nosec B101
         assert trace["uncovered_in_src"] == ["REQ-040"]  # nosec B101
         assert [d["id"] for d in trace["dangling_satisfies"]] == ["REQ-999"]  # nosec B101
         assert [t["id"] for t in trace["tombstoned_in_code"]] == ["REQ-030"]  # nosec B101
 
-        impact = compute_impact(proj, "custom-docs", ["app"], "spec", ["REQ-010", "REQ-404"])
+        impact = compute_impact(proj, ["REQ-010", "REQ-404"])
         assert impact["unknown_ids"] == ["REQ-404"]  # nosec B101
-        assert impact["impacted_src_files"] == ["app/calc.py"]  # nosec B101
-        assert impact["impacted_test_files"] == ["spec/test_calc.py"]  # nosec B101
+        assert impact["impacted_src_files"] == ["src/calc.py"]  # nosec B101
+        assert impact["impacted_test_files"] == ["tests/test_calc.py"]  # nosec B101
 
     def test_srs_diff_detects_added_modified_removed(self, tmp_path: Path) -> None:
         proj = _make_sample_srs_project(tmp_path)
-        (proj / "custom-docs" / "REQUIREMENTS.md").write_text(
+        (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
             "# Sample Requirements\n\n"
             "## 1. Functions\n"
             "- **REQ-010**: MUST compute a deterministic sum of two signed integers.\n"
@@ -248,15 +235,15 @@ class TestSrsDeterministicTools:
             "- **REQ-050**: MUST multiply two integers.\n",
             encoding="utf-8",
         )
-        diff = diff_srs_against_git(proj, "custom-docs", ["app"], "spec", base_ref="HEAD")
+        diff = diff_srs_against_git(proj, base_ref="HEAD")
         assert diff["added"] == ["REQ-050"]  # nosec B101
         assert diff["modified"] == ["REQ-010"]  # nosec B101
         assert sorted(diff["removed"]) == ["REQ-030", "REQ-040"]  # nosec B101
-        assert diff["impacted_src_files"] == ["app/calc.py"]  # nosec B101
+        assert diff["impacted_src_files"] == ["src/calc.py"]  # nosec B101
 
     def test_srs_renumber_swap_safe_and_updates_code_satisfies(self, tmp_path: Path) -> None:
         proj = _make_sample_srs_project(tmp_path)
-        dry = renumber_srs(proj, "custom-docs", ["app"], "spec", apply=False)
+        dry = renumber_srs(proj, apply=False)
         assert dry["mapping"] == {  # nosec B101
             "REQ-010": "REQ-001",
             "REQ-002": "REQ-002",
@@ -265,13 +252,13 @@ class TestSrsDeterministicTools:
         }
         assert dry["applied"] is False  # nosec B101
 
-        applied = renumber_srs(proj, "custom-docs", ["app"], "spec", apply=True, update_code=True)
+        applied = renumber_srs(proj, apply=True, update_code=True)
         assert applied["applied"] is True  # nosec B101
         assert applied["code_updated"] is True  # nosec B101
-        new_srs = (proj / "custom-docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
+        new_srs = (proj / "usereq" / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
         assert "- **REQ-001**: MUST compute a deterministic sum of two integers." in new_srs  # nosec B101
         assert "before invoking REQ-001." in new_srs  # nosec B101
-        new_code = (proj / "app" / "calc.py").read_text(encoding="utf-8")
+        new_code = (proj / "src" / "calc.py").read_text(encoding="utf-8")
         assert "@satisfies REQ-001, REQ-002, REQ-999, REQ-003" in new_code  # nosec B101
 
 
@@ -383,9 +370,9 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
 
     def test_generate_markdown_compact_and_traceability_index(self, tmp_path: Path) -> None:
         proj = _make_sample_srs_project(tmp_path)
-        full_md = generate_markdown([str(proj / "app" / "calc.py")], output_base=proj, detail="full")
+        full_md = generate_markdown([str(proj / "src" / "calc.py")], output_base=proj, detail="full")
         compact_md = generate_markdown(
-            [str(proj / "app" / "calc.py")],
+            [str(proj / "src" / "calc.py")],
             output_base=proj,
             detail="compact",
             include_traceability_index=True,
@@ -462,7 +449,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         (proj / "src").mkdir(parents=True)
         (proj / "tests").mkdir(parents=True)
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
@@ -487,12 +474,12 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         assert lint["stats"]["total_requirements"] == 2  # nosec B101
         assert lint["stats"]["prefixes"] == ["ANZ-CTX", "ANZ-STP"]  # nosec B101
 
-        trace = build_traceability_matrix(proj, "usereq/docs", ["src"], "tests")
+        trace = build_traceability_matrix(proj)
         assert trace["stats"]["active_requirements"] == 2  # nosec B101
         assert trace["stats"]["covered_in_src"] == 2  # nosec B101
         assert trace["dangling_satisfies"] == []  # nosec B101
 
-        impact = compute_impact(proj, "usereq/docs", ["src"], "tests", ["ANZ-CTX-005"])
+        impact = compute_impact(proj, ["ANZ-CTX-005"])
         assert impact["unknown_ids"] == []  # nosec B101
         assert impact["impacted_src_files"] == ["src/mod.py"]  # nosec B101
 
@@ -500,7 +487,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         assert "**ANZ-CTX-005**" in md  # nosec B101
         assert "**ANZ-STP-002**" in md  # nosec B101
 
-        renum = renumber_srs(proj, "usereq/docs", ["src"], "tests", apply=True, update_code=True, preserve_prefixes=True)
+        renum = renumber_srs(proj, apply=True, update_code=True, preserve_prefixes=True)
         assert renum["mapping"] == {"ANZ-CTX-005": "ANZ-CTX-001", "ANZ-STP-002": "ANZ-STP-001"}  # nosec B101
         srs_after = (proj / "usereq" / "docs" / "REQUIREMENTS.md").read_text(encoding="utf-8")
         assert "- **ANZ-CTX-001**: MUST reference ANZ-STP-001 cleanly." in srs_after  # nosec B101
@@ -533,7 +520,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         (proj / "src").mkdir(parents=True)
         (proj / "src" / "README.md").write_text("# Docs only\n", encoding="utf-8")
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         _init_git_repo(proj)
@@ -553,7 +540,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         rs_file = proj / "src" / "lib.rs"
         rs_file.write_text("pub fn ok() {}\n", encoding="utf-8")
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         _init_git_repo(proj)
@@ -630,7 +617,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         (proj / "src").mkdir(parents=True)
         (proj / "tests").mkdir(parents=True)
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
@@ -671,7 +658,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         )
         _init_git_repo(proj)
 
-        trace = build_traceability_matrix(proj, "usereq/docs", ["src"], "tests")
+        trace = build_traceability_matrix(proj)
         assert trace["stats"]["covered_in_src"] == 3  # nosec B101
         assert trace["stats"]["covered_in_tests"] == 0  # nosec B101
         assert [d["id"] for d in trace["dangling_satisfies"]] == ["XYZ-043"]  # nosec B101
@@ -698,24 +685,24 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         proj = _make_sample_srs_project(tmp_path)
         with pytest.raises(ValueError, match="base ref|git"):
             diff_srs_against_git(
-                proj, "custom-docs", ["app"], "spec", base_ref="nonexistent-ref-xyz"
+                proj, base_ref="nonexistent-ref-xyz"
             )
 
-        # Remove REQ-010 (which is referenced by both app/calc.py and spec/test_calc.py)
-        (proj / "custom-docs" / "REQUIREMENTS.md").write_text(
+        # Remove REQ-010 (which is referenced by both src/calc.py and tests/test_calc.py)
+        (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
             "# Sample Requirements\n\n"
             "## 1. Functions\n"
             "- **REQ-002**: MUST validate inputs.\n"
             "- **REQ-040**: MUST return zero for empty input lists.\n",
             encoding="utf-8",
         )
-        diff = diff_srs_against_git(proj, "custom-docs", ["app"], "spec", base_ref="HEAD")
+        diff = diff_srs_against_git(proj, base_ref="HEAD")
         assert "REQ-010" in diff["removed"]  # nosec B101
-        assert "app/calc.py" in diff["impacted_src_files"]  # nosec B101
-        assert "spec/test_calc.py" in diff["impacted_test_files"]  # nosec B101
+        assert "src/calc.py" in diff["impacted_src_files"]  # nosec B101
+        assert "tests/test_calc.py" in diff["impacted_test_files"]  # nosec B101
         removed_entry = next(c for c in diff["changes"] if c["id"] == "REQ-010")
-        assert any("app/calc.py" in s for s in removed_entry["src_symbols"])  # nosec B101
-        assert any("spec/test_calc.py" in s for s in removed_entry["test_symbols"])  # nosec B101
+        assert any("src/calc.py" in s for s in removed_entry["src_symbols"])  # nosec B101
+        assert any("tests/test_calc.py" in s for s in removed_entry["test_symbols"])  # nosec B101
 
     def test_srs_renumber_whole_id_boundaries_fences_comments_and_crlf(
         self, tmp_path: Path
@@ -728,7 +715,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         (proj / "src").mkdir(parents=True)
         (proj / "tests").mkdir(parents=True)
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         srs_path = proj / "usereq" / "docs" / "REQUIREMENTS.md"
@@ -763,7 +750,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
             fh.write(src_crlf)
 
         _init_git_repo(proj)
-        res = renumber_srs(proj, "usereq/docs", ["src"], "tests", apply=True, update_code=True)
+        res = renumber_srs(proj, apply=True, update_code=True)
         assert res["mapping"] == {"REQ-010": "REQ-001", "REQ-002": "REQ-002"}  # nosec B101
 
         with srs_path.open("r", encoding="utf-8", newline="") as fh:
@@ -925,19 +912,12 @@ class TestProjectFilesContainmentAndStrictGitScan:
         proj = tmp_path / "contained-proj"
         proj.mkdir()
 
-        with pytest.raises(ProjectScanError):
-            init_project(proj, cli.templates_dir(), docs_dir="../escape")
-        with pytest.raises(ProjectScanError):
-            init_project(proj, cli.templates_dir(), src_dirs=["/etc"])
-        assert not (proj / ".usereq.conf").exists()  # nosec B101
-
-        # Installed templates_dir and guidelines_dir are outside proj and MUST remain valid
         init_res = init_project(proj, cli.templates_dir())
         assert init_res["docs_dir"] == "usereq/docs"  # nosec B101
         ctx = build_project_context(
             proj,
             None,
-            {"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"},
+            {},
             cli.templates_dir(),
             cli.guidelines_dir(),
         )
@@ -948,7 +928,7 @@ class TestProjectFilesContainmentAndStrictGitScan:
             build_project_context(
                 proj,
                 None,
-                {"docs-dir": "../outside", "src-dir": ["src"], "tests-dir": "tests"},
+                {"docs-dir": "../outside"},
                 cli.templates_dir(),
                 cli.guidelines_dir(),
             )
@@ -970,7 +950,7 @@ class TestUC6TablesLintIncludeFileAndTransactionalRollback:
         (proj / "src").mkdir(parents=True)
         (proj / "tests").mkdir(parents=True)
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         (proj / "src" / "codes.py").write_text(
@@ -1019,7 +999,7 @@ class TestUC6TablesLintIncludeFileAndTransactionalRollback:
             "- **REQ-002**: MUST emit structured diagnostics.\n",
             encoding="utf-8",
         )
-        diff = diff_srs_against_git(proj, "usereq/docs", ["src"], "tests", base_ref="HEAD")
+        diff = diff_srs_against_git(proj, base_ref="HEAD")
         assert diff["modified"] == ["REQ-001"]  # nosec B101
         assert "src/codes.py" in diff["impacted_src_files"]  # nosec B101
 
@@ -1090,7 +1070,7 @@ class TestUC6TablesLintIncludeFileAndTransactionalRollback:
         (proj / "tests").mkdir(parents=True)
         (proj / "scripts").mkdir(parents=True)
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         (proj / "usereq" / "docs" / "REQUIREMENTS.md").write_text(
@@ -1257,7 +1237,7 @@ class TestUC6TablesLintIncludeFileAndTransactionalRollback:
         (proj / "tests").mkdir(parents=True)
         (proj / "scripts").mkdir(parents=True)
         (proj / ".usereq.conf").write_text(
-            json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+            "{}\n",
             encoding="utf-8",
         )
         srs_path = proj / "usereq" / "docs" / "REQUIREMENTS.md"
@@ -1308,9 +1288,6 @@ class TestUC6TablesLintIncludeFileAndTransactionalRollback:
         with pytest.raises(OSError, match="rolled back"):
             renumber_srs(
                 proj,
-                "usereq/docs",
-                ["src"],
-                "tests",
                 apply=True,
                 update_code=True,
                 include_files=["scripts/tool.sh"],

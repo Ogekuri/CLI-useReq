@@ -113,7 +113,7 @@ def test_static_check_json_no_source_code_detected(
     (proj / "tests").mkdir(parents=True)
     (proj / "README.md").write_text("# Docs Only\n", encoding="utf-8")
     (proj / ".usereq.conf").write_text(
-        json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+        "{}\n",
         encoding="utf-8",
     )
 
@@ -156,7 +156,7 @@ def test_static_check_json_empty_selection_filters(
     readme = proj / "README.md"
     readme.write_text("# Readme\n", encoding="utf-8")
     (proj / ".usereq.conf").write_text(
-        json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+        "{}\n",
         encoding="utf-8",
     )
     _init_git_repo(proj)
@@ -226,9 +226,6 @@ def test_static_check_json_pass_fail_incomplete_and_text_unchanged(
     (proj / ".usereq.conf").write_text(
         json.dumps(
             {
-                "docs-dir": "usereq/docs",
-                "src-dir": ["src"],
-                "tests-dir": "tests",
                 "static-check": {
                     "Python": {
                         "enabled": "enable",
@@ -280,9 +277,6 @@ def test_static_check_json_pass_fail_incomplete_and_text_unchanged(
     (proj / ".usereq.conf").write_text(
         json.dumps(
             {
-                "docs-dir": "usereq/docs",
-                "src-dir": ["src"],
-                "tests-dir": "tests",
                 "static-check": {
                     "Python": {
                         "enabled": "enable",
@@ -312,9 +306,6 @@ def test_static_check_json_pass_fail_incomplete_and_text_unchanged(
     (proj / ".usereq.conf").write_text(
         json.dumps(
             {
-                "docs-dir": "usereq/docs",
-                "src-dir": ["src"],
-                "tests-dir": "tests",
                 "static-check": {
                     "Python": {
                         "enabled": "enable",
@@ -359,9 +350,6 @@ def test_static_check_json_pass_fail_incomplete_and_text_unchanged(
     (proj / ".usereq.conf").write_text(
         json.dumps(
             {
-                "docs-dir": "usereq/docs",
-                "src-dir": ["src"],
-                "tests-dir": "tests",
                 "static-check": {
                     "Python": {
                         "enabled": "enable",
@@ -426,9 +414,6 @@ def test_static_check_json_crate_fixture_normalization_and_cargo_disambiguation(
     (proj / ".usereq.conf").write_text(
         json.dumps(
             {
-                "docs-dir": "usereq/docs",
-                "src-dir": ["src"],
-                "tests-dir": "tests",
                 "static-check": {
                     "Rust": {
                         "enabled": "enable",
@@ -634,7 +619,7 @@ def test_context_json_version_and_protocol_metadata_with_unknown_fallback(
     (proj / "src").mkdir(parents=True)
     (proj / "usereq" / "docs").mkdir(parents=True)
     (proj / ".usereq.conf").write_text(
-        json.dumps({"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"}) + "\n",
+        "{}\n",
         encoding="utf-8",
     )
 
@@ -664,7 +649,7 @@ def test_context_json_version_and_protocol_metadata_with_unknown_fallback(
         direct = build_project_context(
             proj,
             None,
-            {"docs-dir": "usereq/docs", "src-dir": ["src"], "tests-dir": "tests"},
+            {},
             _BUNDLED_RESOURCES / "templates",
             _BUNDLED_RESOURCES / "guidelines",
         )

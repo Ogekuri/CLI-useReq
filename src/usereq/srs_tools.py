@@ -23,7 +23,14 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__ as _PACKAGE_VERSION
-from .config_schema import normalize_relative_dir
+from .config_schema import (
+    DOCS_DIR,
+    SRC_DIR,
+    TESTS_DIR,
+    find_removed_project_config_keys,
+    format_removed_project_config_keys_error,
+    normalize_relative_dir,
+)
 from .generate_markdown import (
     EXT_LANG_MAP,
     detect_language,
@@ -644,18 +651,18 @@ def lint_srs_document(srs_path: Path, *, max_words: int = 35) -> dict[str, Any]:
 
 def _resolve_contained_srs_path(
     project_base: Path,
-    docs_dir: str,
+    docs_dir: str = DOCS_DIR,
     *,
     reject_target_symlink: bool = False,
 ) -> Path:
     """!
-    @brief Resolve and validate `docs-dir` and `REQUIREMENTS.md` inside `project_base`.
+    @brief Resolve and validate `REQUIREMENTS.md` inside `project_base` under hardcoded `DOCS_DIR`.
     @param project_base {Path} Project root directory.
-    @param docs_dir {str} Project-relative documentation directory.
+    @param docs_dir {str} Project-relative documentation directory (hardcoded `DOCS_DIR`).
     @param reject_target_symlink {bool} When True, reject symlink targets/ancestors.
     @return {Path} Strictly contained resolved path to `REQUIREMENTS.md`.
     @throws {ProjectScanError} When `docs_dir` or `REQUIREMENTS.md` escapes `project_base` or violates symlink policy.
-    @satisfies SRS-392, SRS-806, SRS-807, SRS-808
+    @satisfies SRS-359, SRS-392, SRS-806, SRS-807, SRS-808
     """
     resolve_contained_path(
         project_base,
@@ -832,34 +839,24 @@ def _write_bytes_with_mode(path: Path, data: bytes, mode: int) -> None:
 
 def build_traceability_matrix(
     project_base: Path,
-    docs_dir: str,
-    src_dirs: list[str],
-    tests_dir: str | None = None,
     *,
     include_files: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """!
-    @brief Build a deterministic bidirectional traceability matrix between REQUIREMENTS.md, src-dir, tests-dir, and explicit included files.
+    @brief Build a deterministic bidirectional traceability matrix between REQUIREMENTS.md, `src`, `tests`, and explicit included files.
     @param project_base {Path} Project root directory.
-    @param docs_dir {str} Project-relative documentation directory.
-    @param src_dirs {list[str]} Project-relative source directories.
-    @param tests_dir {str | None} Optional project-relative tests directory.
-    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to scan without overlapping `src_dirs`/`tests_dir`.
+    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to scan without overlapping `src`/`tests`.
     @return {dict[str, Any]} Structured traceability report dictionary.
     @throws {ProjectScanError} When directory or `--include-file` containment/validation fails.
-    @satisfies SRS-806
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-806
     """
-    srs_path = _resolve_contained_srs_path(project_base, docs_dir)
+    srs_path = _resolve_contained_srs_path(project_base, DOCS_DIR)
     doc = parse_srs_document(srs_path)
     defined_map = {req.req_id: req for req in doc.requirements}
     resolved_base = project_base.resolve()
 
-    src_files = _walk_supported_files(project_base, src_dirs, exclude_fixtures=True)
-    test_files = (
-        _walk_supported_files(project_base, [tests_dir], exclude_fixtures=True)
-        if tests_dir
-        else []
-    )
+    src_files = _walk_supported_files(project_base, [SRC_DIR], exclude_fixtures=True)
+    test_files = _walk_supported_files(project_base, [TESTS_DIR], exclude_fixtures=True)
     resolved_included = _resolve_included_files(
         project_base, include_files, reject_target_symlink=False
     )
@@ -958,9 +955,6 @@ def build_traceability_matrix(
 
 def compute_impact(
     project_base: Path,
-    docs_dir: str,
-    src_dirs: list[str],
-    tests_dir: str | None,
     req_ids: list[str],
     *,
     include_files: Sequence[str] | None = None,
@@ -968,23 +962,17 @@ def compute_impact(
     """!
     @brief Compute impacted source, test, and included-file locations for given requirement IDs.
     @param project_base {Path} Project root directory.
-    @param docs_dir {str} Project-relative documentation directory.
-    @param src_dirs {list[str]} Project-relative source directories.
-    @param tests_dir {str | None} Optional project-relative tests directory.
     @param req_ids {list[str]} Requirement IDs to inspect (case-normalized to uppercase).
     @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to scan.
     @return {dict[str, Any]} Impact analysis dictionary.
     @throws {ProjectScanError} When directory or `--include-file` validation fails.
-    @satisfies SRS-807
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-807
     """
-    srs_path = _resolve_contained_srs_path(project_base, docs_dir)
+    srs_path = _resolve_contained_srs_path(project_base, DOCS_DIR)
     doc = parse_srs_document(srs_path)
     req_by_id = {r.req_id: r for r in doc.requirements}
     trace = build_traceability_matrix(
         project_base,
-        docs_dir,
-        src_dirs,
-        tests_dir,
         include_files=include_files,
     )
     trace_by_id = {row["id"]: row for row in trace["requirements"]}
@@ -1038,9 +1026,6 @@ def compute_impact(
 
 def diff_srs_against_git(
     project_base: Path,
-    docs_dir: str,
-    src_dirs: list[str],
-    tests_dir: str | None = None,
     *,
     base_ref: str = "HEAD",
     include_files: Sequence[str] | None = None,
@@ -1050,16 +1035,13 @@ def diff_srs_against_git(
     @details Compares `SrsRequirement.full_text` (bullet plus any parent-attached Markdown
       table lines) so edits inside attached table rows surface in `modified`.
     @param project_base {Path} Project root directory.
-    @param docs_dir {str} Project-relative documentation directory.
-    @param src_dirs {list[str]} Project-relative source directories.
-    @param tests_dir {str | None} Optional project-relative tests directory.
     @param base_ref {str} Git ref to compare against (default `HEAD`).
     @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to scan.
     @return {dict[str, Any]} Diff and impact report dictionary.
     @throws {ProjectScanError | ValueError} On invalid containment/included files or invalid git repo/ref.
-    @satisfies SRS-807, SRS-813
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-807, SRS-813
     """
-    srs_path = _resolve_contained_srs_path(project_base, docs_dir)
+    srs_path = _resolve_contained_srs_path(project_base, DOCS_DIR)
     current_doc = parse_srs_document(srs_path)
 
     # Resolve git root & path of REQUIREMENTS.md relative to git root
@@ -1118,9 +1100,6 @@ def diff_srs_against_git(
 
     trace = build_traceability_matrix(
         project_base,
-        docs_dir,
-        src_dirs,
-        tests_dir,
         include_files=include_files,
     )
     trace_by_id = {row["id"]: row for row in trace["requirements"]}
@@ -1180,9 +1159,6 @@ def diff_srs_against_git(
 
 def renumber_srs(
     project_base: Path,
-    docs_dir: str,
-    src_dirs: list[str],
-    tests_dir: str | None = None,
     *,
     apply: bool = False,
     update_code: bool = False,
@@ -1192,25 +1168,22 @@ def renumber_srs(
     """!
     @brief Deterministically renumber requirement IDs in REQUIREMENTS.md and optionally synchronize `@satisfies` tags with transactional rollback.
     @details Validates uniqueness, cross-reference integrity, and containment/symlink rules
-      for `REQUIREMENTS.md`, `src_dirs`, `tests_dir`, and explicit `include_files` before
-      mutating any file. When `apply=True`, pre-computes all planned file rewrites in memory
-      with exact original-byte and POSIX-mode snapshots (`stat.S_IMODE`); if any write fails
+      for `REQUIREMENTS.md`, `src`, `tests`, and explicit `include_files` before mutating
+      any file. When `apply=True`, pre-computes all planned file rewrites in memory with
+      exact original-byte and POSIX-mode snapshots (`stat.S_IMODE`); if any write fails
       midway, restores all touched files in reverse order preserving LF/CRLF and permissions.
     @param project_base {Path} Project root directory.
-    @param docs_dir {str} Project-relative documentation directory.
-    @param src_dirs {list[str]} Project-relative source directories.
-    @param tests_dir {str | None} Optional project-relative tests directory.
     @param apply {bool} When True, writes updated files to disk (otherwise dry-run).
-    @param update_code {bool} When True (with `apply=True`), updates matching requirement IDs inside `@satisfies` tags across `src_dirs`, `tests_dir`, and `include_files`.
+    @param update_code {bool} When True (with `apply=True`), updates matching requirement IDs inside `@satisfies` tags across `src`, `tests`, and `include_files`.
     @param preserve_prefixes {bool} When True, renumbers each prefix sequence independently; when False, normalizes to the dominant prefix.
-    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to include without overlapping `src_dirs`/`tests_dir`.
+    @param include_files {Sequence[str] | None} Optional explicit project-relative supported files to include without overlapping `src`/`tests`.
     @return {dict[str, Any]} Renumbering report dictionary with `mapping`, `changed_count`, `applied`, `updated_files`, `included_files`, and `updated_included_files`.
     @throws {ProjectScanError | ValueError | OSError | RuntimeError} On validation, containment, or write failure (after rolling back touched files).
-    @satisfies SRS-808
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-808
     """
     resolved_base = project_base.resolve()
     srs_path = _resolve_contained_srs_path(
-        project_base, docs_dir, reject_target_symlink=apply
+        project_base, DOCS_DIR, reject_target_symlink=apply
     )
     resolved_included = _resolve_included_files(
         project_base, include_files, reject_target_symlink=apply
@@ -1270,12 +1243,8 @@ def renumber_srs(
             mapping[req.req_id] = f"{dominant_prefix}-{idx:0{width}d}"
 
     changed_mapping = {old: new for old, new in mapping.items() if old != new}
-    src_targets = _walk_supported_files(project_base, src_dirs, exclude_fixtures=True)
-    test_targets = (
-        _walk_supported_files(project_base, [tests_dir], exclude_fixtures=True)
-        if tests_dir
-        else []
-    )
+    src_targets = _walk_supported_files(project_base, [SRC_DIR], exclude_fixtures=True)
+    test_targets = _walk_supported_files(project_base, [TESTS_DIR], exclude_fixtures=True)
     known_targets = sorted(set(src_targets) | set(test_targets))
     known_resolved = {p.resolve() for p in known_targets}
     extra_included = [p for p in resolved_included if p.resolve() not in known_resolved]
@@ -1427,7 +1396,7 @@ def renumber_srs(
 def build_project_context(
     project_base: Path,
     git_base: Path | None,
-    config: dict[str, Any],
+    config: dict[str, Any] | None,
     templates_path: Path,
     guidelines_path: Path,
     *,
@@ -1437,22 +1406,30 @@ def build_project_context(
 ) -> dict[str, Any]:
     """!
     @brief Build dynamic resolved project context payload for global LLM skills.
-    @details Resolves git root (auto-detected if omitted), configured docs/src/tests paths,
-      detected project programming languages, language-filtered guideline paths, canonical
-      documentation presence/line counts, CLI version, normalized bundled prompts version,
-      and supported workflow protocol versions without mutating disk or bundled resources.
+    @details Resolves git root (auto-detected if omitted), hardcoded docs/src/tests paths
+      (`usereq/docs`, `src`, `tests`), detected project programming languages,
+      language-filtered guideline paths, canonical documentation presence/line counts,
+      CLI version, normalized bundled prompts version, and supported workflow protocol
+      versions without mutating disk or bundled resources. Rejects any removed directory
+      keys (`docs-dir`, `tests-dir`, `src-dir`) if present in `config`.
       Complexity: O(N) over N source files. Side effects: none (read-only).
     @param project_base {Path} Resolved project base directory.
     @param git_base {Path | None} Optional explicit git base directory.
-    @param config {dict[str, Any]} Effective project configuration mapping (`docs-dir`, `src-dir`, `tests-dir`).
+    @param config {dict[str, Any] | None} Optional raw project configuration mapping checked for removed keys.
     @param templates_path {Path} Packaged templates directory path.
     @param guidelines_path {Path} Packaged guidelines directory path.
     @param cli_version {str | None} Optional CLI version override; defaults to package `__version__`.
     @param prompts_version {str | None} Optional prompts version override; defaults to `load_prompts_version()`.
     @param workflow_protocols {Sequence[str] | None} Optional supported protocol list; defaults to `SUPPORTED_WORKFLOW_PROTOCOLS`.
-    @return {dict[str, Any]} JSON-serializable context dictionary.
-    @satisfies SRS-803, SRS-819
+    @return {dict[str, Any]} JSON-serializable context dictionary (`src_dir` scalar string, no `src_dirs`).
+    @throws {ProjectScanError} When hardcoded directories violate containment or `config` contains removed keys.
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-788, SRS-803, SRS-819
     """
+    if isinstance(config, dict):
+        removed = find_removed_project_config_keys(config)
+        if removed:
+            raise ProjectScanError(format_removed_project_config_keys_error(removed))
+
     resolved_prj = project_base.resolve()
     resolved_git: str | None = str(git_base.resolve()) if git_base is not None else None
     if resolved_git is None:
@@ -1469,11 +1446,6 @@ def build_project_context(
         except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
             resolved_git = None
 
-    docs_dir_raw = str(config.get("docs-dir", "usereq/docs"))
-    raw_src = config.get("src-dir", ["src"])
-    src_dirs_raw = [str(s) for s in (raw_src if isinstance(raw_src, list) else [raw_src])]
-    tests_dir_raw = str(config.get("tests-dir", "tests"))
-
     conf_path = resolve_contained_path(
         resolved_prj,
         ".usereq.conf",
@@ -1483,32 +1455,30 @@ def build_project_context(
     )
     docs_root = resolve_contained_path(
         resolved_prj,
-        docs_dir_raw,
-        label="docs-dir",
+        DOCS_DIR,
+        label="docs",
         allow_project_root=True,
         reject_target_symlink=False,
     )
     docs_dir = docs_root.relative_to(resolved_prj).as_posix()
-    src_dirs: list[str] = []
-    for raw_s in src_dirs_raw:
-        resolved_s = resolve_contained_path(
-            resolved_prj,
-            raw_s,
-            label="src-dir",
-            allow_project_root=True,
-            reject_target_symlink=False,
-        )
-        src_dirs.append(resolved_s.relative_to(resolved_prj).as_posix())
+    src_root = resolve_contained_path(
+        resolved_prj,
+        SRC_DIR,
+        label="src",
+        allow_project_root=True,
+        reject_target_symlink=False,
+    )
+    src_dir = src_root.relative_to(resolved_prj).as_posix()
     tests_root = resolve_contained_path(
         resolved_prj,
-        tests_dir_raw,
-        label="tests-dir",
+        TESTS_DIR,
+        label="tests",
         allow_project_root=True,
         reject_target_symlink=False,
     )
     tests_dir = tests_root.relative_to(resolved_prj).as_posix()
 
-    src_files = _walk_supported_files(resolved_prj, src_dirs, exclude_fixtures=True)
+    src_files = _walk_supported_files(resolved_prj, [src_dir], exclude_fixtures=True)
     detected_langs: set[str] = set()
     for fpath in src_files:
         lang = detect_language(str(fpath))
@@ -1562,7 +1532,7 @@ def build_project_context(
         "config_file": str(conf_path),
         "config_exists": conf_path.is_file(),
         "docs_dir": docs_dir,
-        "src_dirs": src_dirs,
+        "src_dir": src_dir,
         "tests_dir": tests_dir,
         "templates_dir": str(templates_path),
         "guidelines_dir": str(guidelines_path),
@@ -1580,29 +1550,21 @@ def init_project(
     project_base: Path,
     templates_path: Path,
     *,
-    docs_dir: str | None = None,
-    src_dirs: list[str] | None = None,
-    tests_dir: str | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
     """!
-    @brief Bootstrap a project for SRS-driven development with sparse `.usereq.conf` and SRS template.
-    @details Auto-detects existing source/test/docs directories when not explicitly specified,
-      writes a clean minimal `.usereq.conf` containing only project directory overrides when
-      absent or `force=True`, respects an already-configured `docs-dir` (and `src-dir` /
-      `tests-dir`) from an existing `.usereq.conf` when `force=False`, creates `docs_dir`,
-      and seeds `REQUIREMENTS.md` from `Requirements_Template.md` if absent (or when
-      `force=True`). Rejects invalid JSON or non-object `.usereq.conf` when `force=False`
-      without mutating disk (SRS-799, SRS-804).
+    @brief Bootstrap a project for SRS-driven development with minimal `.usereq.conf` and SRS template.
+    @details Writes a clean minimal empty `{}` `.usereq.conf` when absent or `force=True`,
+      creates hardcoded `usereq/docs`, and seeds `usereq/docs/REQUIREMENTS.md` from
+      `Requirements_Template.md` if absent (or when `force=True`). Rejects invalid JSON,
+      non-object `.usereq.conf`, or removed directory keys (`docs-dir`, `tests-dir`,
+      `src-dir`) when `force=False` without mutating disk (SRS-788, SRS-799, SRS-804).
     @param project_base {Path} Project root directory.
     @param templates_path {Path} Packaged templates directory path.
-    @param docs_dir {Optional[str]} Optional explicit docs directory override.
-    @param src_dirs {Optional[list[str]]} Optional explicit source directories override.
-    @param tests_dir {Optional[str]} Optional explicit tests directory override.
     @param force {bool} When True, overwrite existing `.usereq.conf` and `REQUIREMENTS.md`.
-    @return {dict[str, Any]} Summary dict of created/existing artifacts.
-    @throws {ValueError} When `project_base` is missing or existing `.usereq.conf` is invalid/non-object.
-    @satisfies SRS-788, SRS-799, SRS-804
+    @return {dict[str, Any]} Summary dict of created/existing artifacts (`src_dir` scalar string).
+    @throws {ValueError} When `project_base` is missing or existing `.usereq.conf` is invalid or has removed keys.
+    @satisfies SRS-359, SRS-361, SRS-362, SRS-788, SRS-799, SRS-804
     """
     resolved_prj = project_base.resolve()
     if not resolved_prj.is_dir():
@@ -1615,7 +1577,6 @@ def init_project(
         allow_project_root=False,
         reject_target_symlink=True,
     )
-    existing_cfg: dict[str, Any] = {}
     if conf_path.exists() and not force:
         if not conf_path.is_file():
             raise ValueError(f"Project configuration path is not a file: {conf_path}")
@@ -1629,80 +1590,36 @@ def init_project(
             raise ValueError(
                 f"Project configuration file {conf_path} must contain a JSON object"
             )
-        existing_cfg = parsed
+        removed = find_removed_project_config_keys(parsed)
+        if removed:
+            raise ValueError(format_removed_project_config_keys_error(removed, conf_path))
 
-    # Resolve directories: explicit override > existing .usereq.conf (when not force) > auto-detect
-    if docs_dir is not None:
-        raw_chosen_docs = docs_dir
-    else:
-        raw_existing_docs = existing_cfg.get("docs-dir")
-        if isinstance(raw_existing_docs, str) and raw_existing_docs.strip():
-            raw_chosen_docs = raw_existing_docs
-        elif (resolved_prj / "docs" / "REQUIREMENTS.md").is_file():
-            raw_chosen_docs = "docs"
-        else:
-            raw_chosen_docs = "usereq/docs"
     docs_root = resolve_contained_path(
         resolved_prj,
-        raw_chosen_docs,
-        label="docs-dir",
+        DOCS_DIR,
+        label="docs",
         allow_project_root=True,
         reject_target_symlink=True,
     )
     chosen_docs = docs_root.relative_to(resolved_prj).as_posix()
-
-    raw_chosen_src: list[str]
-    if src_dirs is not None:
-        raw_chosen_src = list(src_dirs)
-    else:
-        raw_existing_src = existing_cfg.get("src-dir")
-        if isinstance(raw_existing_src, list) and raw_existing_src:
-            raw_chosen_src = [str(s) for s in raw_existing_src]
-        elif isinstance(raw_existing_src, str) and raw_existing_src.strip():
-            raw_chosen_src = [raw_existing_src]
-        else:
-            detected_src = [
-                d for d in ("src", "lib", "app", "pkg") if (resolved_prj / d).is_dir()
-            ]
-            raw_chosen_src = detected_src or ["src"]
-    if not raw_chosen_src:
-        raise ValueError("src-dir must contain at least one relative directory path.")
-    chosen_src = []
-    for raw_s in raw_chosen_src:
-        resolved_s = resolve_contained_path(
-            resolved_prj,
-            raw_s,
-            label="src-dir",
-            allow_project_root=True,
-            reject_target_symlink=True,
-        )
-        chosen_src.append(resolved_s.relative_to(resolved_prj).as_posix())
-
-    if tests_dir is not None:
-        raw_chosen_tests = tests_dir
-    else:
-        raw_existing_tests = existing_cfg.get("tests-dir")
-        if isinstance(raw_existing_tests, str) and raw_existing_tests.strip():
-            raw_chosen_tests = raw_existing_tests
-        else:
-            raw_chosen_tests = next(
-                (d for d in ("tests", "test", "spec") if (resolved_prj / d).is_dir()),
-                "tests",
-            )
+    src_root = resolve_contained_path(
+        resolved_prj,
+        SRC_DIR,
+        label="src",
+        allow_project_root=True,
+        reject_target_symlink=True,
+    )
+    chosen_src = src_root.relative_to(resolved_prj).as_posix()
     tests_root = resolve_contained_path(
         resolved_prj,
-        raw_chosen_tests,
-        label="tests-dir",
+        TESTS_DIR,
+        label="tests",
         allow_project_root=True,
         reject_target_symlink=True,
     )
     chosen_tests = tests_root.relative_to(resolved_prj).as_posix()
 
-    srs_rel = (
-        "REQUIREMENTS.md"
-        if chosen_docs in {"", "."}
-        else f"{chosen_docs}/REQUIREMENTS.md"
-    )
+    srs_rel = f"{chosen_docs}/REQUIREMENTS.md"
     srs_path = resolve_contained_path(
         resolved_prj,
         srs_rel,
@@ -1715,12 +1632,7 @@ def init_project(
     skipped: list[str] = []
 
     if not conf_path.exists() or force:
-        payload = {
-            "docs-dir": chosen_docs,
-            "src-dir": chosen_src,
-            "tests-dir": chosen_tests,
-        }
-        conf_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        conf_path.write_text("{}\n", encoding="utf-8")
         created.append(str(conf_path))
     else:
         skipped.append(str(conf_path))
@@ -1741,7 +1653,7 @@ def init_project(
     return {
         "prj_base": str(resolved_prj),
         "docs_dir": chosen_docs,
-        "src_dirs": chosen_src,
+        "src_dir": chosen_src,
         "tests_dir": chosen_tests,
         "created": created,
         "skipped": skipped,
