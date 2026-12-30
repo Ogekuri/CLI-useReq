@@ -45,7 +45,7 @@ Isolate all external boundaries:
 - Every test MUST declare an explicit expected outcome (value/state or specific exception type).
 
 ### 3.4 Mandatory SRS Traceability Annotation
-Annotate every test unit covering active SRS requirements with `@satisfies` in a format parsed by `cli-usereq trace` (NEVER reference tombstoned `[REMOVED]` requirement IDs; use repeatable `--include-file <PATH>` when tracing explicitly authorized files outside default test directories):
+Annotate every test unit covering active SRS requirements with `@satisfies` in a format parsed by `cli-usereq trace` (NEVER reference tombstoned `[REMOVED]` requirement IDs; use repeatable `--include-file <PATH>` when tracing explicitly authorized files outside `tests/`):
 - Python: docstring `"""! @satisfies REQ-012, TST-004 ... """` or `# @satisfies REQ-012`
 - TypeScript/JS/C++/Java/Go/Rust: doc comment `/// @satisfies REQ-012` or `// @satisfies REQ-012` or `/** @satisfies REQ-012 */`
 - Verilog / SystemVerilog: doc comment `/// @satisfies REQ-012`, `// @satisfies REQ-012`, or `/** @satisfies REQ-012 */` (`cocotb` Python tests use the Python row above)

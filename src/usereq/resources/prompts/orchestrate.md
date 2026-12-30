@@ -2,7 +2,7 @@
 description: "Orchestrate software-development workflows until no follow-up tasks remain. Use for investigation, compliance audits, coverage, bug fixes, refactoring, requirement changes, additive features, end-to-end SRS implementation, SRS drafting/reorganization/renumbering, README updates, and WORKFLOW/REFERENCES/FLOWCHART generation. Routes executive workflows and enforces read-only analysis before change, fix, new, and refactor. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.43.0"
+  version: "0.44.0"
   usereq-protocol: "1"
   argument-hint: "Software-development request, investigation, requirement task, or documentation task"
 ---
@@ -14,7 +14,7 @@ metadata:
 - **Mandatory update-check suppression**: prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
 - **Single-project**: resolve `{{ORIG_PRJ_BASE}}` (canonical dir containing `.usereq.conf`), then run:
   - `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`
-  - Bind `{{ORIG_GIT_BASE}}`, `{{DOC_PATH}}`, `{{SRC_PATHS}}`, `{{TEST_PATH}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}` (`source_file_count`).
+  - Bind `{{ORIG_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}` (`source_file_count`); reference hardcoded `usereq/docs/`, `src/` (all source code resides solely inside subfolders of `src/`), and `tests/` directly under `{{ORIG_PRJ_BASE}}` / `{{WT_PRJ_BASE}}`.
   - **Protocol `"1"` gate** (§1): when emitted, require `"1"` in `workflow_protocols` and verify `cli_version` matches rendered `compatibility` (block with `STATUS_ERROR` on incompatibility); if normalized `prompts_version` differs from `metadata.version`, record the skew as a warning/evidence in `## **Assumptions**` / `## **Evidence**`.
   - Pre-Flight fails with `ERROR: Unable to resolve context keywords!` ONLY on unresolved `{{ORIG_PRJ_BASE}}`, `{{ORIG_GIT_BASE}}`, or path containment (never on missing canonical docs; `docs-check` owns `ERROR: Required docs check failed!`).
 - **Multi-project**: treat an explicitly named parent folder strictly as a read-only routing origin. Using read-only metadata only, resolve, canonicalize, and validate the ENTIRE explicitly authorized target selection (containment, `.usereq.conf` per target, no wildcards/escapes/conflicts/ambiguity) BEFORE any executive dispatch; fail any invalid or ambiguous selection with `ERROR: Unable to resolve context keywords!`. Before dispatching across multiple targets, verify host capability to enforce target-scoped bindings and return attributable per-target outcomes; if unsupported, fail cleanly without dispatching and emit `STATUS_ERROR`.
