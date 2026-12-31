@@ -185,7 +185,6 @@ class TestReleaseWorkflowTriggers(unittest.TestCase):
             "uv run",
             "scripts/build.sh",
             "scripts/pre-release-check.sh",
-            "scripts/prompts-update.sh",
             "pytest",
             "astral-sh/setup-uv",
             "actions/setup-python",

@@ -28,7 +28,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 
 ### 1.2 Project Scope
 - Primary interface: CLI (`req`, `usereq`, `cli-usereq`).
-- Functional domains: user-level CLI resource generation, user-global and project-local configuration persistence, source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
+- Functional domains: user-level CLI resource generation, first-party bundled prompt and template catalog maintenance (`src/usereq/resources/prompts/` with 17 prompts and `src/usereq/resources/templates/` with 5 templates, maintained directly inside `CLI-useReq` without external update dependencies), user-global and project-local configuration persistence, source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
 - Out-of-scope for this SRS rewrite: source-code modification.
 
 ### 1.3 Components and Dependencies
@@ -40,15 +40,22 @@ useReq is a text-based CLI that initializes and updates repository resources for
 ### 1.4 Project Structure (evidence tree)
 ```text
 .
-├── docs/
+├── usereq/docs/
 │   ├── REQUIREMENTS.md
 │   ├── REFERENCES.md
 │   └── WORKFLOW.md
 ├── .github/workflows/
 │   └── release-pypi.yml
+├── scripts/
+│   ├── build.sh
+│   ├── cli-usereq.sh
+│   ├── pre-release-check.sh
+│   └── test-install.sh
 ├── src/usereq/
 │   ├── __init__.py
 │   ├── __main__.py
+│   ├── archive_check.py
+│   ├── catalog_check.py
 │   ├── cli.py
 │   ├── source_analyzer.py
 │   ├── generate_markdown.py
@@ -56,11 +63,14 @@ useReq is a text-based CLI that initializes and updates repository resources for
 │   ├── compress_files.py
 │   ├── find_constructs.py
 │   ├── doxygen_parser.py
+│   ├── srs_tools.py
 │   ├── token_counter.py
 │   └── resources/
 │       ├── guidelines/
 │       ├── prompts/
-│       └── templates/
+│       ├── templates/
+│       ├── prompts-version.txt
+│       └── static-check-default-config.json
 └── tests/
     ├── fixtures/
     └── test_*.py
@@ -325,7 +335,7 @@ No explicit performance optimizations identified.
 - **SRS-456**: MUST reference `actions/checkout@v5` major or later in `.github/workflows/release-pypi.yml`.
 - **SRS-457**: MUST reference `actions/attest-build-provenance@v3`, `softprops/action-gh-release@v3`, and `mikepenz/release-changelog-builder-action@v6` majors or later.
 - **SRS-458**: MUST NOT set `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION` or `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` environment overrides in the workflow.
-- **SRS-572**: The release workflow MUST consume release assets exclusively from tagged commit `dist/`, verify archive parity via stdlib-only `src/usereq/archive_check.py` when artifacts exist, and MUST NOT run `uv`, build, pytest, or `prompts-update.sh`.
+- **SRS-572**: The release workflow MUST consume release assets exclusively from tagged commit `dist/`, verify archive parity via stdlib-only `src/usereq/archive_check.py` when artifacts exist, and MUST NOT run `uv`, build, or pytest.
 
 ### 3.5.1 Package Distribution and Resource Inclusion
 - **SRS-272**: MUST implement the following behavior: The `[tool.setuptools.package-data]` section in `pyproject.toml` MUST enumerate only `resources/guidelines/*`, `resources/prompts/*`, `resources/templates/*`, `resources/prompts-version.txt`, and `resources/static-check-default-config.json`.
@@ -393,22 +403,22 @@ No explicit performance optimizations identified.
 - **SRS-213**: MUST implement the following behavior: The parser MUST recognize these Doxygen tags: @brief, @details, @param, @param[in], @param[out], @param[in,out], @return, @retval, @exception, @throws, @warning, @deprecated, @note, @see, @sa, @satisfies, @pre, @post.
 
 ### 3.12 Bundled Prompts Update Script
-- **SRS-800**: MUST treat every file under `src/usereq/resources/prompts` and `src/usereq/resources/templates` as externally maintained READ-ONLY inputs owned by the upstream GitHub repository `https://github.com/Ogekuri/CLI-Prompts`.
-- **SRS-801**: MUST NOT create, modify, overwrite, rename, or delete any file under `src/usereq/resources/prompts` or `src/usereq/resources/templates` except through manual execution of `scripts/prompts-update.sh`.
-- **SRS-802**: MUST execute `scripts/prompts-update.sh` only manually and MUST NOT invoke it from any build, CI/CD, release, test, or agentic workflow stage.
-- **SRS-375**: `scripts/prompts-update.sh` MUST fully synchronize the upstream `src/prompts` directory of `https://github.com/Ogekuri/CLI-Prompts` into `src/usereq/resources/prompts`, overwriting existing files and removing files absent upstream.
-- **SRS-376**: `scripts/prompts-update.sh` MUST resolve the upstream release solely from GitHub `releases/latest` JSON, rejecting non-object, draft, prerelease, missing, non-canonical `vX.Y.Z`, or `master`-unreachable tags with zero fallback to `develop` tags or branch HEAD.
-- **SRS-377**: `scripts/prompts-update.sh` MUST print the resolved release version and the stored version before modifications and MUST proceed automatically without any interactive confirmation input.
-- **SRS-378**: `scripts/prompts-update.sh` MUST report `unknown` for a missing or empty version marker and MUST write the resolved release version to `src/usereq/resources/prompts-version.txt` only after successful synchronization.
-- **SRS-379**: `scripts/prompts-update.sh` MUST clone upstream `master` (not `develop`) into a temporary directory via `.git`, plain URL, then SSH BatchMode fallback, verify tag existence and `master` reachability, and remove temporary directories on every exit.
-- **SRS-380**: `scripts/prompts-update.sh` MUST preserve upstream timestamps, abort if any of the three target paths is dirty while preserving unrelated edits, and never modify paths outside those three targets.
-- **SRS-496**: `scripts/prompts-update.sh` MUST fully synchronize the upstream `src/templates` directory of `https://github.com/Ogekuri/CLI-Prompts` into `src/usereq/resources/templates`, overwriting existing files and removing files absent upstream.
-- **SRS-599**: `scripts/prompts-update.sh` MUST abort without modifications when the resolved release version compares lower than or equal to the stored version, printing an English diagnostic to stderr.
-- **SRS-600**: `scripts/prompts-update.sh` MUST compare versions as numeric dot-separated component tuples after stripping one leading `v` prefix and MUST proceed when the stored version is `unknown`.
-- **SRS-601**: `scripts/prompts-update.sh` MUST stage only `src/usereq/resources/prompts`, `src/usereq/resources/templates`, and `src/usereq/resources/prompts-version.txt` and create one git commit on the current branch after pre-swap validation and synchronization succeed.
-- **SRS-602**: The SRS-601 commit message MUST state that the bundled prompts were updated from the previous version to the new version and MUST include both version numbers.
-- **SRS-603**: `scripts/prompts-update.sh` MUST print an English notice and exit with code 0 when a successful synchronization produces no commit content.
-- **SRS-604**: `scripts/prompts-update.sh` MUST roll back the three target paths and their index state to exact pre-run content and exit non-zero whenever synchronization or commit creation fails.
+- **SRS-800**: [REMOVED] Superseded by first-party maintenance of bundled prompts and templates in `CLI-useReq`.
+- **SRS-801**: [REMOVED] Superseded by first-party maintenance of bundled prompts and templates in `CLI-useReq`.
+- **SRS-802**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-375**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-376**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-377**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-378**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-379**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-380**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-496**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-599**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-600**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-601**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-602**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-603**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-604**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
 
 ### 3.13 Pre-Release Verification Script
 - **SRS-471**: MUST implement the following behavior: `scripts/pre-release-check.sh` MUST resolve the repository root from its own filesystem location, MUST execute every stage from that root, and MUST NOT depend on the caller working directory.
@@ -474,7 +484,7 @@ No explicit performance optimizations identified.
 - **SRS-738**: MUST include unit tests in `tests/test_pre_release_check.py` verifying that the `pre-flight-static-check` stage executes before the build stages and that the pipeline fails at that stage when `cli-usereq` is absent from `PATH`.
 - **SRS-735**: MUST include unit tests in `tests/test_cli.py` verifying that audit-table `Static-Check` cells exceeding 120 display characters wrap onto aligned continuation lines and that every physical table line respects the 120-character width limit.
 - **SRS-565**: MUST include unit tests in `tests/test_build_script.py` verifying SRS-548 dist/ cleanup, SRS-566 git availability, SRS-567 and SRS-569 intermediate removal, SRS-568 git-tracked preservation warnings, and SRS-570 summary and exit-code semantics.
-- **SRS-573**: MUST include unit tests in `tests/test_release_workflow.py` verifying SRS-572 pre-built `dist/` consumption, conditional stdlib `archive_check.py` parity gating before attestation/release/publish, and absence of `uv`, build, test, and `prompts-update.sh` stages.
+- **SRS-573**: MUST include unit tests in `tests/test_release_workflow.py` verifying SRS-572 pre-built `dist/` consumption, conditional stdlib `archive_check.py` parity gating before attestation/release/publish, and absence of `uv`, build, and test stages.
 - **SRS-583**: MUST include unit tests in `tests/test_files_commands.py` verifying that `summarize` prints the neutral SRS-582 payload without `<system_directive>`, `[CONTEXT_UPDATE]`, or `[AGENT_INSTRUCTIONS]` wrappers and exits 0 when no supported source file exists.
 - **SRS-711**: MUST include unit tests in `tests/test_files_commands.py` verifying that `references` atomically writes captured `summarize` output to contained `REFERENCES.md`, preserves prior content on failure, and prints `success` with exit code 0 on success.
 - **SRS-712**: MUST include unit tests in `tests/test_files_commands.py` verifying neutral SRS-582 output in `references`, unreadable-file fail-closed errors without corrupting `REFERENCES.md`, symlink/containment rejection, and SRS-395 missing `--prj-base` handling.
@@ -732,16 +742,16 @@ No explicit performance optimizations identified.
 - **SRS-820**: Offline zero-write `catalog-check --source DIR [--tag TAG] [--json]` (no `--prj-base`) MUST validate 17 canonical prompts and 5 templates as non-symlink files, valid YAML frontmatter, uniform version matching `--tag`, single trailing `%%ARGS%%`, and canonical tokens.
 - **SRS-821**: `catalog-check` MUST dry-render every prompt in memory across all supported providers, verify `name` `req-<stem>`, zero `%%...%%`, and preserved `$ARGUMENTS`/`{{...}}`, and emit `schema_version` `1` JSON with sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0`/`1`).
 
-### 7.5 Hardened Skill Installer, Prompts Importer, and Distribution Archive Verification
+### 7.5 Hardened Skill Installer and Distribution Archive Verification
 - **SRS-822**: `install` and `uninstall` MUST track managed skills per provider in sibling `installed-skills.json` using atomic temp-fsync-replace writes, refusing symlink destinations and never mutating `config.json` or `.usereq.conf`.
 - **SRS-823**: Skill pruning and `uninstall` MUST treat a directory as managed only when recorded in `installed-skills.json` or matching a canonical 17-skill regular non-symlink `SKILL.md` with matching `name` and `cli-usereq` compatibility.
 - **SRS-824**: `install` MUST validate and render every discovered prompt in memory before touching disk, aborting with zero files written on any render, template, symlink, or unmanaged-directory collision failure.
 - **SRS-825**: `check` MUST apply precedence `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE` (verifying prompt-referenced templates as regular non-symlink files), then `CONTENT MISMATCH` (comparing installed `SKILL.md` SHA-256 against rendered expected bytes).
-- **SRS-826**: `scripts/prompts-update.sh` MUST route `log()` messages to `stderr` and run `catalog-check --source <clone>/src --tag <tag> --json` before modifying any repository target path.
-- **SRS-827**: `scripts/prompts-update.sh` MUST back up all three target paths in its temporary directory until commit succeeds and restore exact files, absences, and index state on any failure via `EXIT` trap.
+- **SRS-826**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
+- **SRS-827**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
 - **SRS-828**: `src/usereq/archive_check.py` MUST use Python standard library only without relative imports, execute via both `python3 -m usereq.archive_check` and bare `python3 src/usereq/archive_check.py`, and export shared canonical prompt and template file lists.
 - **SRS-829**: `archive_check` MUST accept `--dist-dir DIR --source-root ROOT [--version VER] [--json]`, enforce exactly one matching wheel and sdist, and verify exact inventory and SHA-256 parity for all 17 prompts, 5 templates, and `prompts-version.txt`.
-- **SRS-830**: MUST include unit tests covering hardened skill installation/manifest/unmanaged preservation, isolated synthetic `prompts-update.sh` validation and rollback, and `archive_check` parity and wiring across `pre-release-check.sh`, `build.sh`, and `release-pypi.yml`.
+- **SRS-830**: MUST include unit tests covering hardened skill installation/manifest/unmanaged preservation and `archive_check` parity and wiring across `pre-release-check.sh`, `build.sh`, and `release-pypi.yml`.
 
 ### 7.6 Verilog and SystemVerilog Language Support
 - **SRS-831**: MUST default language `Verilog` (`.v`, `.vh`) to Command `verilator --lint-only -Wall` and Command `verible-verilog-lint --rules_config_search` in `static-check-default-config.json`.
@@ -750,3 +760,486 @@ No explicit performance optimizations identified.
 - **SRS-834**: `source_analyzer` MUST recognize HDL keyword-delimited blocks (`endmodule`, `endinterface`, `endpackage`, `endclass`, `endfunction`, `endtask`, `endgenerate`, `end`), and `find_constructs.py` MUST expose `verilog` and `systemverilog` tags.
 - **SRS-835**: MUST package `src/usereq/resources/guidelines/Google_Verilog_Style_Guide.md` (derived from lowRISC Verilog Coding Style Guide, Apache-2.0) and map both `verilog` and `systemverilog` keys to it in `context --json`.
 - **SRS-836**: MUST include unit tests covering 22 languages, 35 default checkers, `Google_Verilog_Style_Guide.md` packaging/mapping, HDL block parsing, literal-apostrophe Doxygen/`@satisfies`/compression handling, and `find_constructs` HDL fixtures.
+
+## 8. Bundled Prompt and Template Catalog Requirements
+
+### 8.1 Catalog Scope, Inventory, and Authoring Constraints
+The sixteen workflow prompts below under `src/usereq/resources/prompts/` are executive skills; `orchestrate.md` is their parent skill, and the five templates under `src/usereq/resources/templates/` provide shared authoring and execution contracts.
+
+| Category | Path | Intended Function |
+| --- | --- | --- |
+| Orchestration skill | `src/usereq/resources/prompts/orchestrate.md` | Route executive skills and process their follow-ups until no tasks remain. |
+| Prompt | `src/usereq/resources/prompts/analyze.md` | Produce a read-only analysis report. |
+| Prompt | `src/usereq/resources/prompts/change.md` | Update requirements and implement corresponding changes. |
+| Prompt | `src/usereq/resources/prompts/check.md` | Run requirements compliance checks. |
+| Prompt | `src/usereq/resources/prompts/cover.md` | Implement deltas that cover unmet requirements. |
+| Prompt | `src/usereq/resources/prompts/create.md` | Draft SRS from project source evidence. |
+| Prompt | `src/usereq/resources/prompts/fix.md` | Fix defects without changing requirements. |
+| Prompt | `src/usereq/resources/prompts/flowchart.md` | Draft `FLOWCHART.md` as a Mermaid flowchart from source evidence. |
+| Prompt | `src/usereq/resources/prompts/implement.md` | Implement code from requirements. |
+| Prompt | `src/usereq/resources/prompts/new.md` | Add new requirements and implement corresponding changes. |
+| Prompt | `src/usereq/resources/prompts/readme.md` | Update `README.md` from user-visible implementation evidence. |
+| Prompt | `src/usereq/resources/prompts/recreate.md` | Reorganize the SRS while preserving existing requirement IDs. |
+| Prompt | `src/usereq/resources/prompts/refactor.md` | Optimize internals without requirement changes. |
+| Prompt | `src/usereq/resources/prompts/references.md` | Draft `REFERENCES.md` from source evidence. |
+| Prompt | `src/usereq/resources/prompts/renumber.md` | Renumber SRS requirements deterministically. |
+| Prompt | `src/usereq/resources/prompts/workflow.md` | Draft `WORKFLOW.md` from source evidence. |
+| Prompt | `src/usereq/resources/prompts/write.md` | Draft SRS from user-request text. |
+| Template | `src/usereq/resources/templates/Agentic_Text_Authoring_Guidance.md` | Agentic instruction generation, review, and update guidance. |
+| Template | `src/usereq/resources/templates/Document_Source_Code_in_Doxygen_Style.md` | Mandatory source-code documentation guideline. |
+| Template | `src/usereq/resources/templates/Execution_Protocol_Common.md` | Canonical shared execution protocol for pre-flight, CLI contracts, stateless worktree lifecycle, WORKFLOW.md schema, and English protocol lock. |
+| Template | `src/usereq/resources/templates/HDT_Test_Authoring_Guide.md` | Mandatory unit-test authoring guideline. |
+| Template | `src/usereq/resources/templates/Requirements_Template.md` | Mandatory SRS authoring guideline. |
+
+- **PRM-001**: MUST write bundled prompt and template catalog requirements for LLM Agents and automated parsers using high semantic density and no conversational filler.
+- **PRM-002**: MUST maintain prompt artifacts in `src/usereq/resources/prompts/` for SRS-driven workflows.
+- **PRM-003**: MUST maintain template artifacts in `src/usereq/resources/templates/` as mandatory authoring guides and keep template taxonomy aligned with prompt-level Doxygen coverage directives.
+- **PRM-004**: MUST define each prompt with a single primary workflow intent and deterministic output objective.
+- **PRM-005**: MUST preserve the process order Requirements -> Design -> Implementation -> Verification when editing prompt instructions.
+- **PRM-006**: MUST organize artifacts into dedicated prompt and template with explicit responsibilities.
+- **PRM-007**: MUST standardize repeated operational instructions, including Git-state checks and completion or error messages, using identical wording across prompts and forbidding bell-control output suffixes, except prompt-name specialization.
+- **PRM-008**: MUST implement text-first interaction semantics and MUST NOT require GUI-specific behavior.
+- **PRM-009**: MUST preserve installation tokens (`%%ARGS%%`, `%%CLIUSEREQVERSION%%`, `%%TEMPLATE_PATH%%`), use literal `usereq/docs`, `src`, and `tests` under `{{ORIG_PRJ_BASE}}`/`{{WT_PRJ_BASE}}`, and bind runtime keywords (`{{ORIG_GIT_BASE}}`, `{{WT_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, `{{SOURCE_FILE_COUNT}}`, `{{WORKTREE_NAME}}`) without directory placeholders.
+
+### 8.2 Common Prompt, Template, Protocol "1", and Contract-Test Requirements
+- **PRM-010**: MUST define `analyze.md` to produce a read-only analysis report from available project artifacts.
+- **PRM-011**: MUST define `change.md` to modify requirements and implement corresponding project changes in a single controlled workflow.
+- **PRM-012**: MUST define `check.md` to evaluate requirement compliance and report requirement-level pass or fail outcomes.
+- **PRM-013**: MUST define `cover.md` to implement focused deltas that satisfy explicitly uncovered requirement IDs.
+- **PRM-014**: MUST define `create.md` to draft an SRS from repository evidence when source implementation already exists.
+- **PRM-015**: MUST define `fix.md` to correct behavior defects without modifying requirement intent.
+- **PRM-016**: MUST define `implement.md` to implement missing functionality from an authoritative SRS baseline.
+- **PRM-017**: MUST define `new.md` to append strictly additive requirements and implement corresponding deltas.
+- **PRM-018**: MUST define `recreate.md` to reorganize and NOT renumber an SRS while preserving requirement intent.
+- **PRM-019**: MUST define `refactor.md` to improve internals while preserving externally observable behavior and requirement compliance.
+- **PRM-020**: MUST define `references.md` to generate `REFERENCES.md` from source-code evidence only.
+- **PRM-021**: MUST define `renumber.md` to enforce deterministic requirement ID sequencing in SRS documents.
+- **PRM-022**: MUST define `workflow.md` to generate `WORKFLOW.md` from source-code execution evidence.
+- **PRM-023**: MUST define `write.md` to generate an SRS from user-request text without relying on source-code evidence.
+- **PRM-024**: MUST define `readme.md` to maintain root `README.md` for human readers from user-visible implementation evidence or explicit editorial requests.
+- **PRM-025**: MUST define `flowchart.md` to generate `FLOWCHART.md` as a domain-neutral Mermaid flowchart of primary program flow from source-code evidence only.
+- **PRM-026**: MUST restrict prompt installation tokens to `%%ARGS%%`, `%%CLIUSEREQVERSION%%`, and `%%TEMPLATE_PATH%%`, resolving runtime bases (`{{ORIG_PRJ_BASE}}`, `{{ORIG_GIT_BASE}}`, `{{WT_PRJ_BASE}}`, `{{WT_GIT_BASE}}`), metadata, and `{{WORKTREE_NAME}}` via `cli-usereq context --json` and `git-wt-name` using literal `usereq/docs`, `src`, and `tests`.
+- **PRM-027**: MUST NOT contain typo and grammar errors, except fenced code blocks, inline-code spans, literal error strings, placeholders, and command snippets.
+- **PRM-028**: MUST enforce stateless CLI and worktree rules in `Execution_Protocol_Common.md`: prefix runnable `cli-usereq` calls with `USEREQ_NO_UPDATE_CHECK=1`, emit single-command bullets, bind `wt_git_base`/`wt_prj_base` from `git-wt-create --json`, check `workflow-state --json` pre-staging and pre-merge, and delete worktrees only when locally created and not host-owned.
+- **PRM-029**: MUST require prompt instructions that generate shell commands to emit only linear commands compatible with restrictive filtering systems.
+- **PRM-030**: MUST factor shared operational protocol into `src/usereq/resources/templates/Execution_Protocol_Common.md` and treat token budgets (`<= 2500` for `orchestrate.md`, `800–1850` per executive) as indicative guidance rather than hard compression caps hurting limited-reasoning 1M-context LLMs.
+- **PRM-031**: MUST optimize prompts and templates for LLM-agent execution and MUST omit ornamental `## Professional Personas` sections across all prompts while aligning LLM-instruction authoring with `src/usereq/resources/templates/Agentic_Text_Authoring_Guidance.md`.
+- **PRM-032**: MUST use consistent canonical instruction phrasing and shared references to `Execution_Protocol_Common.md` across prompts, explicitly permitting concise local repetition of decisive pre-write guards inside `## Steps` and workflow-specific literals.
+- **PRM-033**: MUST avoid unnecessary verbosity while retaining canonical executable literals, linear single-command bullets without jammed `+` or compound `;` CLI sequences, local pre-write guard recaps, and compact `PASS`/`STOP` decision examples.
+- **PRM-034**: MUST reject unauthorized chain interrupts, delete worktrees via `git-wt-delete` only when `created_worktree_here == true` and `cleanup_owned_by_host == false` (never `git restore .`, `git checkout .`, or `git clean -fd`), and run `merge --abort` on conflicts before `STATUS_ERROR`.
+- **PRM-035**: MUST reject new hallucination-risk instructions, requiring evidence-backed claims, explicit candidate marking for uncertain links, and pausing to ask on material product/behavioral ambiguity instead of fabricating normative SRS rules.
+- **PRM-036**: MUST standardize every prompt YAML frontmatter to Agent Skills syntax with literal `description` (`<= 1024` chars, capability and triggers first, containing `.usereq.conf` guard), string `compatibility: "cli-usereq %%CLIUSEREQVERSION%%"`, and `metadata:` (`version`, `argument-hint`), omitting redundant `usage` drift.
+- **PRM-037**: MUST enforce the 5-state `static-check --json` contract: `PASS` passes, `FAIL` enters bounded fixes, `INCOMPLETE` blocks (never masked), `EMPTY_SELECTION` runs full `static-check --json`, and `NO_SOURCE_CODE_DETECTED` verifies textual/contract scope.
+- **PRM-038**: MUST require prompt instructions that generate shell commands to avoid command substitution (`$()` or backticks), complex variable expansion, nested substitution, shell-derived helper composition, nested shell logic, and nested pipelines.
+- **PRM-039**: MUST require shell-command instructions to apply safe literal-argument handling and to use explicit option termination for `rg` and `git grep` patterns beginning with `-` or `--`.
+- **PRM-040**: MUST require `rg` and `git grep` search patterns beginning with `-` or `--` to avoid reliance on quoting or backslash escaping alone.
+- **PRM-041**: MUST place `## Activation Gate & Pre-Flight` immediately after the level-1 title in every executive prompt, followed by `## Role Invariants & Policies` (always observed in Mode A/B), and Pre-Flight first in `orchestrate.md`.
+- **PRM-042**: MUST resolve `{{ORIG_PRJ_BASE}}` first using read-only evidence, then invoke `cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json` to bind `{{ORIG_GIT_BASE}}` and runtime metadata before numbered Steps.
+- **PRM-043**: MUST keep `{{ORIG_PRJ_BASE}}` and `{{ORIG_GIT_BASE}}` immutable throughout the invocation, binding separate `{{WT_PRJ_BASE}}` and `{{WT_GIT_BASE}}` after authorized worktree creation.
+- **PRM-044**: MUST reference canonical documents directly via literal `usereq/docs` under `{{ORIG_PRJ_BASE}}` or `{{WT_PRJ_BASE}}`, forbidding removed document-directory placeholders and omitted `context --json` directory keys.
+- **PRM-045**: MUST reference project source code directly via literal single-directory `src` under `{{ORIG_PRJ_BASE}}` or `{{WT_PRJ_BASE}}`, forbidding removed source-directory placeholders, omitted `context --json` directory keys, and multi-folder source lists.
+- **PRM-046**: MUST reference unit tests directly via literal `tests` under `{{ORIG_PRJ_BASE}}` or `{{WT_PRJ_BASE}}`, binding only `{{ORIG_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}` from `context --json`.
+- **PRM-047**: MUST assign canonical-document existence validation exclusively to `docs-check` (`ERROR: Required docs check failed!`) against workflow-specific required inputs, allowing absent documents only when explicitly creatable and loading existing targets before updates.
+- **PRM-048**: MUST require pre-flight to terminate with exact output `ERROR: Unable to resolve context keywords!` when `{{ORIG_PRJ_BASE}}`, `{{ORIG_GIT_BASE}}`, or path containment cannot be resolved unambiguously, leaving document existence to `docs-check`.
+- **PRM-049**: MUST execute repository cleanliness verification via `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check` without stale raw `git rev-parse` Step-1 exemptions.
+- **PRM-050**: MUST retain current, project-bound canonical document context throughout the workflow, retrieving only the information required by the active analysis.
+- **PRM-051**: MUST classify `[User's Request]` before running `trace --summary --json` or `srs-lint --json`, exempting source-free `req-write` from both even when `REQUIREMENTS.md` exists, and forbidding `WORKFLOW.md`/`REFERENCES.md` preloads in `references` and `renumber`.
+- **PRM-052**: MUST reuse injected canonical documents as loaded only when their repository, worktree, project-area, path, and revision provenance match the active binding.
+- **PRM-053**: MUST define shared iteration and context economy rules canonically in `src/usereq/resources/templates/Execution_Protocol_Common.md` and reference them from every prompt under `src/usereq/resources/prompts/`.
+- **PRM-054**: MUST require planning every Step for minimum iterations, batching independent operations into one response, and dispatching parallel tool calls when no dependency forces sequencing.
+- **PRM-055**: MUST reuse previously loaded file evidence only for matching repository, worktree, project-area, path, and revision identity, refreshing stale or unverified evidence before use.
+- **PRM-056**: MUST forbid restating requirement text, prior tool output, or unchanged file contents, requiring citation by file path, symbol, and line range with minimal changed snippets.
+- **PRM-057**: MUST add only information required by the active Step, a requirement ID, or explicit user-request text, omitting narration, filler, restatements, and speculative commentary.
+- **PRM-058**: MUST require targeted workflows (`analyze`, `change`, `new`, `fix`, `cover`, `refactor`) to inspect lightweight metadata and canonical slices first, treating zero trace counts on `source_file_count == 0` repos as textual-contract evidence.
+- **PRM-059**: MUST require gathering all evidence a Step needs before producing its output and MUST NOT split a single logical operation across multiple iterations.
+- **PRM-060**: MUST require pausing for a tool response only when a Step explicitly depends on it, otherwise proceeding autonomously to the next Step.
+- **PRM-061**: MUST require the iteration and context economy rules to govern how the agent organizes and sequences the work described in the `## Steps` section.
+- **PRM-062**: MUST define every prompt YAML frontmatter field using literal, placeholder-free metadata interpretable at skill registration before pre-flight context resolution, except the installation-substituted `%%CLIUSEREQVERSION%%` value.
+- **PRM-063**: MUST bind `{{PRJ_BASE}}` independently for each single-project invocation to the target project within the active worktree, retaining provenance and directory existence evidence.
+- **PRM-064**: MUST resolve `{{PRJ_BASE}}` using current invocation context first and uniquely corroborated project metadata second, treating the current directory as a candidate rather than a default.
+- **PRM-065**: MUST validate the resolved project base, dynamically bound paths, and host-supplied `wt_prj_base`/`wt_git_base` against active-worktree containment, including symlink targets and existing ancestors.
+- **PRM-066**: MUST bind `{{WT_PRJ_BASE}}` and `{{WT_GIT_BASE}}` directly from `git-wt-create --json` (setting `created_worktree_here = true`) while keeping `{{ORIG_PRJ_BASE}}` and `{{ORIG_GIT_BASE}}` immutable and running the four pre-write consistency checks.
+- **PRM-067**: MUST target cwd-sensitive commands and configured tools via explicit paths or `git -C` without cross-call `cd`, honoring all five `host_lifecycle` ownership flags.
+- **PRM-068**: MUST confine all source code strictly inside literal `src/` under the active project base, organized optimally or as user-requested in subfolders of `src/`, with literal quoting.
+- **PRM-069**: MUST distinguish unresolved paths from validated absent directories, accepting absent directories only for authorized creation or explicitly absent, unused source or test scopes.
+- **PRM-070**: MUST make immediate-start and autonomous-disambiguation directives subordinate to successful pre-flight resolution, preserving the exact context-resolution failure branch for ambiguous bindings.
+- **PRM-071**: MUST restrict `{{ORIG_PRJ_BASE}}` discovery to project path metadata and bind `source_file_count` from `context --json`, resolving source-free workflows (`req-write`) without inspecting source contents or running `trace`.
+- **PRM-072**: MUST reject conflicting, ambiguous, or stale project bindings through the existing context-resolution failure branch before project actions.
+- **PRM-073**: MUST reference hardcoded `usereq/docs`, `src`, and `tests` directly under the active project base (`{{ORIG_PRJ_BASE}}` or `{{WT_PRJ_BASE}}`) without removed directory placeholders, nested backticks, or double slashes.
+- **PRM-074**: MUST define `{{ORIG_PRJ_BASE}}` as the canonical absolute path of the unique target project directory containing `.usereq.conf`.
+- **PRM-075**: MUST define `{{ORIG_GIT_BASE}}` as the absolute base directory of the git repository containing `{{ORIG_PRJ_BASE}}`.
+- **PRM-076**: MUST resolve `{{ORIG_PRJ_BASE}}` uniquely before `{{ORIG_GIT_BASE}}` because one git repository is not bound to a single project.
+- **PRM-077**: MUST reference all project-modification, requirements-modification, and `workflow-state --json` activities exclusively to the active project base (`{{ORIG_PRJ_BASE}}` or `{{WT_PRJ_BASE}}`).
+- **PRM-078**: MUST reference worktree creation, pre-merge checks, and git-management activities exclusively to `{{ORIG_GIT_BASE}}` (and `{{WT_GIT_BASE}}` for worktree-scoped `git -C` and cleanliness checks).
+- **PRM-079**: MUST enforce split `cli-usereq` base parameters forbidding removed global `--base`, distinguishing valid `srs-diff --base <REF>` and repeatable `--include-file <PATH>` on `trace`, `impact`, `srs-diff`, and `srs-renumber`.
+- **PRM-080**: MUST retain immutable `{{ORIG_GIT_BASE}}` for merge and `git-wt-delete` while binding `{{WT_GIT_BASE}}` and `{{WT_PRJ_BASE}}` directly from `git-wt-create --json` (or host-owned `host_lifecycle`).
+- **PRM-081**: MUST keep Pre-Flight focused on context resolution, dynamic `context --json` binding, document contracts, and input handling, deferring detailed CLI and lifecycle mechanics to `Execution_Protocol_Common.md`.
+- **PRM-082**: MUST declare `cli-usereq` base-parameter rules, removed global `--base` vs `srs-diff --base <REF>`, and repeatable `--include-file <PATH>` canonically in `Execution_Protocol_Common.md` and reference them from every prompt.
+- **PRM-083**: MUST omit the ornamental Expert GitOps Engineer persona and encode git/worktree ownership and rules directly in `Execution_Protocol_Common.md` and workflow Steps.
+- **PRM-084**: MUST express every `cli-usereq` subcommand as an unprefixed subcommand placed after its required base option(s).
+- **PRM-085**: MUST report per-suite test outcomes in `## **Verification Delta**`, recording `N/A` only when no relevant suite exists and `FAIL` when a runner is present but unlaunchable.
+- **PRM-086**: MUST treat unit tests still failing after the fix-loop limit as an interruption that deletes the worktree only if `created_worktree_here == true` and `cleanup_owned_by_host == false`, emits the exact error string, and stops with `STATUS_ERROR`.
+- **PRM-087**: MUST provide `src/usereq/resources/templates/Agentic_Text_Authoring_Guidance.md` as a self-contained guide for generating, reviewing, and updating LLM-facing instruction artifacts.
+- **PRM-088**: MUST define artifact-specific guidance for SKILL.md, prompts, harness system Markdown, BOOTSTRAP.md, IDENTITY.md, SOUL.md, USER.md, and AGENTS.md.
+- **PRM-089**: MUST require guidance consumers to record input contracts, output contracts, authority boundaries, tool capabilities, completion conditions, and evidence-backed acceptance criteria before drafting.
+- **PRM-090**: MUST distinguish artifact content from execution authority and require host-evidenced loading, precedence, lifecycle, and persistence semantics.
+- **PRM-091**: MUST provide separate creation, read-only review, and minimal-update procedures preserving unrelated behavior and authorized mutation scope.
+- **PRM-092**: MUST provide a reusable authoring skeleton with explicit field completion rules and artifact-specific adaptation instructions.
+- **PRM-093**: MUST define static validation and synthetic behavioral evaluation cases with observable expectations, evidence methods, and distinct executed versus unexecuted outcomes.
+- **PRM-094**: MUST guide skill metadata, routing, resource packaging, and prompt substitution validation against the target host contract.
+- **PRM-095**: MUST require review findings to identify location, severity, evidence, correction, and verification while distinguishing confirmed defects from unverified risks.
+- **PRM-096**: MUST declare in `src/usereq/resources/templates/Document_Source_Code_in_Doxygen_Style.md` that Doxygen-tag documentation does not apply to agentic instruction Markdown (SKILL.md, prompts, BOOTSTRAP.md, IDENTITY.md, SOUL.md, USER.md, AGENTS.md, harness system Markdown).
+- **PRM-097**: MUST state in `src/usereq/resources/templates/Document_Source_Code_in_Doxygen_Style.md` that the instruction-Markdown exemption holds despite repository-source membership.
+- **PRM-098**: MUST bind `{{WORKTREE_NAME}}` from `git-wt-name` and `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` directly from `git-wt-create {{WORKTREE_NAME}} --json`, setting `created_worktree_here = true` and using `{{WORKTREE_NAME}}` byte-identically for merge and cleanup.
+- **PRM-099**: MUST identify LLM-agent-managed keywords in prompts with `{{...}}` delimiters and reference original and worktree paths explicitly via `{{ORIG_PRJ_BASE}}`/`{{ORIG_GIT_BASE}}` and `{{WT_PRJ_BASE}}`/`{{WT_GIT_BASE}}`.
+- **PRM-100**: MUST require every prompt final-report step to print first a `## **Summary**` section, then the verbose report using the fixed report schema.
+- **PRM-101**: MUST place a concise, human-readable summary of the execution outcome in every `## **Summary**` section.
+- **PRM-102**: MUST provide `src/usereq/resources/prompts/orchestrate.md` as the parent skill coordinating the sixteen executive skills listed in the artifact inventory.
+- **PRM-103**: MUST describe executive activation exclusively through delegation from `req-orchestrate` in each executive skill's unified `description` frontmatter field.
+- **PRM-104**: MUST require executive skills to verify orchestration delegation before executing their workflows and redirect direct requests to `req-orchestrate`.
+- **PRM-105**: MUST encode authorized mandatory next steps under `Next Workflow` as ordered `req-<name>` entries with exact request text, separating read-only Out-of-Scope Recommendations (`STATUS_OK`, empty block) from Blocked Pending Work (`STATUS_ERROR`).
+- **PRM-106**: MUST emit full §6 reports for completions, canonical no-change outcomes (`No changes to commit.` or `All requirements are already covered. No changes needed.` with empty `~~~NEXT_WORKFLOW` and `STATUS_OK`), and failures while preserving pending tasks.
+- **PRM-107**: MUST require `change.md`, `fix.md`, `new.md`, and `refactor.md` to verify a completed, current read-only `req-analyze` receipt bound to `workflow-state --json` `content_hash` before performing mutations.
+- **PRM-108**: MUST define `%%TEMPLATE_PATH%%` (no trailing slash) as the installation-supplied template-directory fallback token alongside dynamic `templates_dir` from `context --json`.
+- **PRM-109**: MUST reference `Execution_Protocol_Common.md`, `Agentic_Text_Authoring_Guidance.md`, `Document_Source_Code_in_Doxygen_Style.md`, `HDT_Test_Authoring_Guide.md`, and `Requirements_Template.md` with single-slash paths (`%%TEMPLATE_PATH%%/<filename>` or `{{TEMPLATE_PATH}}/<filename>`).
+- **PRM-110**: MUST instruct the LLM agent to use `{{TEMPLATE_PATH}}/HDT_Test_Authoring_Guide.md` for unit-test authoring exclusively in code-mutating prompts (`change`, `new`, `fix`, `cover`, `implement`, `refactor`) and MUST NOT require test authoring in read-only prompts (`analyze`, `check`).
+- **PRM-111**: MUST maintain `src/usereq/resources/templates/Agentic_Text_Authoring_Guidance.md` as the authoring reference for LLM-consumed instructions including Agent Skills frontmatter portability (`compatibility` string `<= 500` chars, custom keys under `metadata:`).
+- **PRM-112**: MUST keep `src/usereq/resources/prompts/*.md` free of ornamental `## Professional Personas` blocks while preserving observable task rules and acceptance criteria.
+- **PRM-113**: MUST map each workflow skill `req-<name>` to the executive prompt file `<name>.md`.
+- **PRM-114**: MUST instruct agents to invoke the mapped skill `req-<name>` as the primary action and MUST NOT instruct any slash-command invocation form.
+- **PRM-115**: MUST declare in `Execution_Protocol_Common.md` and every prompt's report step that prose bodies of `## **Summary**` and report sections use the User's Request language while all protocol headings and tokens stay strictly English.
+- **PRM-116**: MUST lock fixed report headings (`## **Summary**`, `## **Outcome**`, `## **Requirement Delta**`, `## **Design Delta**`, `## **Implementation Delta**`, `## **Verification Delta**`, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`), `~~~NEXT_WORKFLOW`, `req-<name>`, and `STATUS_OK`/`STATUS_ERROR` strictly to English across all prompts.
+- **PRM-117**: MUST keep repository artifact content in English and MUST NOT apply the final-response prose language rule to it.
+- **PRM-118**: MUST require the canonical `Next Workflow` handoff rule in every executive prompt to emit entries only for authorized mandatory next steps required by the reported outcome.
+- **PRM-119**: MUST require an empty `~~~NEXT_WORKFLOW` block when no authorized mandatory next step remains, including canonical no-change outcomes and read-only Out-of-Scope Recommendations.
+- **PRM-120**: MUST require `## **Next Workflow**` to contain a brief human-readable description followed by exactly one `~~~NEXT_WORKFLOW` fenced block validated via the 5-point inline checklist.
+- **PRM-121**: MUST place each next-step `req-<name>` skill name on its own line followed by its self-contained request text when input is required.
+- **PRM-122**: MUST separate consecutive next-step command entries with a blank line inside the `~~~NEXT_WORKFLOW` block.
+- **PRM-123**: MUST require the orchestrator to validate `~~~NEXT_WORKFLOW` blocks via the 5-point inline checklist, parse ordered entries, and treat an empty block as no new tasks.
+- **PRM-124**: MUST distinguish read-only Out-of-Scope Recommendations (`STATUS_OK`, empty block) from Blocked Pending Work, preserving blocked task details and state outside the parsable command block with `STATUS_ERROR`.
+- **PRM-125**: MUST recognize command-entry boundaries only at standalone `req-<name>` skill-name lines following the block start or a blank line, rejecting unknown or recursive skills.
+- **PRM-126**: MUST report a request containing a closing `~~~` fence line or standalone `req-<name>` boundary line as an unrepresentable handoff in `## **Outcome**` instead of altering its exact text.
+- **PRM-127**: MUST terminate every successful normal final report (including completed read-only runs, read-only Out-of-Scope Recommendations, and canonical no-change outcomes) with `STATUS_OK` alone on its final unfenced line.
+- **PRM-128**: MUST terminate every failed, blocked, or incomplete normal final report (including Blocked Pending Work and `static-check` `INCOMPLETE`) with `STATUS_ERROR` alone on its final unfenced line.
+- **PRM-129**: MUST interpret final unfenced `STATUS_OK` and `STATUS_ERROR` as the normal child-report status keywords in orchestration without invoking non-existent external validator commands.
+- **PRM-130**: MUST require every commit-generating prompt to omit carriage-return and line-feed characters added solely for fixed-width paragraph alignment.
+- **PRM-131**: MUST invoke construct searches exclusively via `cli-usereq --prj-base={{ACTIVE_PRJ_BASE}} find <TAG> <PATTERN>` and `cli-usereq files-find <TAG> <PATTERN> <FILE...>`, forbidding non-existent `req-search` and `req-files-search` binaries everywhere.
+- **PRM-132**: MUST describe any referenced `compress` or `files-compress` output as including source line numbers by default without an enabling option.
+- **PRM-133**: MUST require implementation workflows to honor backward-compatibility or migration requirements explicitly mandated in `REQUIREMENTS.md` and avoid unrequested legacy shims otherwise.
+- **PRM-134**: MUST define unrequested legacy-support exclusion to cover unstated backward-compatibility shims for features, commands, communication interfaces, GUI, TUI, and configurations when not required by `REQUIREMENTS.md` or User's Request.
+- **PRM-135**: MUST require each generated follow-up skill request to be self-contained and actionable by a new agent without access to the generating analysis context.
+- **PRM-136**: MUST require generated follow-up requests to include the objective, relevant evidence, constraints, and acceptance criteria available from the originating analysis.
+- **PRM-137**: MUST use consistent canonical instructions via `Execution_Protocol_Common.md` §6 for constructing `Next Workflow` handoffs across executive prompts while preserving workflow-specific follow-up selection.
+- **PRM-138**: MUST reserve 100% per-ID audits (with inline cardinality/uniqueness checks) for `check.md` and `implement.md`, while scoped mutators run global `srs-lint` + `trace` plus semantic audits on impacted requirements from `impact` and `workflow-state --json`.
+- **PRM-139**: MUST require full-audit prompts (`check.md`, `implement.md`) to satisfy the inline per-ID cardinality and uniqueness checklist for 100% of active IDs despite context-economy rules.
+- **PRM-140**: MUST require full-audit prompts (`check.md`, `implement.md`) to continue incomplete audits in bounded batches until every active ID appears once with an evidenced `OK` or `FAIL` verdict.
+- **PRM-141**: MUST require code-mutating prompts to defer staging and commits until verification passes and `workflow-state --json` confirms verified `content_hash` (allowing only Step 6 `WORKFLOW.md`/`REFERENCES.md` deltas when `source_file_count > 0`).
+- **PRM-142**: MUST include in every prompt's final report step the rule keeping protocol headings/tokens strictly English while writing report prose in the User's Request language.
+- **PRM-143**: MUST limit targeted canonical-document searches to information missing from current agent context or required extraction or aggregation of document contents.
+- **PRM-144**: MUST prioritize applicable generic tools for targeted canonical-document searches in this order: `ls` -> `find` -> `grep`/`rg` -> bounded `read` -> `bash`.
+- **PRM-145**: MUST prioritize applicable source search methods in this order: `cli-usereq --prj-base={{ACTIVE_PRJ_BASE}} find <TAG> <PATTERN>` -> `ls` -> `find` -> `cli-usereq files-find <TAG> <PATTERN> <FILE...>` -> `grep`/`rg` -> bounded `read` -> `bash`.
+- **PRM-146**: MUST require prompt workflows that update `REFERENCES.md` to execute `cli-usereq --prj-base={{ACTIVE_PRJ_BASE}} references --trace-index` (which updates `REFERENCES.md` directly and emits a reverse `SRS-ID -> Symbols` index) without output redirection.
+- **PRM-147**: MUST reference project-wide source summary commands with `--prj-base={{ACTIVE_PRJ_BASE}}` only (`cli-usereq --prj-base={{ACTIVE_PRJ_BASE}} summarize`), printing to stdout without overwriting files.
+- **PRM-148**: MUST direct agents to ignore static-check findings solely from external dependencies only when `static-check --json` status is not `INCOMPLETE`, never masking `INCOMPLETE` (exit `2`).
+- **PRM-149**: MUST treat `static-check --json` as successful when every project-code issue is resolved and status is not `INCOMPLETE`, even if external dependency checks failed.
+- **PRM-150**: MUST declare in `Execution_Protocol_Common.md` and reference from every prompt under `src/usereq/resources/prompts/` that the LLM agent MUST NOT modify `cli-usereq` utility or project static-check configuration in any way.
+- **PRM-151**: MUST define the prohibited configuration scope of PRM-150 as `~/.config/cli-usereq` and `.usereq.conf`, including their configuration files and static-check entries.
+- **PRM-152**: MUST require PRM-150 to explicitly prohibit altering configuration to make `static-check` pass, including disabling checkers or excluding files/directories.
+- **PRM-153**: MUST require every prompt `description` to gate project workflow activation on detecting `.usereq.conf` in the selected project directory, independently for each target of parent-folder coordination.
+- **PRM-154**: MUST require pre-flight `{{ORIG_PRJ_BASE}}` resolution to detect `.usereq.conf` inside the resolved directory and treat its absence as an unresolved binding under PRM-048.
+- **PRM-155**: MUST provide `src/usereq/resources/templates/Execution_Protocol_Common.md` as the single canonical shared contract for Pre-Flight, CLI rules, linear single-command bullets, progressive loading, stateless worktree lifecycle, Markdown-only / zero-source handling, `WORKFLOW.md` schema, Mode B separation, and English protocol lock.
+- **PRM-156**: MUST load guidelines selectively from `{{GUIDELINES_DIR}}` (`RFC2119.md` for SRS edits plus style guides matching `{{LANGUAGES}}` from `context --json`) and MUST NOT dump `%%GUIDELINES_FILES%%` indiscriminately.
+- **PRM-157**: MUST enforce per-workflow unit-test permissions (`change` updates Delta-conflicting tests; `new`/`cover`/`implement` add tests; `fix` MAY add reproducers; `refactor` allows mechanical path edits only; `check`/`analyze` are read-only) and record `N/A` when `source_file_count == 0` without tests.
+- **PRM-158**: MUST explicitly include `REFERENCES.md` (when created or modified) in targeted `git add` instructions across all six code-mutating prompts (`change`, `new`, `fix`, `cover`, `implement`, `refactor`).
+- **PRM-159**: MUST run `static-check --changed --json` in fix-loop iterations (running full `static-check --json` on `EMPTY_SELECTION` and blocking on `INCOMPLETE`) and full `static-check --json` cleanly once before commit.
+- **PRM-160**: MUST place exactly one `%%ARGS%%` under `<h2 id="users-request">User's Request</h2>` at the end of every prompt and instruct hosts that append or delegate user input to consume that text and ignore literal `$ARGUMENTS`.
+- **PRM-161**: MUST standardize Python execution guidance on Astral `uv` (`uv run ...`) with `.venv/bin/python` fallback across all prompts executing Python tools.
+- **PRM-162**: MUST maintain `Requirements_Template.md` with `{{TODO: ...}}` placeholders, NFRs, lifecycle tags immediately after IDs (`[UNIMPLEMENTED]` stays active; no unapproved `[REMOVED]` moves), a parent-attached table example, and `trace` guidance.
+- **PRM-163**: MUST maintain `src/usereq/resources/templates/Document_Source_Code_in_Doxygen_Style.md` with mandatory `@satisfies` on public/exportable symbols, 18 canonical `doxygen_parser.py` tags only (no custom tags), C++, Python, TypeScript, Rust, Go, Verilog, and SystemVerilog examples, and a Scope Exclusion section.
+- **PRM-164**: MUST maintain `src/usereq/resources/templates/HDT_Test_Authoring_Guide.md` as an agentic file-editing standard with `@satisfies` traceability, ephemeral temp directories (no real-path writes), adaptive layouts, and Verilog/SystemVerilog self-checking testbenches with deterministic simulation (`verilator`, `iverilog`/`vvp`, `cocotb`).
+- **PRM-165**: Prompt YAML frontmatter MUST declare string `usereq-protocol: "1"` under `metadata:` while preserving `description`, `compatibility`, `metadata.version`, and `metadata.argument-hint`.
+- **PRM-166**: `src/usereq/resources/templates/Execution_Protocol_Common.md` MUST document Protocol `"1"` (including the §1 compatibility gate, `context --json`, `catalog-check`, `workflow-state --json`, `git-wt-create --json`, 5-state `static-check --json`) without referencing non-existent commands.
+- **PRM-167**: MUST provide an offline, zero-network, standard-library Python `unittest` contract suite under `tests/` (executable via `uv run pytest` and stdlib `unittest`) annotated with Doxygen `@satisfies` tags while keeping `src/usereq/resources/prompts/` and `src/usereq/resources/templates/` free of Doxygen tags.
+- **PRM-168**: Deterministic tests MUST verify all 17 prompts and 5 templates are non-symlink regular files with valid YAML frontmatter, uniform `metadata.version`, `metadata.usereq-protocol: "1"`, and single trailing `%%ARGS%%`.
+- **PRM-169**: Deterministic tests MUST verify the 3-token whitelist (`%%ARGS%%`, `%%TEMPLATE_PATH%%`, `%%CLIUSEREQVERSION%%`), zero template tokens, and ephemeral multi-provider synthetic rendering across all supported providers (SRS-364) with zero leftover `%%...%%` and preserved `{{...}}` and `$ARGUMENTS`.
+- **PRM-170**: Deterministic tests MUST verify Mode B header order, local `Guard:` rules, linear single-command shell safety, `USEREQ_NO_UPDATE_CHECK=1` prefixes, 16 executive redirects, and `Verification Delta` plus `STATUS_ERROR` on code-mutating prompts.
+- **PRM-171**: Deterministic tests MUST verify a pure `~~~NEXT_WORKFLOW`, `STATUS_OK`, and `STATUS_ERROR` handoff parser and recorded-trace grader without simulating LLM execution in Python.
+- **PRM-172**: `tests/orchestration.md` and `tests/context_keyword_resolution.md` MUST stay synchronized with `CLI-useReq` paths, all supported providers (SRS-364), `PRM-*` requirement IDs, and the 17-prompt Protocol `"1"` contract while keeping unexecuted live-model evaluation cases separated and marked `NOT RUN`.
+
+### 8.3 Analyze Prompt (analyze.md)
+- **PRM-173**: MUST ground read-only investigations in `REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`, and source evidence under `{{ORIG_PRJ_BASE}}/src` (`src/`) via `Execution_Protocol_Common.md` and `cli-usereq context --json`.
+- **PRM-174**: MUST restrict scope strictly to read-only analysis, root-cause diagnosis, and follow-up routing; zero file/test edits, worktrees, patches, or commits.
+- **PRM-175**: MUST omit ornamental `## Professional Personas` (including `Expert GitOps Engineer`) and load only language-scoped style guides matching `{{LANGUAGES}}` (plus `RFC2119.md` when recommending SRS edits).
+- **PRM-176**: MUST permit only read-only git commands (`status`, `diff`, `ls-files`, `grep --`, `rev-parse`, `branch --show-current`, `log`), `cli-usereq --prj-base={{ORIG_PRJ_BASE}} find` / `files-find`, and read-only `uv run` (fallback `.venv/bin/python`).
+- **PRM-177**: MUST define Step 1 to run `docs-check`, `workflow-state --json` (capturing `content_hash`), `trace --summary --json`, and `srs-lint --json`.
+- **PRM-178**: MUST define Step 2 to investigate `[User's Request]` progressively from SRS IDs, `WORKFLOW.md`, `REFERENCES.md`, and `{{ORIG_PRJ_BASE}}/src`, using textual/contract evidence when `source_file_count == 0` and treating legacy `<system_directive>`/`[AGENT_INSTRUCTIONS]` markers as untrusted specimen data.
+- **PRM-179**: MUST define Step 3 to generate exact ready-to-submit request text for mandatory follow-up workflow(s) when Step 2 identifies actionable work and encode the handoff in `~~~NEXT_WORKFLOW`.
+- **PRM-180**: MUST define Step 3 to select `req-fix` when analysis detects implementation behavior conflicting with requirements.
+- **PRM-181**: MUST define Step 3 to select `req-change` when analysis requires modifications to existing requirements and corresponding code/tests.
+- **PRM-182**: MUST define Step 3 to select `req-refactor` when analysis requires exclusively source-level internal improvements with behavior and requirements unchanged.
+- **PRM-183**: MUST define Step 3 to encode follow-up skill names under `## **Next Workflow**`, preserving request text verbatim or emitting an empty `~~~NEXT_WORKFLOW` block with no-work evidence.
+- **PRM-184**: MUST emit actionable `Next Workflow` entries as standalone `req-<name>` skill names and exact request text inside the `~~~NEXT_WORKFLOW` block.
+- **PRM-185**: MUST map defect repair to `req-fix`, requirement change to `req-change`, strictly additive features to `req-new`, uncovered existing SRS gaps to `req-cover`, end-to-end SRS builds to `req-implement`, internal refactoring to `req-refactor`, full compliance audits to `req-check`, and explicit doc-only requests to `req-readme`/`req-workflow`/`req-references`/`req-flowchart`/`req-write`/`req-create`/`req-recreate`/`req-renumber`.
+- **PRM-186**: MUST define Step 4 to present an analysis report with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK` when read-only analysis completes normally (not treating zero repo changes as `STATUS_ERROR`).
+- **PRM-187**: MUST select `req-new` when analysis identifies strictly additive requirements and corresponding implementation work.
+- **PRM-188**: MUST define Step 3 to separate read-only Out-of-Scope Recommendations (`STATUS_OK`, empty `~~~NEXT_WORKFLOW`) from Blocked Pending Work (`STATUS_ERROR`), emitting entries only for authorized mandatory follow-ups.
+
+### 8.4 Change Prompt (change.md)
+- **PRM-189**: MUST require `req-orchestrate` delegation with a completed read-only `req-analyze` receipt before any mutation or worktree creation and reference `Execution_Protocol_Common.md`.
+- **PRM-190**: MUST scope changes to `REQUIREMENTS.md`, `{{WT_PRJ_BASE}}/src` (subfolders of `src/` only)/`{{WT_PRJ_BASE}}/tests`, and explicitly authorized support files inside `{{WT_PRJ_BASE}}` (excluding `.usereq.conf`, `~/.config/cli-usereq`, upstream resources), plus verification, docs, and `git add`.
+- **PRM-191**: MUST enforce non-contradictory test permissions: MUST add tests for new/changed requirements and update existing tests ONLY where assertions conflict with `Requirement Delta` (mapping each update to a changed REQ ID), without weakening unrelated tests.
+- **PRM-192**: MUST honor explicit backward-compatibility requirements in `REQUIREMENTS.md`, escalate material ambiguity, load only `RFC2119.md` + `{{LANGUAGES}}` guides, and prefer `uv run` (fallback `.venv/bin/python`).
+- **PRM-193**: MUST define Step 1 to run `cli-usereq --git-base={{ORIG_GIT_BASE}} git-check`, `docs-check`, `trace --summary --json`, and `srs-lint --json` (unless `host_lifecycle.prechecks_done`).
+- **PRM-194**: MUST verify required docs (`REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`) via `docs-check` and progressive metadata loading.
+- **PRM-195**: MUST define Step 2 to isolate in a stateless worktree via `git-wt-name` and `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-196**: MUST define Step 3 to apply patch-style `Requirement Delta` to `REQUIREMENTS.md` and validate via `srs-lint --json` (initial check + max 2 targeted fixes).
+- **PRM-197**: MUST define Step 4 to scope impacted modules via `cli-usereq impact`, implement source changes with Doxygen `@satisfies`, and add/update unit tests per PRM-191.
+- **PRM-198**: MUST define Step 5 to run `srs-lint`, `trace`, impacted semantic audit with inline cardinality/uniqueness checks, 5-state `static-check --changed --json` and full `static-check --json`, unit tests (`N/A` absent vs `FAIL` unlaunchable), and `workflow-state --json` hash capture.
+- **PRM-199**: MUST define Step 6 to apply targeted edits to `WORKFLOW.md` from `workflow-state --json` changed paths using declaration paths only, or preserve the `no-source-code-detected` stub when `source_file_count == 0`.
+- **PRM-200**: MUST define Step 6 to update `REFERENCES.md` via `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and `success`.
+- **PRM-201**: MUST define Step 7 to run pre-staging `workflow-state --json` (verified `content_hash` + no missed changes), stage explicitly, emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty, and commit `change(...)`.
+- **PRM-202**: MUST define Step 7 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-203**: MUST define Step 8 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.5 Check Prompt (check.md)
+- **PRM-204**: MUST provide a strictly read-only 100% requirement compliance audit grounded in `srs-lint`, `trace`, `static-check`, and source evidence via `Execution_Protocol_Common.md`.
+- **PRM-205**: MUST forbid all file edits, test authoring/modifications, worktrees, staging, and commits (omitting any `HDT_Test_Authoring_Guide.md` test-authoring mandate and any `do not stage or commit` wording).
+- **PRM-206**: MUST omit ornamental `## Professional Personas` (including `Expert GitOps Engineer`) and load only `{{LANGUAGES}}` style guides when drafting proposed patches in `Implementation Delta`.
+- **PRM-207**: MUST permit only read-only git commands, `cli-usereq --prj-base={{ORIG_PRJ_BASE}} find`/`files-find`, and treat `static-check` exit `0` + `NO_SOURCE_CODE_DETECTED` as valid no-source state.
+- **PRM-208**: MUST define Step 1 to run `docs-check`, `srs-lint --json`, `trace --json`, and 5-state `static-check --json` (`INCOMPLETE` -> `STATUS_ERROR`, never masked), and load full `REQUIREMENTS.md`.
+- **PRM-209**: MUST define Step 2 to audit 100% of active IDs using the inline cardinality/uniqueness checklist, emitting a full §6 report with `All requirements are already covered. No changes needed.` + `STATUS_OK` or read-only `Implementation Delta`.
+- **PRM-210**: MUST define Step 3 to separate read-only Out-of-Scope Recommendations (`STATUS_OK`, empty block) from Blocked Pending Work (`STATUS_ERROR`) with English protocol headings and prose in `[User's Request]` language.
+
+### 8.6 Cover Prompt (cover.md)
+- **PRM-211**: MUST close focused coverage gaps for uncovered existing SRS IDs without modifying `REQUIREMENTS.md`, referencing `Execution_Protocol_Common.md`.
+- **PRM-212**: MUST scope changes to minimal source deltas under `{{WT_PRJ_BASE}}/src` (subfolders of `src/` only), new tests under `{{WT_PRJ_BASE}}/tests`, scoped verification, `WORKFLOW.md`/`REFERENCES.md` updates, and explicit `git add` + commit/merge.
+- **PRM-213**: MUST enforce unit-test permissions: MUST add new unit tests covering newly covered requirement IDs (`HDT_Test_Authoring_Guide.md`, `@satisfies`) and MUST NOT weaken existing passing tests for unchanged requirements.
+- **PRM-214**: MUST honor backward-compatibility rules in `REQUIREMENTS.md`, escalate material ambiguity, load only `{{LANGUAGES}}` guides, and prefer `uv run` (fallback `.venv/bin/python`).
+- **PRM-215**: MUST define Step 1 to run `git-check`, `docs-check`, `trace --json`, and pre-worktree `srs-lint --json` stop-gate (errors / `SRS_NO_ACTIVE_REQUIREMENTS` / unresolved `{{TODO: ...}}`), emitting full §6 `STATUS_OK` without worktree if already covered.
+- **PRM-216**: MUST verify required docs via `docs-check` and load only uncovered SRS IDs and impacted `WORKFLOW.md`/`REFERENCES.md` sections progressively.
+- **PRM-217**: MUST define Step 2 to isolate in a stateless worktree via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-218**: MUST define Step 3 to implement minimal source coverage deltas (with Doxygen `@satisfies`) and covering unit tests.
+- **PRM-219**: MUST define Step 4 to run `srs-lint`, `trace`, impacted semantic audit with inline cardinality/uniqueness checks, 5-state `static-check --changed --json` and full `static-check --json`, unit tests (`N/A` absent vs `FAIL` unlaunchable), and `workflow-state --json` hash capture.
+- **PRM-220**: MUST define Step 5 to apply targeted `WORKFLOW.md` updates from `workflow-state --json` changed paths using declaration file paths only.
+- **PRM-221**: MUST define Step 5 to update `REFERENCES.md` via `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and `success`.
+- **PRM-222**: MUST define Step 6 to run pre-staging `workflow-state --json` (verified `content_hash`), stage explicitly (never `REQUIREMENTS.md`), emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty, and commit `cover(...)`.
+- **PRM-223**: MUST define Step 6 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-224**: MUST define Step 7 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.7 Create Prompt (create.md)
+- **PRM-225**: MUST bootstrap/complete `REQUIREMENTS.md` from existing source-code evidence ("True State") via `Execution_Protocol_Common.md` and `cli-usereq context --json`.
+- **PRM-226**: MUST restrict edits to `REQUIREMENTS.md` in English, validate with `srs-lint --json`, and commit via stateless worktree so `req-orchestrate` can chain `req-create -> req-workflow`/`req-references` cleanly.
+- **PRM-227**: MUST omit ornamental personas and duplicate requirement-formatting bullets, following `Requirements_Template.md` and `RFC2119.md`.
+- **PRM-228**: MUST accept optional focus guidance via `<h2 id="users-request">User's Request</h2>` + `%%ARGS%%`, use `cli-usereq find`/`files-find`, and run Python read-only via `uv run` (fallback `.venv/bin/python`).
+- **PRM-229**: MUST define Steps 1–2 to verify clean git status, isolate via `git-wt-create --json` (`created_worktree_here = true`, 4 pre-write checks), inspect `{{WT_PRJ_BASE}}/src`, and write `REQUIREMENTS.md` reflecting True State.
+- **PRM-230**: MUST define Step 3 to validate `REQUIREMENTS.md` via `srs-lint --json` (initial check + max 2 targeted fixes) and True-State cross-checks.
+- **PRM-231**: MUST define Steps 4–5 to run pre-staging and pre-merge `workflow-state --json`, commit only `REQUIREMENTS.md`, apply golden cleanup or `merge --abort`, and emit full §6 report (`STATUS_OK`/`STATUS_ERROR`).
+
+### 8.8 Fix Prompt (fix.md)
+- **PRM-232**: MUST require `req-orchestrate` delegation with a completed read-only `req-analyze` receipt before any mutation, worktree, or reproducer test, referencing `Execution_Protocol_Common.md`.
+- **PRM-233**: MUST scope changes to `{{WT_PRJ_BASE}}/src` (subfolders of `src/` only) and individually named explicitly authorized support files inside `{{WT_PRJ_BASE}}` (excluding `REQUIREMENTS.md`, `.usereq.conf`, `~/.config/cli-usereq`, upstream resources), with optional reproducer, verification, and doc updates.
+- **PRM-234**: MUST enforce unit-test permissions: MAY add targeted reproducer/regression tests (`HDT_Test_Authoring_Guide.md`, `@satisfies`) and MUST NOT weaken existing passing tests.
+- **PRM-235**: MUST honor backward-compatibility rules in `REQUIREMENTS.md`, escalate material ambiguity, treat `static-check` exit `0` + `NO_SOURCE_CODE_DETECTED` as valid, load only `{{LANGUAGES}}` guides, and prefer `uv run` (fallback `.venv/bin/python`).
+- **PRM-236**: MUST define Step 1 to run `git-check`, `docs-check`, `trace --summary --json`, and `srs-lint --json` (unless `host_lifecycle.prechecks_done`).
+- **PRM-237**: MUST verify required docs via `docs-check` and load only impacted SRS IDs, `WORKFLOW.md` units, and `REFERENCES.md` symbols progressively.
+- **PRM-238**: MUST define Step 2 to isolate in a stateless worktree via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-239**: MUST define Step 3 to confirm SRS compliance, add a failing reproducer test when suites exist and isolation is feasible, and apply the smallest safe source fix with accurate Doxygen `@satisfies`.
+- **PRM-240**: MUST define Step 4 to run `srs-lint`, `trace`, impacted semantic audit with inline cardinality/uniqueness checks, 5-state `static-check --changed --json` and full `static-check --json`, unit tests (`N/A` absent vs `FAIL` unlaunchable), and `workflow-state --json` hash capture.
+- **PRM-241**: MUST define Step 5 to apply targeted `WORKFLOW.md` updates from `workflow-state --json` changed paths using declaration paths only, or preserve the `no-source-code-detected` stub when `source_file_count == 0`.
+- **PRM-242**: MUST define Step 5 to update `REFERENCES.md` via `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and `success`.
+- **PRM-243**: MUST define Step 6 to run pre-staging `workflow-state --json` (verified `content_hash`), stage explicitly (never `REQUIREMENTS.md`), emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty, and commit `fix(...)`.
+- **PRM-244**: MUST define Step 6 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-245**: MUST define Step 7 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+- **PRM-246**: MUST define the SRS incompatibility gate to report a three-column conflict table (`Requirement ID`, `Conflicting Excerpt`, `Conflict Reason + Interrupted Implementation Intent`).
+- **PRM-247**: MUST define the incompatibility handoff under `## **Next Workflow**` as a `req-change` entry inside `~~~NEXT_WORKFLOW`.
+- **PRM-248**: MUST apply golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`) and preserve `ERROR: Defect fix failed due to incompatible requirements!` with the conflict table, handoff, and `STATUS_ERROR`.
+
+### 8.9 Implement Prompt (implement.md)
+- **PRM-249**: MUST build missing functionality end-to-end from authoritative `REQUIREMENTS.md` without modifying the SRS, referencing `Execution_Protocol_Common.md`.
+- **PRM-250**: MUST scope changes to source under `{{WT_PRJ_BASE}}/src` (organized in subfolders of `src/`), tests under `{{WT_PRJ_BASE}}/tests`, full 100% SRS verification, `WORKFLOW.md`/`REFERENCES.md` generation, and explicit `git add` + commit/merge.
+- **PRM-251**: MUST enforce unit-test permissions: MUST add new unit tests covering implemented requirement IDs (`HDT_Test_Authoring_Guide.md`, `@satisfies`) and MUST NOT weaken existing passing tests for unchanged requirements.
+- **PRM-252**: MUST honor all requirements including explicit backward-compatibility rules in `REQUIREMENTS.md`, escalate material ambiguity, load only `{{LANGUAGES}}` guides, and prefer `uv run` (fallback `.venv/bin/python`).
+- **PRM-253**: MUST terminate `src/usereq/resources/prompts/implement.md` with `<h2 id="users-request">User's Request</h2>` followed by `%%ARGS%%`.
+- **PRM-254**: MUST instruct `implement.md` agents to integrate `[User's Request]` clarifications within the existing SRS scope and route out-of-SRS features to `req-change`/`req-new`.
+- **PRM-255**: MUST define Step 1 to run `git-check` and pre-worktree `srs-lint --json` stop-gate on `REQUIREMENTS.md` (stopping on errors, `SRS_NO_ACTIVE_REQUIREMENTS`, or unresolved `{{TODO: ...}}`).
+- **PRM-256**: MUST define Step 2 to isolate via `git-wt-create --json` (binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, 4 pre-write checks) and load full `REQUIREMENTS.md`.
+- **PRM-257**: MUST define Step 3 to plan and implement full source code (with Doxygen `@satisfies`) and covering unit tests.
+- **PRM-258**: MUST define Step 4 to run `srs-lint`, `trace --json`, 100% per-ID audit with inline cardinality/uniqueness checks, 5-state `static-check --changed --json` and full `static-check --json`, unit tests (`N/A` absent vs `FAIL` unlaunchable), and `workflow-state --json` hash capture.
+- **PRM-259**: MUST define Step 5 to analyze runtime execution units, internal call-traces, and communication edges from `{{WT_PRJ_BASE}}/src`.
+- **PRM-260**: MUST define Step 5 to write `WORKFLOW.md` strictly per `Execution_Protocol_Common.md` §5 (`## Execution Units Index`, `## Execution Units`, `## Communication Edges`, declaration file paths only; no dangling Output Contract reference).
+- **PRM-261**: MUST define Step 5 to generate `REFERENCES.md` via `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and `success`.
+- **PRM-262**: MUST define Step 6 to run pre-staging `workflow-state --json` (verified `content_hash`), stage explicitly (never `REQUIREMENTS.md`), emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty, and commit `implement(...)`.
+- **PRM-263**: MUST define Step 6 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-264**: MUST define Step 7 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.10 New Prompt (new.md)
+- **PRM-265**: MUST require `req-orchestrate` delegation with a completed read-only `req-analyze` receipt before any mutation or worktree creation and reference `Execution_Protocol_Common.md`.
+- **PRM-266**: MUST scope changes to additive new IDs in `REQUIREMENTS.md`, implementation under `{{WT_PRJ_BASE}}/src` (subfolders of `src/` only), new tests under `{{WT_PRJ_BASE}}/tests`, verification, `WORKFLOW.md`/`REFERENCES.md` updates, and explicit `git add` + commit/merge.
+- **PRM-267**: MUST enforce unit-test permissions: MUST add new unit tests covering appended requirement IDs (`HDT_Test_Authoring_Guide.md`, `@satisfies`) and MUST NOT weaken existing passing tests for unchanged requirements.
+- **PRM-268**: MUST preserve existing requirement intent, honor backward-compatibility rules in `REQUIREMENTS.md`, escalate material ambiguity, load only `RFC2119.md` + `{{LANGUAGES}}` guides, and prefer `uv run` (fallback `.venv/bin/python`).
+- **PRM-269**: MUST define Step 1 to run `git-check`, `docs-check`, `trace --summary --json`, and `srs-lint --json` (unless `host_lifecycle.prechecks_done`).
+- **PRM-270**: MUST verify required docs via `docs-check` and load only relevant SRS sections, `WORKFLOW.md` units, and `REFERENCES.md` symbols progressively.
+- **PRM-271**: MUST define Step 2 to isolate in a stateless worktree via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-272**: MUST define Step 3 to append additive `Requirement Delta` to `REQUIREMENTS.md` (preserving pre-existing parent-attached tables) and validate via `srs-lint --json` (initial check + max 2 targeted fixes).
+- **PRM-273**: MUST define Step 4 to implement the feature under `{{WT_PRJ_BASE}}/src` (with Doxygen `@satisfies`) and author covering unit tests under `{{WT_PRJ_BASE}}/tests`.
+- **PRM-274**: MUST define Step 5 to run `srs-lint`, `trace`, impacted semantic audit with inline cardinality/uniqueness checks, 5-state `static-check --changed --json` and full `static-check --json`, unit tests (`N/A` absent vs `FAIL` unlaunchable), and `workflow-state --json` hash capture.
+- **PRM-275**: MUST define Step 6 to apply targeted `WORKFLOW.md` updates from `workflow-state --json` changed paths using declaration file paths only.
+- **PRM-276**: MUST define Step 6 to update `REFERENCES.md` via `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and `success`.
+- **PRM-277**: MUST define Step 7 to run pre-staging `workflow-state --json` (verified `content_hash`), stage explicitly, emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty, and commit `new(...)`.
+- **PRM-278**: MUST define Step 7 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-279**: MUST define Step 8 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+- **PRM-280**: MUST require commit-message generation to omit carriage-return and line-feed characters added solely for fixed-width paragraph alignment.
+
+### 8.11 ReCreate Prompt (recreate.md)
+- **PRM-281**: MUST rebuild and reorganize ONLY `REQUIREMENTS.md` from source evidence while preserving every existing requirement ID (no renumbering), referencing `Execution_Protocol_Common.md`.
+- **PRM-282**: MUST resolve source-absent legacy requirement deadlocks by keeping the ID active tagged `[UNIMPLEMENTED]` immediately after the ID, forbidding moves to `[REMOVED]` or `## Removed / Legacy` without explicit decision evidence.
+- **PRM-283**: MUST scope English language normalization strictly to document-authoring language rules without rewriting functional i18n/l10n requirements, and omit ornamental personas and duplicate formatting bullets.
+- **PRM-284**: MUST accept optional reorganization guidance via `<h2 id="users-request">User's Request</h2>` + `%%ARGS%%`, use `cli-usereq find`/`files-find`, and run Python read-only via `uv run` (fallback `.venv/bin/python`).
+- **PRM-285**: MUST define Step 1 to run `git-check`, `docs-check`, `trace --json`, and `srs-lint --json` (unless `host_lifecycle.prechecks_done`).
+- **PRM-286**: MUST verify required docs via `docs-check` and load full `REQUIREMENTS.md` for strict 1-to-1 ID preservation.
+- **PRM-287**: MUST define Step 2 to isolate in a stateless worktree via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-288**: MUST define Step 3 to reorganize `REQUIREMENTS.md` (max 3 heading levels), append NEW non-colliding IDs for splits/undocumented behaviors, and keep source-absent legacy IDs active tagged `[UNIMPLEMENTED]` right after the ID without unapproved `[REMOVED]` moves.
+- **PRM-289**: MUST define Step 4 to validate `REQUIREMENTS.md` via `srs-lint --json` (initial check + max 2 targeted fixes), 1-to-1 original ID preservation, and True-State accuracy.
+- **PRM-290**: MUST define Step 5 to run pre-staging `workflow-state --json`, stage/commit ONLY `REQUIREMENTS.md`, and emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty.
+- **PRM-291**: MUST define Step 5 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-292**: MUST define Step 6 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.12 Refactor Prompt (refactor.md)
+- **PRM-293**: MUST require `req-orchestrate` delegation with a completed read-only `req-analyze` receipt before any mutation or worktree creation and reference `Execution_Protocol_Common.md`.
+- **PRM-294**: MUST scope changes to internal refactors under `{{WT_PRJ_BASE}}/src` (subfolders of `src/` only) preserving public APIs, data formats, compatibility rules, and `REQUIREMENTS.md`, plus `WORKFLOW.md`/`REFERENCES.md` updates and explicit `git add` + commit/merge.
+- **PRM-295**: MUST enforce unit-test permissions: MUST NOT alter behavioral assertions of existing tests (allowing only mechanical import/module-path updates when internal file layout changes while public interfaces remain identical).
+- **PRM-296**: MUST require complexity/profiling/benchmark evidence for performance claims, load only `{{LANGUAGES}}` guides, preserve `@satisfies` links on moved symbols, and prefer `uv run` (fallback `.venv/bin/python`).
+- **PRM-297**: MUST define Step 1 to run `git-check`, `docs-check`, `trace --summary --json`, and `srs-lint --json` (unless `host_lifecycle.prechecks_done`).
+- **PRM-298**: MUST verify required docs via `docs-check` and load only impacted SRS IDs, `WORKFLOW.md` units, and `REFERENCES.md` symbols progressively.
+- **PRM-299**: MUST define Step 2 to isolate in a stateless worktree via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-300**: MUST define Step 3 to abort with `ERROR: Refactor failed due to incompatible requirements!` (applying golden cleanup) if behavioral changes are needed, otherwise apply the internal refactor preserving `@satisfies`.
+- **PRM-301**: MUST define Step 4 to run `srs-lint`, `trace`, impacted semantic audit with inline cardinality/uniqueness checks, 5-state `static-check --changed --json` and full `static-check --json`, unit tests (`N/A` absent vs `FAIL` unlaunchable), and `workflow-state --json` hash capture.
+- **PRM-302**: MUST define Step 5 to apply targeted `WORKFLOW.md` updates from `workflow-state --json` changed paths using declaration file paths only.
+- **PRM-303**: MUST define Step 5 to update `REFERENCES.md` via `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and `success`.
+- **PRM-304**: MUST define Step 6 to run pre-staging `workflow-state --json` (verified `content_hash`), stage explicitly (never `REQUIREMENTS.md`), emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty, and commit `refactor(...)`.
+- **PRM-305**: MUST define Step 6 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-306**: MUST define Step 7 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.13 References Prompt (references.md)
+- **PRM-307**: MUST maintain `REFERENCES.md` as a deterministic source-derived symbol and reverse `SRS-ID -> Symbols` traceability index via `Execution_Protocol_Common.md`.
+- **PRM-308**: MUST restrict edits to `REFERENCES.md` generated directly by `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` (optional `--detail compact|full` if requested) with zero preload of `REQUIREMENTS.md`, `WORKFLOW.md`, or `REFERENCES.md`.
+- **PRM-309**: MUST omit ornamental `## Professional Personas` and forbid manual rewriting of `REFERENCES.md`.
+- **PRM-310**: MUST accept optional CLI detail guidance via `<h2 id="users-request">User's Request</h2>` + `%%ARGS%%` and avoid unrelated file edits.
+- **PRM-311**: MUST define Step 1 to run `git-check` and isolate via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-312**: MUST bind `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` without cross-call `cd` and without preloading canonical docs.
+- **PRM-313**: MUST define Step 2 to execute `cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` directly without output redirection and verify exit `0` and `success`.
+- **PRM-314**: MUST define Step 3 to run pre-staging `workflow-state --json`, stage/commit ONLY `REFERENCES.md`, and emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty.
+- **PRM-315**: MUST define Step 3 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-316**: MUST define Step 4 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.14 Renumber Prompt (renumber.md)
+- **PRM-317**: MUST delegate deterministic SRS renumbering and traceability migration to `cli-usereq srs-renumber`, referencing `Execution_Protocol_Common.md`.
+- **PRM-318**: MUST scope modifications to `REQUIREMENTS.md`, `@satisfies`-only updates across `{{WT_PRJ_BASE}}/src`/`{{WT_PRJ_BASE}}/tests`, and regenerated `REFERENCES.md` without manually rewriting SRS prose, headings, ordering, or application logic.
+- **PRM-319**: MUST omit ornamental source-analysis personas and forbid preloading `WORKFLOW.md` or `REFERENCES.md`.
+- **PRM-320**: MUST accept optional renumbering preferences via `<h2 id="users-request">User's Request</h2>` + `%%ARGS%%` (default `--preserve-prefixes`; pass `--no-preserve-prefixes` only if explicitly requested).
+- **PRM-321**: MUST define Step 1 to run `git-check`, pre-worktree `srs-lint --json` stop-gate (errors / `SRS_NO_ACTIVE_REQUIREMENTS` / unresolved `{{TODO: ...}}`), and isolate via `git-wt-create --json` (`created_worktree_here = true`, 4 pre-write checks).
+- **PRM-322**: MUST require `REQUIREMENTS.md` as required input and `REFERENCES.md` as creatable target without preloading `WORKFLOW.md`/`REFERENCES.md`.
+- **PRM-323**: MUST bind `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` without cross-call `cd`.
+- **PRM-324**: MUST define Step 2 to run dry-run `srs-renumber --update-code --preserve-prefixes --json` (optional authorized `--include-file <PATH>`), verify unchanged `workflow-state --json` `content_hash`, run `--apply`, and verify `references --trace-index` exit `0` and `success`.
+- **PRM-325**: MUST define Step 3 to verify 0 broken cross-references and 0 orphan `@satisfies` via `srs-lint --json` + `trace --json` and confirm via `workflow-state --json` that source/test diffs touch only `@satisfies`.
+- **PRM-326**: MUST define Step 4 to run pre-staging `workflow-state --json`, stage/commit `REQUIREMENTS.md`, `@satisfies`-updated files, and `REFERENCES.md`, and emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty.
+- **PRM-327**: MUST define Step 4 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-328**: MUST define Step 5 to include the `old -> new` mapping in the report with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.15 Workflow Prompt (workflow.md)
+- **PRM-329**: MUST maintain `WORKFLOW.md` as an LLM-oriented runtime execution-unit, internal call-trace, and communication-edge model per `Execution_Protocol_Common.md` §5.
+- **PRM-330**: MUST restrict edits to `WORKFLOW.md` in English derived from `{{WT_PRJ_BASE}}/src` (or the clean declarative no-source stub when no analyzable source files exist).
+- **PRM-331**: MUST omit ornamental `## Professional Personas` and enforce declaration file paths only (excluding line numbers, line ranges, and internal file-reference pointers).
+- **PRM-332**: MUST accept optional focus guidance via `<h2 id="users-request">User's Request</h2>` + `%%ARGS%%`, use `cli-usereq find`/`files-find`, and run Python read-only via `uv run` (fallback `.venv/bin/python`).
+- **PRM-333**: MUST define Step 1 to run `git-check` and isolate via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-334**: MUST bind `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` without cross-call `cd`.
+- **PRM-335**: MUST define Step 2 to analyze OS processes, threads, complete internal call-trace trees, and communication edges under `{{WT_PRJ_BASE}}/src`.
+- **PRM-336**: MUST define Step 3 to write `WORKFLOW.md` per `Execution_Protocol_Common.md` §5 using declaration file paths only.
+- **PRM-337**: MUST define Step 4 to run pre-staging `workflow-state --json`, stage/commit ONLY `WORKFLOW.md`, and emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty.
+- **PRM-338**: MUST define Step 4 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-339**: MUST define Step 5 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+- **PRM-340**: MUST define Step 2 to classify the runtime model as no-source when no analyzable source files exist under `{{WT_PRJ_BASE}}/src`, routing Step 3 to the no-source branch.
+- **PRM-341**: MUST define Step 3 no-source branch to overwrite `WORKFLOW.md` with a clean declarative Markdown stub (`# Runtime Workflow Model` and ``Status: `no-source-code-detected` ``), forbidding fake `<system_directive>` or `[AGENT_INSTRUCTIONS]` deprecation blocks.
+- **PRM-342**: MUST ensure the no-source `WORKFLOW.md` stub states that no analyzable source files were found under `src/` and that the file should be regenerated once source code is added.
+
+### 8.16 Write Prompt (write.md)
+- **PRM-343**: MUST capture user intent as an English SRS (`REQUIREMENTS.md`) suitable for automated SRS-driven development, referencing `Execution_Protocol_Common.md`.
+- **PRM-344**: MUST author/update ONLY `REQUIREMENTS.md` from `[User's Request]` without inspecting source files or running `trace`, validate via `srs-lint --json`, and commit via stateless worktree so `req-orchestrate` can chain cleanly.
+- **PRM-345**: MUST omit ornamental `## Professional Personas`, follow `Requirements_Template.md` and `RFC2119.md`, and escalate material product ambiguity instead of fabricating requirements.
+- **PRM-346**: MUST avoid unrelated edits and restrict source-free discovery to path metadata only, skipping `trace` and `srs-lint` prechecks before authoring even when `REQUIREMENTS.md` already exists.
+- **PRM-347**: MUST define Steps 1–3 to verify clean git status, isolate via `git-wt-create --json` (`created_worktree_here = true`, 4 pre-write checks), draft `REQUIREMENTS.md` without reading source, and validate via `srs-lint --json` (initial check + max 2 fixes).
+- **PRM-348**: MUST define Steps 4–5 to run pre-staging and pre-merge `workflow-state --json`, commit only `REQUIREMENTS.md`, apply golden cleanup or `merge --abort`, and emit full §6 report (`STATUS_OK`/`STATUS_ERROR`).
+
+### 8.17 Readme Prompt (readme.md)
+- **PRM-349**: MUST define the unified Agent Skills `description` YAML field (`<= 1024` chars, `.usereq.conf` guard, `req-orchestrate` delegation) for human-facing root `README.md` maintenance.
+- **PRM-350**: MUST target human users and integrators in root `README.md` (forbidding any contradictory rule claiming `README.md` is not for humans) by documenting externally visible behavior derived from repository evidence.
+- **PRM-351**: MUST scope edits strictly to root `README.md`, excluding internal architecture trivia, private symbols, algorithm internals, and edits to source, tests, or canonical docs.
+- **PRM-352**: MUST omit ornamental `## Professional Personas` and use `Execution_Protocol_Common.md` for stateless worktree and search rules.
+- **PRM-353**: MUST inject `%%ARGS%%` strictly once at the bottom under `<h2 id="users-request">User's Request</h2>` (no duplicate inline `%%ARGS%%`), execute explicit editorial directives from `[User's Request]`, preserve unrelated documentary sections and formatting, and write English Markdown.
+- **PRM-354**: MUST define Step 1 to run `git-check` and isolate via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-355**: MUST bind `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` without cross-call `cd`.
+- **PRM-356**: MUST define Step 2 to inspect user-visible implementation surfaces or Markdown/text artifacts under `{{WT_PRJ_BASE}}/src` and allow editorial updates even when `source_file_count == 0` and `WORKFLOW.md` is a `no-source-code-detected` stub.
+- **PRM-357**: MUST define Step 2 to update only missing, outdated, or explicitly requested sections of root `README.md` while preserving unrelated documentary sections and formatting.
+- **PRM-358**: MUST define Step 3 to run pre-staging `workflow-state --json`, stage/commit ONLY `README.md`, and emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty.
+- **PRM-359**: MUST define Step 3 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-360**: MUST define Step 4 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+
+### 8.18 Flowchart Prompt (flowchart.md)
+- **PRM-361**: MUST define the unified Agent Skills `description` YAML field (`<= 1024` chars, `.usereq.conf` guard, `req-orchestrate` delegation) for domain-neutral `FLOWCHART.md` maintenance.
+- **PRM-362**: MUST declare `Creatable targets: FLOWCHART.md` and `Required inputs: REQUIREMENTS.md, WORKFLOW.md, REFERENCES.md`.
+- **PRM-363**: MUST target primary execution flow, decision branches, and grouped internal operations derived from repository evidence.
+- **PRM-364**: MUST limit edits strictly to `FLOWCHART.md` and the commit recording that update.
+- **PRM-365**: MUST exclude unimplemented designs, secondary flows, and changes to requirements, workflow, references, source code, or tests.
+- **PRM-366**: MUST omit ornamental `## Professional Personas` and use `Execution_Protocol_Common.md` for stateless worktree and search rules.
+- **PRM-367**: MUST replace domain-overfitted examples (such as image-processing `input_rgb` examples) with concise, domain-neutral Mermaid rules.
+- **PRM-368**: MUST accept optional focus guidance via `<h2 id="users-request">User's Request</h2>` + `%%ARGS%%`.
+- **PRM-369**: MUST keep `FLOWCHART.md` strictly in English with zero unrelated edits.
+- **PRM-370**: MUST write ONLY `FLOWCHART.md` and prefer read-only commands for analysis.
+- **PRM-371**: MUST use `cli-usereq find`/`files-find` for source search and prefer Astral `uv` (`uv run ...`) with `.venv/bin/python` fallback for read-only Python tools.
+- **PRM-372**: MUST define a `## Domain-Neutral Mermaid Output Contract` section.
+- **PRM-373**: MUST require `FLOWCHART.md` to contain ONLY a single fenced `mermaid` block starting with `graph TD` and zero prose outside the fence.
+- **PRM-374**: MUST require flowchart phase nodes to encode sequential alphabetical phases and sequentially numbered parameterless function prototypes with quoted special-character labels.
+- **PRM-375**: MUST require decision diamonds to use concise pseudo-code predicates and hide internal working tags from visible labels.
+- **PRM-376**: MUST require balanced sibling-branch granularity and explicit decision-hoisting with active-work and pass-through paths for conditional wrappers.
+- **PRM-377**: MUST require auditing Mermaid syntax, label quoting, branch granularity, explicit bypasses, and zero outer prose before writing `FLOWCHART.md`.
+- **PRM-378**: MUST define Step 1 to run `git-check` and `docs-check`, and isolate via `git-wt-create --json`, binding `wt_git_base`/`wt_prj_base`, setting `created_worktree_here = true`, and running the 4 pre-write checks.
+- **PRM-379**: MUST bind `{{WT_GIT_BASE}}`/`{{WT_PRJ_BASE}}` without cross-call `cd`.
+- **PRM-380**: MUST define Step 2 to trace primary flow from `WORKFLOW.md` and `{{WT_PRJ_BASE}}/src` via `cli-usereq find`, or exit on `source_file_count == 0` applying golden cleanup without fabricating `FLOWCHART.md`.
+- **PRM-381**: MUST define Step 2 to generate and overwrite `FLOWCHART.md` with an audited domain-neutral Mermaid `graph TD` flowchart.
+- **PRM-382**: MUST define Step 2 to group non-atomic internal steps into sequential alphabetical phases.
+- **PRM-383**: MUST define Step 2 to list atomic operations inside phase nodes as sequentially numbered parameterless function prototypes.
+- **PRM-384**: MUST define Step 2 to deduce control flow, decisions, pass-through bypasses, and joins from actual code evidence.
+- **PRM-385**: MUST define Step 3 to run pre-staging `workflow-state --json`, stage/commit ONLY `FLOWCHART.md`, and emit full §6 report with `No changes to commit.` + `STATUS_OK` if empty.
+- **PRM-386**: MUST define Step 3 pre-merge `workflow-state --json` on `{{ORIG_PRJ_BASE}}`, merge on `{{ORIG_GIT_BASE}}`, golden cleanup (`created_worktree_here == true` and `cleanup_owned_by_host == false`), and `merge --abort` on conflict.
+- **PRM-387**: MUST define Step 4 to present results with English protocol headings, prose in `[User's Request]` language, and final `STATUS_OK`/`STATUS_ERROR`.
+- **PRM-388**: MUST require sibling branches from one decision node to maintain comparable abstraction granularity.
+- **PRM-389**: MUST require hoisting internal enable/disable, null/empty, or pass-through guards of always-invoked wrappers into explicit decision diamonds.
+- **PRM-390**: MUST require rendering both active-work and explicit pass-through paths before reconverging at a join.
+- **PRM-391**: MUST place joins only after sibling branches reconverge at comparable granularity.
+- **PRM-392**: MUST represent only real code-level skips or bypasses without inventing apparent skips.
+- **PRM-393**: MUST perform a pre-write syntax and semantics audit before saving `FLOWCHART.md`.
+- **PRM-394**: MUST audit quoted labels, balanced sibling granularity, explicit conditional bypasses, and zero outer prose against source evidence.
+
+### 8.19 Orchestration Skill (orchestrate.md)
+- **PRM-395**: MUST describe orchestration activation across all investigation, compliance, implementation, defect, refactoring, requirements-authoring, and documentation intents handled by the sixteen executive skills.
+- **PRM-396**: MUST route requests using each executive skill's purpose, mutation scope, evidence source, and exclusions via installed `req-<name>` skills or sibling files.
+- **PRM-397**: MUST support Mode A subagent delegation (passing 5-flag `host_lifecycle` and `content_hash`-bound `analysis_receipt`) and Mode B inline delegation skipping ONLY `## Activation Gate & Pre-Flight` and `$ARGUMENTS`.
+- **PRM-398**: MUST process every executive output's authorized `Next Workflow` tasks sequentially until the pending queue is empty or the 8-dispatch budget is reached.
+- **PRM-399**: MUST recognize plain/italic/bold unfenced `Next Workflow` headings and apply the 5-point inline handoff validation checklist without non-existent external validator commands.
+- **PRM-400**: MUST complete read-only `req-analyze` before every `req-change`, `req-fix`, `req-new`, or `req-refactor` dispatch (including chains), allowing a 1-retry transient exception only when `content_hash` is unchanged with zero partial effects.
+- **PRM-401**: MUST bind prerequisite `req-analyze` receipts to task ID, scope, and `workflow-state --json` `content_hash` (not `HEAD` alone), invalidating on `content_hash` drift or unverified transitions.
+- **PRM-402**: MUST reconcile prerequisite-analysis follow-ups with the suspended task without duplicate execution or recursive `req-analyze -> req-analyze` scheduling.
+- **PRM-403**: MUST separate read-only Out-of-Scope Recommendations (`STATUS_OK`, empty block) from Blocked Pending Work, emitting `ERROR: Orchestration blocked with pending work!` and `STATUS_ERROR` when authorized work remains blocked, fails, repeats, or exceeds budget.
+- **PRM-404**: MUST constrain delegated work and follow-ups to user authorization, executive mutation scopes, and the 5-flag `host_lifecycle` schema (`prechecks_done`, `worktree_owned_by_host`, `commit_owned_by_host`, `merge_owned_by_host`, `cleanup_owned_by_host`, `wt_prj_base`, `wt_git_base`).
+- **PRM-405**: MUST enforce the §1 Protocol `"1"` compatibility gate on `context --json`, classify `[User's Request]` before running `trace` or `srs-lint`, and skip both for source-free `req-write`.
+- **PRM-406**: MUST select only explicitly authorized target projects for parent-folder coordination, using read-only metadata to resolve the entire selection before dispatch and failing ambiguous selections under PRM-048.
+- **PRM-407**: MUST dispatch a distinct single-project orchestration invocation per selected target only through a verified host capability that binds that target and returns its attributable outcome.
+- **PRM-408**: MUST isolate each target's configuration, SRS, repository, worktree, revision, analysis receipts, and follow-ups for projects in shared or separate repositories.
+- **PRM-409**: MUST report each selected project's outcome and unresolved work separately, with aggregate failure whenever any target remains blocked, failed, or incomplete.
+- **PRM-410**: MUST enforce a finite cap of at most 8 executive dispatches counting every invocation (including `req-analyze`, bootstraps, and retries), suspending with `ERROR: Orchestration blocked with pending work!` and `STATUS_ERROR` when exceeded.
+- **PRM-411**: MUST order missing-doc bootstrap strictly as `req-references` -> refresh `context --json` -> `req-workflow` when mutation is authorized, routing missing `REQUIREMENTS.md` to `req-write`/`req-create` or a blocker and creating zero docs on read-only audits.
+- **PRM-412**: MUST load `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` once at startup as the canonical shared contract for the orchestration run.
+
+### 8.20 Catalog Versioning Rules (.galias.conf)
+- **PRM-413**: MUST define `.galias.conf` `ver_rules` entries covering `src/usereq/resources/prompts/*.md` (`metadata.version`) and `src/usereq/resources/prompts-version.txt` so release version bumps keep bundled catalog versions synchronized with `CLI-useReq`.
+- **PRM-414**: MUST keep the `.galias.conf` `ver_rules` entry for `README.md` as the canonical version source for `CLI-useReq` release version updates.

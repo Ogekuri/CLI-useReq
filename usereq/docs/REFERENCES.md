@@ -245,7 +245,7 @@ from typing import Any
 5 canonical templates as non-symlink regular files, checks YAML frontmatter fields,
 uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`,
 canonical install tokens only, zero `%%...%%` in templates, and dry-renders every
-prompt in memory across all 7 supported providers verifying `name == req-<stem>`,
+prompt in memory across all supported providers verifying `name == req-<stem>`,
 zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}` placeholders.
 - @satisfies SRS-820, SRS-821
 
@@ -267,7 +267,7 @@ from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 ## Definitions
 
 ### fn `def _normalize_version(raw: str) -> str` `priv` (L50-60)
-- @brief Sorted tuple of all 7 supported providers exercised during in-memory dry-rendering.
+- @brief Sorted tuple of all supported providers exercised during in-memory dry-rendering.
 - @brief Normalize a version or release tag string by trimming whitespace and optional leading `v`.
 - @param raw {str} Raw version or tag string.
 - @return {str} Normalized version string without leading `v`/`V`.

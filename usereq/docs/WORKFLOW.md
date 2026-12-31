@@ -41,17 +41,10 @@
   - `entrypoints`: `scripts/build.sh`
   - `defining_files`: `scripts/build.sh`
   - `threads`: `no explicit threads detected`
-- `PROC:prompts-update-sh`
-  - `type`: `Process`
-  - `parent_process`: `-`
-  - `role`: `Bundled-prompts maintenance updater that verifies target-path cleanliness (preserving unrelated edits), clones the upstream master branch (never develop) into a temporary directory, resolves the latest canonical upstream release strictly from GitHub releases/latest JSON verifying master-branch reachability with zero fallbacks, routes logs to stderr, validates the checked-out catalog pre-swap via catalog-check, synchronizes src/usereq/resources/prompts and src/usereq/resources/templates with timestamp preservation and transactional EXIT-trap rollback on failure, persists prompts-version.txt, and creates one path-limited commit with canonical subject change(prompts): Update bundled prompts from <previous_version> to <new_version> [useReq]`
-  - `entrypoints`: `scripts/prompts-update.sh`
-  - `defining_files`: `scripts/prompts-update.sh`
-  - `threads`: `no explicit threads detected`
 - `PROC:gha-release-pypi`
   - `type`: `Process`
   - `parent_process`: `-`
-  - `role`: `GitHub Actions release workflow orchestration for tag-based and manual release execution that consumes optional pre-built dist/ artifacts of the tagged release commit, detects their presence, conditionally verifies archive parity via bare stdlib src/usereq/archive_check.py before attestation/release/publish, conditionally attests provenance and uploads release assets, creates the GitHub Release, and conditionally publishes to PyPI through master-only OIDC trusted publishing without any uv, build, pytest, or prompts-update.sh stage; every JavaScript action executes on the Node24 runtime or later`
+  - `role`: `GitHub Actions release workflow orchestration for tag-based and manual release execution that consumes optional pre-built dist/ artifacts of the tagged release commit, detects their presence, conditionally verifies archive parity via bare stdlib src/usereq/archive_check.py before attestation/release/publish, conditionally attests provenance and uploads release assets, creates the GitHub Release, and conditionally publishes to PyPI through master-only OIDC trusted publishing without any uv, build, or pytest stage; every JavaScript action executes on the Node24 runtime or later`
   - `entrypoints`: `.github/workflows/release-pypi.yml`
   - `defining_files`: `.github/workflows/release-pypi.yml`
   - `threads`: `no explicit threads detected`
@@ -526,30 +519,11 @@
       - `print_build_summary(...)`: print every artifact currently stored in `dist/` plus the accumulated removed and skipped cleanup path lists (SRS-551, SRS-570) [`scripts/build.sh`]
     - external boundaries: `readlink -f`/`dirname` path resolution, `awk` read of the `[project]` `name` and `version` fields in `pyproject.toml`, `git ls-files` tracked-file classification of every removal target, `find` enumeration of `dist/` and `src/*.egg-info` entries, `rm -rf`/`rmdir` removal of stale targets, child-process invocation of `uv run --project <root> --frozen --with build python -m build` (the sdist build executes the `setup.py` sdist command override), EXIT-trap diagnostics, stdout/stderr stage and summary diagnostics
 
-### `PROC:prompts-update-sh`
-- **Type**: Process
-- **Parent Process**: `-`
-- **Entrypoint(s)**: `scripts/prompts-update.sh` [`scripts/prompts-update.sh`]
-- **Lifecycle/Trigger**: starts on manual shell invocation (guarded by `BASH_SOURCE[0] == $0` for isolated sourcing), verifies target-path cleanliness restricted strictly to `src/usereq/resources/prompts`, `src/usereq/resources/templates`, and `src/usereq/resources/prompts-version.txt` while preserving unrelated working-tree/index edits, clones the upstream `master` branch (never `develop`) into a temporary directory, resolves the canonical release tag strictly from GitHub `releases/latest` JSON via `python3 -c` rejecting non-object, draft, prerelease, missing, non-canonical, unresolvable, or non-`master`-reachable tags with zero fallbacks, routes all `log()` diagnostics to `stderr`, gates version ordering via `should_proceed_update`, checks out the resolved release tag, validates the upstream catalog pre-swap via `catalog-check --source <clone>/src --tag <tag> --json`, backs up all three target paths inside `WORK_DIR` until commit succeeds, synchronizes prompts and templates preserving timestamps, writes `prompts-version.txt`, and creates one path-limited commit with subject `change(prompts): Update bundled prompts from <previous_version> to <new_version> [useReq]`; any failure after backup triggers `EXIT`-trap rollback restoring exact files/absences and index state of only the three target paths (SRS-375..SRS-380, SRS-496, SRS-599..SRS-604, SRS-800..SRS-802, SRS-826, SRS-827).
-- **Internal Call-Trace Tree**
-  - `prompts-update.sh(...)`: transactional shell updater for bundled prompts and document templates [`scripts/prompts-update.sh`]
-    - `verify_targets_clean(...)`: abort if any of the three target paths is dirty in git status while ignoring unrelated edits (SRS-380) [`scripts/prompts-update.sh`]
-    - `clone_upstream(...)`: clone upstream `master` branch (never `develop`) into temporary directory with `.git`, plain URL, and SSH BatchMode fallbacks (SRS-379) [`scripts/prompts-update.sh`]
-    - `resolve_release_ref(...)`: fetch `releases/latest` JSON via `curl -K -` stdin headers (including GitHub API headers and optional Bearer token from `resolve_github_token(...)` without argv exposure), strictly validate object/non-draft/non-prerelease/canonical `vX.Y.Z` tag via `python3 -c`, verify tag and `refs/heads/master` exist in clone, and verify `git merge-base --is-ancestor` reachability from `master` with zero fallbacks (SRS-376, SRS-379) [`scripts/prompts-update.sh`]
-      - `resolve_github_token(...)`: resolve optional GitHub API token strictly non-interactively in precedence order (`GITHUB_TOKEN`, `GH_TOKEN`, `gh auth token` with `GH_PROMPT_DISABLED=1`, `git_no_prompts credential fill` for `protocol=https` and `host=github.com`), stripping trailing CR/LF without logging secrets (SRS-376, SRS-379) [`scripts/prompts-update.sh`]
-    - `should_proceed_update(...)`: log resolved and stored versions to `stderr` and gate strictly greater version updates (SRS-377, SRS-599, SRS-600, SRS-826) [`scripts/prompts-update.sh`]
-    - `validate_upstream_catalog(...)`: run `catalog-check --source <clone>/src --tag <tag> --json` pre-swap verifying exit 0 and `"ok": true` before touching repository targets (SRS-601, SRS-826) [`scripts/prompts-update.sh`]
-    - `backup_targets(...)`: snapshot exact files/absences of the three targets into `WORK_DIR/backup` and arm rollback (SRS-604, SRS-827) [`scripts/prompts-update.sh`]
-    - `sync_directory(...)`: stage and swap timestamp-preserving copies of upstream prompts/templates (SRS-375, SRS-380, SRS-496) [`scripts/prompts-update.sh`]
-    - `commit_update(...)`: stage only the three target paths and create one canonical path-limited commit (SRS-601..SRS-604) [`scripts/prompts-update.sh`]
-    - `cleanup(...)` / `rollback_targets(...)`: `EXIT`-trap transactional rollback of target files and git index state on uncommitted failure plus temp-directory cleanup (SRS-379, SRS-604, SRS-827) [`scripts/prompts-update.sh`]
-    - external boundaries: `git` (including non-interactive `git credential fill` for `https://github.com`), optional `gh auth token` (`GH_PROMPT_DISABLED=1`), `curl -K -` (stdin header config), `python3`, `catalog-check` child invocation, `find`/`cp -p`/`cp -a`, `mktemp`/`rm -rf`, `stderr` diagnostics
-
 ### `PROC:gha-release-pypi`
 - **Type**: Process
 - **Parent Process**: `-`
 - **Entrypoint(s)**: `.github/workflows/release-pypi.yml` [`.github/workflows/release-pypi.yml`]
-- **Lifecycle/Trigger**: starts on GitHub Actions events (`push` on version tags and `workflow_dispatch`), evaluates master reachability of the tagged commit, detects optional pre-built `dist/` artifacts, conditionally runs bare stdlib `python3 src/usereq/archive_check.py --dist-dir dist --source-root .` (forwarding `--version` for canonical tags) when artifacts exist before attestation, GitHub Release creation, and conditional master-only PyPI publication; absence of artifacts never fails the workflow; no `uv`, build, `pytest`, or `prompts-update.sh` stage executes; every JavaScript action runs on Node24 or later (SRS-455..SRS-458, SRS-572, SRS-828, SRS-829).
+- **Lifecycle/Trigger**: starts on GitHub Actions events (`push` on version tags and `workflow_dispatch`), evaluates master reachability of the tagged commit, detects optional pre-built `dist/` artifacts, conditionally runs bare stdlib `python3 src/usereq/archive_check.py --dist-dir dist --source-root .` (forwarding `--version` for canonical tags) when artifacts exist before attestation, GitHub Release creation, and conditional master-only PyPI publication; absence of artifacts never fails the workflow; no `uv`, build, or `pytest` stage executes; every JavaScript action runs on Node24 or later (SRS-455..SRS-458, SRS-572, SRS-828, SRS-829).
 - **Internal Call-Trace Tree**
   - `release-pypi.yml(...)`: workflow coordinator for optional pre-built artifact release automation and PyPI OIDC trusted publishing [`.github/workflows/release-pypi.yml`]
     - `check-branch(...)`: verify tagged commit ancestry against exact `refs/remotes/origin/master` via `git merge-base --is-ancestor`, distinguishing exit codes 0 (`is_master=true`), 1 (`is_master=false`), and unexpected git errors (SRS-434) [`.github/workflows/release-pypi.yml`]
@@ -571,10 +545,6 @@
   - `mechanism`: `child-process spawn`
   - `endpoint/channel`: `python3 src/usereq/archive_check.py --dist-dir dist --source-root . [--version <ver>]`
   - `payload`: `conditional pre-attestation/pre-publish archive parity check using bare system Python without uv or third-party packages (SRS-572, SRS-828, SRS-829)`
-- `PROC:prompts-update-sh -> PROC:main`
-  - `mechanism`: `child-process spawn`
-  - `endpoint/channel`: `python -m usereq.cli catalog-check --source <clone>/src --tag <tag> --json`
-  - `payload`: `pre-swap offline catalog validation report on stdout (`ok: true` required before touching repository targets, SRS-826)`
 - `PROC:cli-usereq-sh -> PROC:main`
   - `mechanism`: `OS exec handoff`
   - `endpoint/channel`: ``uv run --project <repo-root> cli-usereq``

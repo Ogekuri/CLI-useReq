@@ -6,7 +6,7 @@
   5 canonical templates as non-symlink regular files, checks YAML frontmatter fields,
   uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`,
   canonical install tokens only, zero `%%...%%` in templates, and dry-renders every
-  prompt in memory across all 7 supported providers verifying `name == req-<stem>`,
+  prompt in memory across all supported providers verifying `name == req-<stem>`,
   zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}` placeholders.
 @satisfies SRS-820, SRS-821
 """
@@ -39,7 +39,7 @@ CANONICAL_INSTALL_TOKENS: frozenset[str] = frozenset(
 """! @brief Only install-time `%%...%%` tokens permitted in source prompt files."""
 
 SUPPORTED_CATALOG_PROVIDERS: tuple[str, ...] = tuple(sorted(VALID_PROVIDER_NAMES))
-"""! @brief Sorted tuple of all 7 supported providers exercised during in-memory dry-rendering."""
+"""! @brief Sorted tuple of all supported providers exercised during in-memory dry-rendering."""
 
 _FRONTMATTER_RE = re.compile(r"^\s*---\r?\n(.*?)\r?\n---\r?\n(.*)$", re.DOTALL)
 _INSTALL_TOKEN_RE = re.compile(r"%%[^%\s]+%%")
