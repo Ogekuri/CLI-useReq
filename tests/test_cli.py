@@ -24,7 +24,7 @@ static-check installation audit), SRS-685/SRS-687 (user-global `cli-usereq`
 configuration path), SRS-768..SRS-772/SRS-780 (project-local `.usereq.conf`
 storage, default transparency, and scope routing),
 SRS-746/SRS-747 (packaged Google Rust Style Guide distribution),
-SRS-751..SRS-767 (skill version metadata propagation and `check` subcommand).
+SRS-752..SRS-767 (skill version metadata propagation and `check` subcommand).
 """
 
 import argparse
@@ -782,7 +782,7 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         (prompts / "analyze.md").write_text(
             "---\n"
             'description: "Synthetic token test prompt."\n'
-            'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+            f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
             "metadata:\n"
             '  version: "0.41.0"\n'
             "---\n"
@@ -2677,7 +2677,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         (prompts / "analyze.md").write_text(
             "---\n"
             'description: "Synthetic token test prompt."\n'
-            'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+            f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
             "metadata:\n"
             '  version: "0.41.0"\n'
             "---\n"
@@ -4176,7 +4176,10 @@ class TestAuditCommand(HomeIsolatedTestCase):
 
 
 class TestFrontmatterEntryExtraction(unittest.TestCase):
-    """SRS-751..SRS-754, SRS-759, SRS-761: pure front matter entry and version helpers."""
+    """!
+    @brief Pure front matter entry and version helper tests.
+    @satisfies SRS-752, SRS-753, SRS-754, SRS-759, SRS-761
+    """
 
     def test_extract_frontmatter_entry_returns_scalar_and_nested_block(self) -> None:
         """expected_output: the top-level version line and compatibility block return verbatim."""
@@ -4185,7 +4188,7 @@ class TestFrontmatterEntryExtraction(unittest.TestCase):
             'description: "d"\n'
             'version: "1.2.3"\n'
             "compatibility:\n"
-            '  cli-usereq: "%%CLIUSEREQVERSION%%"\n'
+            '  cli-usereq: "0.85.0"\n'
             "usage: >\n"
             "  text\n"
         )
@@ -4196,7 +4199,7 @@ class TestFrontmatterEntryExtraction(unittest.TestCase):
         )
         self.assertEqual(
             cli.extract_frontmatter_entry(frontmatter, "compatibility"),
-            'compatibility:\n  cli-usereq: "%%CLIUSEREQVERSION%%"',
+            'compatibility:\n  cli-usereq: "0.85.0"',
         )
 
     def test_extract_frontmatter_entry_ignores_nested_and_absent_keys(self) -> None:
@@ -4249,13 +4252,15 @@ class TestFrontmatterEntryExtraction(unittest.TestCase):
 
 
 class TestSkillVersionMetadata(HomeIsolatedTestCase):
-    """SRS-751..SRS-754, SRS-765: version and compatibility propagation into SKILL.md."""
+    """!
+    @brief Verify verbatim version and literal compatibility propagation into `SKILL.md` without removed version-token substitution.
+    @satisfies SRS-095, SRS-752, SRS-753, SRS-754, SRS-765, SRS-809
+    """
 
     def test_installed_skills_carry_version_and_running_cli_version(self) -> None:
-        """expected_output: every SKILL.md front matter holds the prompt version and
-        compatibility entries verbatim after `%%CLIUSEREQVERSION%%` substitution, and
-        `read_skill_version_pair` resolves `(prompt_version, cli_version)` (SRS-751,
-        SRS-752, SRS-753, SRS-765, SRS-809).
+        """!
+        @brief Every installed `SKILL.md` copies prompt `version` and literal `compatibility` verbatim with zero residual `%%CLIUSEREQVERSION%%` tokens.
+        @satisfies SRS-752, SRS-753, SRS-765, SRS-809
         """
         # Arrange: one enabled provider and one installation run.
         cli_version = cli.load_package_version()
@@ -4276,9 +4281,7 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
             for key in ("version", "compatibility", "metadata"):
                 block = cli.extract_frontmatter_entry(prompt_front, key)
                 if block:
-                    expected_tail.extend(
-                        block.replace("%%CLIUSEREQVERSION%%", cli_version).splitlines()
-                    )
+                    expected_tail.extend(block.splitlines())
             self.assertTrue(
                 expected_tail, "bundled prompts must declare compatibility/metadata"
             )
@@ -4288,7 +4291,7 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
             installed_front = cli.extract_frontmatter(content)[0]
             lines = installed_front.splitlines()
             # SRS-368: name and description stay first; SRS-752/SRS-753/SRS-809:
-            # version, compatibility, and metadata follow verbatim after substitution.
+            # version, compatibility, and metadata follow verbatim without substitution.
             self.assertEqual(lines[0], f"name: req-{prompt}")
             self.assertTrue(lines[1].startswith('description: "'))
             self.assertEqual(lines[2:], expected_tail)
@@ -4296,6 +4299,41 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
                 cli.read_skill_version_pair(installed_front),
                 (expected_prompt_ver, cli_version),
             )
+
+    def test_cli_version_token_is_not_substituted_in_synthetic_prompt(self) -> None:
+        """!
+        @brief Removed legacy `%%CLIUSEREQVERSION%%` token is left unsubstituted in frontmatter and body and omitted from debug logs.
+        @satisfies SRS-095, SRS-765
+        """
+        synthetic_root = Path(tempfile.mkdtemp(prefix="usereq-res-no-cliver-"))
+        self.addCleanup(shutil.rmtree, synthetic_root, ignore_errors=True)
+        shutil.copytree(cli.RESOURCE_ROOT / "guidelines", synthetic_root / "guidelines")
+        shutil.copytree(cli.RESOURCE_ROOT / "templates", synthetic_root / "templates")
+        prompts = synthetic_root / "prompts"
+        prompts.mkdir()
+        (prompts / "analyze.md").write_text(
+            "---\n"
+            'description: "Synthetic legacy token check."\n'
+            'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+            "metadata:\n"
+            '  version: "0.85.0"\n'
+            "---\n"
+            "Body token: %%CLIUSEREQVERSION%%\n"
+            "Args: %%ARGS%%\n",
+            encoding="utf-8",
+        )
+        self.run_cli(["--enable", "pi"])
+        stderr_buf = io.StringIO()
+        with (
+            patch.object(cli, "RESOURCE_ROOT", synthetic_root),
+            patch("sys.stderr", stderr_buf),
+        ):
+            self.assertEqual(self.run_cli(["--debug", "install"]), 0)
+        skill = self.HOME / ".pi" / "agent" / "skills" / "req-analyze" / "SKILL.md"
+        content = skill.read_text(encoding="utf-8")
+        self.assertIn('compatibility: "cli-usereq %%CLIUSEREQVERSION%%"', content)
+        self.assertIn("Body token: %%CLIUSEREQVERSION%%", content)
+        self.assertNotIn("CLIUSEREQVERSION=", stderr_buf.getvalue())
 
 
 class TestSkillCheckAnomalies(HomeIsolatedTestCase):
@@ -4671,7 +4709,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 "analyze": (
                     "---\n"
                     'description: "Valid prompt"\n'
-                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
                     "metadata:\n"
                     '  version: "0.41.1"\n'
                     "---\n"
@@ -4695,7 +4733,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 "analyze": (
                     "---\n"
                     'description: "Missing template prompt"\n'
-                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
                     "metadata:\n"
                     '  version: "0.41.1"\n'
                     "---\n"
@@ -4723,7 +4761,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 "analyze": (
                     "---\n"
                     'description: "Valid analyze"\n'
-                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
                     "metadata:\n"
                     '  version: "0.41.1"\n'
                     "---\n"
@@ -4732,7 +4770,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 "fix": (
                     "---\n"
                     'description: "Valid fix"\n'
-                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
                     "metadata:\n"
                     '  version: "0.41.1"\n'
                     "---\n"
@@ -4881,7 +4919,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 "analyze": (
                     "---\n"
                     'description: "Only analyze"\n'
-                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
                     "metadata:\n"
                     '  version: "0.41.1"\n'
                     "---\n"
@@ -4926,7 +4964,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 "analyze": (
                     "---\n"
                     'description: "Analyze skill"\n'
-                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
                     "metadata:\n"
                     '  version: "0.41.1"\n'
                     "---\n"
@@ -4936,7 +4974,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 "fix": (
                     "---\n"
                     'description: "Fix skill"\n'
-                    'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"\n'
+                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
                     "metadata:\n"
                     '  version: "0.41.1"\n'
                     "---\n"

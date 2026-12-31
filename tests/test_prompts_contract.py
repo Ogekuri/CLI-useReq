@@ -4,7 +4,7 @@
 @details Validates regular-file inventory under `src/usereq/resources/prompts/`,
   Doxygen exclusion, YAML frontmatter, Protocol "1" declaration, uniform version
   parity with `prompts-version.txt` and `.usereq.conf` `ver_rules` patterns,
-  3-token whitelist, single trailing `%%ARGS%%`, Mode B heading order, local
+  2-token whitelist, single trailing `%%ARGS%%`, Mode B heading order, local
   `Guard:` rules, 17-row Routing Table and executive redirects, explicit-only
   `req-release` gating and non-worktree direct execution, linear shell safety,
   `USEREQ_NO_UPDATE_CHECK=1` prefixes, verification failure contracts, and
@@ -32,17 +32,26 @@ PROMPTS_DIR: Path = REPO_ROOT / "src" / "usereq" / "resources" / "prompts"
 PROMPTS_VERSION_PATH: Path = (
     REPO_ROOT / "src" / "usereq" / "resources" / "prompts-version.txt"
 )
-SYNTHETIC_USEREQ_VER_RULES: tuple[dict[str, str], ...] = (
-    {"pattern": "README.md", "regex": r"\s*\((\d+\.\d+\.\d+)\)\n"},
-    {
-        "pattern": "src/usereq/resources/prompts/*.md",
-        "regex": r'\bversion:\s*"(\d+\.\d+\.\d+)"',
-    },
-    {
-        "pattern": "src/usereq/resources/prompts-version.txt",
-        "regex": r"v?(\d+\.\d+\.\d+)",
-    },
+HDT_GUIDE_PATH: Path = (
+    REPO_ROOT / "src" / "usereq" / "resources" / "templates" / "HDT_Test_Authoring_Guide.md"
 )
+USEREQ_CONF_PATH: Path = REPO_ROOT / ".usereq.conf"
+
+
+def _load_project_ver_rules() -> list[dict[str, str]]:
+    """!
+    @brief Load canonical `ver_rules` list from repository `.usereq.conf`.
+    @return {list[dict[str, str]]} List of `{"pattern": ..., "regex": ...}` rules.
+    @satisfies PRM-413, PRM-414
+    """
+    payload = json.loads(USEREQ_CONF_PATH.read_text(encoding="utf-8"))
+    rules = payload.get("ver_rules")
+    if not isinstance(rules, list):
+        raise TypeError(".usereq.conf must define a list-valued ver_rules key")
+    return [
+        {"pattern": str(item["pattern"]), "regex": str(item["regex"])}
+        for item in rules
+    ]
 
 try:
     from usereq.config_schema import VALID_PROVIDER_NAMES as _IMPORTED_PROVIDERS
@@ -139,7 +148,6 @@ ALLOWED_INSTALL_TOKENS: frozenset[str] = frozenset(
     {
         "%%ARGS%%",
         "%%TEMPLATE_PATH%%",
-        "%%CLIUSEREQVERSION%%",
     }
 )
 
@@ -365,7 +373,6 @@ def _synthetic_render_skill(
     prompt_stem: str,
     raw_content: str,
     *,
-    cli_version: str,
     template_path: str,
     args_replacement: str,
 ) -> str:
@@ -373,14 +380,12 @@ def _synthetic_render_skill(
     @brief Synthetically render one source prompt into an installed `SKILL.md`.
     @param prompt_stem {str} Prompt filename stem.
     @param raw_content {str} Raw UTF-8 prompt file content.
-    @param cli_version {str} Synthetic CLI version string.
     @param template_path {str} Synthetic template path string.
     @param args_replacement {str} Replacement value for `%%ARGS%%`.
     @return {str} Rendered `SKILL.md` document.
     @satisfies PRM-026, PRM-094, PRM-169
     """
-    substituted = raw_content.replace("%%CLIUSEREQVERSION%%", cli_version)
-    parsed, fm_text, body = _parse_frontmatter(substituted)
+    parsed, fm_text, body = _parse_frontmatter(raw_content)
     desc_raw = parsed.get("description")
     desc_text = " ".join(str(desc_raw or "").split())
     desc_escaped = desc_text.replace("\\", "\\\\").replace('"', '\\"')
@@ -439,21 +444,38 @@ class TestPromptsContract(unittest.TestCase):
 
     def test_frontmatter_schema_protocol_and_usereq_conf_ver_rules(self) -> None:
         """!
-        @brief Validate YAML frontmatter fields, Protocol "1", `prompts-version.txt`, and synthetic `.usereq.conf` `ver_rules`.
+        @brief Validate YAML frontmatter fields, Protocol "1", `prompts-version.txt`, and `.usereq.conf` `ver_rules`.
         @satisfies PRM-036, PRM-062, PRM-111, PRM-165, PRM-168, PRM-413, PRM-414, PRM-415, PRM-421, SRS-819
         """
-        rules_by_pattern = {
-            rule["pattern"]: rule for rule in SYNTHETIC_USEREQ_VER_RULES
-        }
+        ver_rules = _load_project_ver_rules()
+        rules_by_pattern: dict[str, list[dict[str, str]]] = {}
+        for rule in ver_rules:
+            rules_by_pattern.setdefault(rule["pattern"], []).append(rule)
+
         self.assertIn("README.md", rules_by_pattern)
         self.assertIn("src/usereq/resources/prompts/*.md", rules_by_pattern)
-        self.assertIn("src/usereq/resources/prompts-version.txt", rules_by_pattern)
-
-        prompt_ver_regex = re.compile(
-            rules_by_pattern["src/usereq/resources/prompts/*.md"]["regex"]
+        self.assertGreaterEqual(
+            len(rules_by_pattern["src/usereq/resources/prompts/*.md"]),
+            2,
+            ".usereq.conf ver_rules must cover both metadata.version and compatibility in prompts/*.md",
         )
+        self.assertIn("src/usereq/resources/prompts-version.txt", rules_by_pattern)
+        self.assertIn(
+            "src/usereq/resources/templates/HDT_Test_Authoring_Guide.md",
+            rules_by_pattern,
+        )
+
+        prompt_ver_regexes = [
+            re.compile(rule["regex"])
+            for rule in rules_by_pattern["src/usereq/resources/prompts/*.md"]
+        ]
         marker_ver_regex = re.compile(
-            rules_by_pattern["src/usereq/resources/prompts-version.txt"]["regex"]
+            rules_by_pattern["src/usereq/resources/prompts-version.txt"][0]["regex"]
+        )
+        hdt_ver_regex = re.compile(
+            rules_by_pattern[
+                "src/usereq/resources/templates/HDT_Test_Authoring_Guide.md"
+            ][0]["regex"]
         )
 
         marker_raw = PROMPTS_VERSION_PATH.read_text(encoding="utf-8")
@@ -466,6 +488,15 @@ class TestPromptsContract(unittest.TestCase):
         self.assertNotEqual(expected_prompts_version, "unknown")
         if marker_match is not None:
             self.assertEqual(marker_match.group(1), expected_prompts_version)
+
+        hdt_raw = HDT_GUIDE_PATH.read_text(encoding="utf-8")
+        hdt_match = hdt_ver_regex.search(hdt_raw)
+        self.assertIsNotNone(
+            hdt_match,
+            "HDT_Test_Authoring_Guide.md must match .usereq.conf ver_rules regex",
+        )
+        if hdt_match is not None:
+            self.assertEqual(hdt_match.group(1), expected_prompts_version)
 
         versions: set[str] = set()
 
@@ -490,15 +521,16 @@ class TestPromptsContract(unittest.TestCase):
             compat = parsed.get("compatibility")
             self.assertEqual(
                 compat,
-                "cli-usereq %%CLIUSEREQVERSION%%",
+                f"cli-usereq {expected_prompts_version}",
                 f"{name} compatibility mismatch",
             )
             self.assertLessEqual(len(str(compat)), 500)
 
             fm_tokens = set(_INSTALL_TOKEN_RE.findall(fm_text))
-            self.assertTrue(
-                fm_tokens <= {"%%CLIUSEREQVERSION%%"},
-                f"{name} frontmatter has forbidden tokens: {fm_tokens}",
+            self.assertEqual(
+                fm_tokens,
+                set(),
+                f"{name} frontmatter must contain zero install tokens: {fm_tokens}",
             )
 
             metadata = parsed.get("metadata")
@@ -516,12 +548,14 @@ class TestPromptsContract(unittest.TestCase):
                 self.assertIsInstance(arg_hint, str)
                 self.assertTrue(str(arg_hint).strip())
 
-            regex_match = prompt_ver_regex.search(text)
-            self.assertIsNotNone(
-                regex_match, f"{name} must match .usereq.conf ver_rules regex"
-            )
-            if regex_match is not None and isinstance(metadata, dict):
-                self.assertEqual(regex_match.group(1), metadata.get("version"))
+            for prompt_regex in prompt_ver_regexes:
+                regex_match = prompt_regex.search(text)
+                self.assertIsNotNone(
+                    regex_match,
+                    f"{name} must match .usereq.conf ver_rules regex {prompt_regex.pattern!r}",
+                )
+                if regex_match is not None and isinstance(metadata, dict):
+                    self.assertEqual(regex_match.group(1), metadata.get("version"))
 
         self.assertEqual(
             len(versions), 1, f"All 18 prompts must share one version, got {versions}"
@@ -534,12 +568,12 @@ class TestPromptsContract(unittest.TestCase):
 
     def test_catalog_version_matches_canonical_readme_version(self) -> None:
         """!
-        @brief Regression check verifying prompts-version.txt and all 18 prompts match README.md canonical version.
+        @brief Regression check verifying prompts-version.txt, HDT guide, and all 18 prompts match README.md canonical version.
         @satisfies PRM-168, PRM-413, PRM-414, SRS-819
         """
         readme_rule = next(
             rule
-            for rule in SYNTHETIC_USEREQ_VER_RULES
+            for rule in _load_project_ver_rules()
             if rule["pattern"] == "README.md"
         )
         readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
@@ -563,6 +597,11 @@ class TestPromptsContract(unittest.TestCase):
             parsed, _, _ = _parse_frontmatter(
                 (PROMPTS_DIR / name).read_text(encoding="utf-8")
             )
+            self.assertEqual(
+                parsed.get("compatibility"),
+                f"cli-usereq {canonical_version}",
+                f"{name} compatibility must match README.md ({canonical_version})",
+            )
             metadata = parsed.get("metadata")
             self.assertIsInstance(metadata, dict, f"{name} metadata must be a mapping")
             if isinstance(metadata, dict):
@@ -574,7 +613,7 @@ class TestPromptsContract(unittest.TestCase):
 
     def test_token_whitelist_and_single_trailing_args(self) -> None:
         """!
-        @brief Enforce 3-token whitelist and single trailing `%%ARGS%%` anchor.
+        @brief Enforce 2-token whitelist and single trailing `%%ARGS%%` anchor.
         @satisfies PRM-026, PRM-168, PRM-169
         """
         for name in CANONICAL_PROMPTS:
@@ -908,7 +947,6 @@ class TestPromptsContract(unittest.TestCase):
                     rendered = _synthetic_render_skill(
                         stem,
                         raw_text,
-                        cli_version="0.85.0",
                         template_path="/synthetic/templates dir",
                         args_replacement="$ARGUMENTS",
                     )
@@ -944,7 +982,6 @@ class TestPromptsContract(unittest.TestCase):
                 rendered_payload = _synthetic_render_skill(
                     "analyze",
                     sample_raw,
-                    cli_version="0.85.0",
                     template_path="/synthetic/templates",
                     args_replacement=arg_payload,
                 )

@@ -21,7 +21,6 @@ from typing import Any
 
 import yaml
 
-from . import __version__ as _PACKAGE_VERSION
 from .archive_check import CANONICAL_PROMPT_FILES, CANONICAL_TEMPLATE_FILES
 from .config_schema import VALID_PROVIDER_NAMES
 from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
@@ -33,7 +32,6 @@ CANONICAL_INSTALL_TOKENS: frozenset[str] = frozenset(
     {
         "%%ARGS%%",
         "%%TEMPLATE_PATH%%",
-        "%%CLIUSEREQVERSION%%",
     }
 )
 """! @brief Only install-time `%%...%%` tokens permitted in source prompt files."""
@@ -99,28 +97,24 @@ def _dry_render_skill_for_provider(
     raw_content: str,
     *,
     provider: str,
-    cli_version: str,
 ) -> str:
     """!
     @brief Dry-render one source prompt into a provider `SKILL.md` document strictly in memory.
-    @details Mirrors the `cli-usereq install` rendering pipeline: substitutes
-      `%%CLIUSEREQVERSION%%` prior to frontmatter extraction, emits `name: req-<stem>`
-      and single-line escaped `description`, preserves verbatim `version`,
-      `compatibility`, and `metadata` blocks, and substitutes `%%TEMPLATE_PATH%%` and
-      `%%ARGS%%` (`$ARGUMENTS`) without touching disk. Complexity: O(N) over content size.
-      Side effects: none.
+    @details Mirrors the `cli-usereq install` rendering pipeline: validates YAML
+      frontmatter verbatim, emits `name: req-<stem>` and single-line escaped
+      `description`, preserves verbatim `version`, `compatibility`, and `metadata`
+      blocks, and substitutes `%%TEMPLATE_PATH%%` and `%%ARGS%%` (`$ARGUMENTS`)
+      without touching disk. Complexity: O(N) over content size. Side effects: none.
     @param prompt_stem {str} Prompt filename stem (e.g. `orchestrate`, `new`).
     @param raw_content {str} Raw UTF-8 prompt file text.
     @param provider {str} Provider name from `SUPPORTED_CATALOG_PROVIDERS`.
-    @param cli_version {str} CLI version substituted for `%%CLIUSEREQVERSION%%`.
     @return {str} Dry-rendered `SKILL.md` UTF-8 text.
     @throws {ValueError} When leading frontmatter delimiters are missing.
     @throws {TypeError} When YAML frontmatter does not parse to a mapping.
     @satisfies SRS-821
     """
     del provider  # Rendered SKILL.md format is uniform across providers.
-    substituted = raw_content.replace("%%CLIUSEREQVERSION%%", cli_version)
-    match = _FRONTMATTER_RE.match(substituted)
+    match = _FRONTMATTER_RE.match(raw_content)
     if not match:
         raise ValueError("Missing leading YAML frontmatter block.")
     frontmatter, body = match.group(1), match.group(2)
@@ -250,7 +244,6 @@ def _validate_prompt_source_and_render(
     prompt_path: Path,
     raw_text: str,
     *,
-    cli_version: str,
     errors: list[dict[str, str]],
 ) -> str | None:
     """!
@@ -258,7 +251,6 @@ def _validate_prompt_source_and_render(
     @param rel_posix {str} Catalog-relative POSIX path (`prompts/<name>.md`).
     @param prompt_path {Path} Prompt file path.
     @param raw_text {str} UTF-8 prompt file text.
-    @param cli_version {str} CLI version substituted during dry-rendering.
     @param errors {list[dict[str, str]]} Accumulator for validation errors.
     @return {str | None} Normalized `metadata.version` when valid, else None.
     @satisfies SRS-820, SRS-821
@@ -439,7 +431,6 @@ def _validate_prompt_source_and_render(
                 stem,
                 raw_text,
                 provider=provider,
-                cli_version=cli_version,
             )
         except (TypeError, ValueError, yaml.YAMLError) as exc:
             _add_error(
@@ -526,7 +517,6 @@ def validate_catalog(
     source_dir: Path,
     *,
     tag: str | None = None,
-    cli_version: str | None = None,
 ) -> dict[str, Any]:
     """!
     @brief Validate a prompt and template catalog directory offline without writing to disk.
@@ -540,7 +530,6 @@ def validate_catalog(
       content size L. Side effects: none (strictly read-only).
     @param source_dir {Path} Catalog root directory containing `prompts/` and `templates/`.
     @param tag {str | None} Optional expected release tag (normalized before comparison).
-    @param cli_version {str | None} Optional CLI version used during in-memory dry-render.
     @return {dict[str, Any]} Schema-v1 catalog-check report dictionary (`ok`, `manifest`,
       `errors`, `warnings`, version metadata, and counts).
     @satisfies SRS-820, SRS-821
@@ -550,7 +539,6 @@ def validate_catalog(
     manifest_unsorted: dict[str, str] = {}
     prompt_versions: dict[str, str] = {}
 
-    resolved_cli_version = cli_version if cli_version is not None else (_PACKAGE_VERSION or "0.0.0")
     normalized_tag = _normalize_version(tag) if tag is not None else None
     if tag is not None and not normalized_tag:
         _add_error(
@@ -610,7 +598,6 @@ def validate_catalog(
                 rel_posix,
                 ppath,
                 raw_text,
-                cli_version=resolved_cli_version,
                 errors=errors,
             )
             if ver is not None:

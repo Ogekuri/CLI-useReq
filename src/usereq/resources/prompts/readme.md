@@ -1,6 +1,6 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Maintain only root README.md for human readers from user-visible implementation evidence or explicit editorial requests, and commit cleanly in a worktree. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
+compatibility: "cli-usereq 0.85.0"
 metadata:
   version: "0.85.0"
   usereq-protocol: "1"

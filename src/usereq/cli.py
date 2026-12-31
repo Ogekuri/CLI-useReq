@@ -86,9 +86,6 @@ DEBUG = False
 REQUIREMENTS_TEMPLATE_NAME = "Requirements_Template.md"
 """! @brief Name of the packaged requirements template file."""
 
-CLI_USEREQ_VERSION_PLACEHOLDER = "%%CLIUSEREQVERSION%%"
-"""! @brief Prompt document placeholder substituted with the running cli-usereq version at skill installation (SRS-751, SRS-095)."""
-
 AUTO_INSTALL_CONFIG_KEY = "auto-install"
 """! @brief Configuration key storing the auto-install enabled flag (SRS-420)."""
 
@@ -3522,31 +3519,25 @@ def _build_skill_replacements() -> dict[str, str]:
 def _render_skill_document(
     prompt_name: str,
     raw_prompt_text: str,
-    cli_version: str,
     replacements: Mapping[str, str],
 ) -> str:
     """!
     @brief Render one packaged prompt into its canonical `SKILL.md` UTF-8 text in memory.
-    @details Substitutes `%%CLIUSEREQVERSION%%` prior to frontmatter extraction (SRS-751),
-    validates that leading YAML frontmatter parses to a mapping, emits `name: req-<stem>`
-    and escaped single-line `description` (preferring `description` over `usage`, SRS-809),
-    copies `version`, `compatibility`, and `metadata` entries verbatim (SRS-752..SRS-754),
-    and applies `replacements` to the body. Shared by `run()` and `check` content parity
-    verification (SRS-464, SRS-824, SRS-825). Complexity: O(N) in prompt bytes. Side effects:
-    none (pure in-memory rendering).
+    @details Validates that leading YAML frontmatter parses to a mapping, emits
+    `name: req-<stem>` and escaped single-line `description` (preferring `description`
+    over `usage`, SRS-809), copies `version`, `compatibility`, and `metadata` entries
+    verbatim (SRS-752..SRS-754), and applies `replacements` to the body without
+    substituting removed legacy tokens. Shared by `run()` and `check` content parity
+    verification (SRS-464, SRS-824, SRS-825). Complexity: O(N) in prompt bytes. Side
+    effects: none (pure in-memory rendering).
     @param prompt_name {str} Prompt stem name (e.g. `analyze`).
     @param raw_prompt_text {str} Raw UTF-8 prompt file contents.
-    @param cli_version {str} Running cli-usereq version string.
     @param replacements {Mapping[str, str]} Body token substitution mapping.
     @return {str} Rendered `SKILL.md` document ending with a newline.
     @throws {ReqError} Raised when frontmatter delimiters are missing or YAML is invalid.
-    @satisfies SRS-464, SRS-751, SRS-752, SRS-753, SRS-754, SRS-809, SRS-824, SRS-825
+    @satisfies SRS-464, SRS-752, SRS-753, SRS-754, SRS-809, SRS-824, SRS-825
     """
-    content = apply_replacements(
-        raw_prompt_text,
-        {CLI_USEREQ_VERSION_PLACEHOLDER: cli_version},
-    )
-    frontmatter, prompt_body = extract_frontmatter(content)
+    frontmatter, prompt_body = extract_frontmatter(raw_prompt_text)
     try:
         parsed_fm = yaml.safe_load(frontmatter)
     except yaml.YAMLError as exc:
@@ -4146,7 +4137,7 @@ def collect_skill_check_anomalies(
         if raw_text:
             try:
                 rendered_text = _render_skill_document(
-                    prompt_name, raw_text, cli_version, skill_replacements
+                    prompt_name, raw_text, skill_replacements
                 )
                 expected_hashes[prompt_name] = hashlib.sha256(
                     rendered_text.encode("utf-8")
@@ -4564,20 +4555,19 @@ def run(args: Namespace) -> None:
     `--prj-base` (SRS-447), and installs `req-<prompt_name>/SKILL.md` skill artifacts
     exclusively into user-level CLI configuration directories under user HOME
     (SRS-381..SRS-386, SRS-354, SRS-464, SRS-486, SRS-493) without ever touching project
-    or git-repository directories. Substitutes `%%CLIUSEREQVERSION%%` before front matter
-    extraction (SRS-751), copies top-level `version` and `compatibility` front matter
-    entries verbatim (SRS-752..SRS-754), renders packaged guidelines/templates paths
-    lexically without following symlinks (SRS-095, SRS-360, SRS-402, SRS-403, SRS-498,
-    SRS-504, SRS-505), never substitutes or logs removed project directory tokens, never
-    creates project directories or persists project directory values (SRS-448), and prints
-    the home-relative completion path, resource report, and installation summary table
-    (SRS-036, SRS-049, SRS-290, SRS-291, SRS-513..SRS-516).
+    or git-repository directories. Copies top-level `version` and `compatibility`
+    front matter entries verbatim (SRS-752..SRS-754), renders packaged guidelines/templates
+    paths lexically without following symlinks (SRS-095, SRS-360, SRS-402, SRS-403, SRS-498,
+    SRS-504, SRS-505), never substitutes or logs removed project directory or version
+    tokens, never creates project directories or persists project directory values
+    (SRS-448), and prints the home-relative completion path, resource report, and
+    installation summary table (SRS-036, SRS-049, SRS-290, SRS-291, SRS-513..SRS-516).
     Complexity: O(P * V) over P packaged prompts and V enabled providers.
     Side effects: creates user-level skills directories/files under HOME and writes stdout.
     @param args {Namespace} Parsed CLI namespace.
     @return {None} Function return value.
     @throws {ReqError} If no provider is enabled (code 4) or packaged prompts are missing (code 9).
-    @satisfies SRS-035, SRS-064, SRS-095, SRS-279, SRS-354, SRS-360, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-504, SRS-505, SRS-513, SRS-514, SRS-515, SRS-516, SRS-751, SRS-752, SRS-753, SRS-754, SRS-809, SRS-822, SRS-823, SRS-824
+    @satisfies SRS-035, SRS-064, SRS-095, SRS-279, SRS-354, SRS-360, SRS-381, SRS-382, SRS-383, SRS-384, SRS-385, SRS-386, SRS-387, SRS-388, SRS-402, SRS-403, SRS-418, SRS-447, SRS-448, SRS-464, SRS-486, SRS-493, SRS-498, SRS-504, SRS-505, SRS-513, SRS-514, SRS-515, SRS-516, SRS-752, SRS-753, SRS-754, SRS-809, SRS-822, SRS-823, SRS-824
     """
     global VERBOSE, DEBUG
     VERBOSE = getattr(args, "verbose", False)
@@ -4609,11 +4599,6 @@ def run(args: Namespace) -> None:
     dlog(f"GUIDELINES_DIR={skill_replacements['%%GUIDELINES_PATH%%']}")
     dlog(f"GUIDELINES_FILE_LIST={skill_replacements['%%GUIDELINES_FILES%%']}")
     dlog(f"TEMPLATE_PATH={skill_replacements['%%TEMPLATE_PATH%%']}")
-
-    # Resolve the running cli-usereq version for the %%CLIUSEREQVERSION%% substitution
-    # (SRS-751).
-    cli_version = load_package_version()
-    dlog(f"CLIUSEREQVERSION={cli_version}")
 
     prompts_dir = RESOURCE_ROOT / "prompts"
     if not prompts_dir.is_dir():
@@ -4656,7 +4641,7 @@ def run(args: Namespace) -> None:
                     9,
                 )
         skill_text = _render_skill_document(
-            prompt_name, raw_prompt_text, cli_version, skill_replacements
+            prompt_name, raw_prompt_text, skill_replacements
         )
         rendered_skills.append((prompt_name, skill_text))
 
@@ -7254,7 +7239,6 @@ def run_catalog_check(args: Namespace) -> int:
     report = validate_catalog(
         source_dir,
         tag=str(tag) if tag is not None else None,
-        cli_version=load_package_version(),
     )
     if getattr(args, "as_json", False):
         print(json.dumps(report, indent=2))

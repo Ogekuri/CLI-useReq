@@ -836,3 +836,26 @@ def test_catalog_check_negative_cases_and_valid_protocol_field(
     assert rep_tok["ok"] is False  # nosec B101
     assert "CATALOG_UNKNOWN_TOKEN" in codes_tok  # nosec B101
     assert "CATALOG_TEMPLATE_INSTALL_TOKEN" in codes_tok  # nosec B101
+
+    # 9. Removed legacy %%CLIUSEREQVERSION%% token in prompt fails with CATALOG_UNKNOWN_TOKEN (exit 1)
+    c_legacy_ver = _copy_bundled_catalog(tmp_path / "c_legacy_ver")
+    an_legacy = c_legacy_ver / "prompts" / "analyze.md"
+    an_legacy.write_text(
+        an_legacy.read_text(encoding="utf-8").replace(
+            f'compatibility: "cli-usereq {expected_ver}"',
+            'compatibility: "cli-usereq %%CLIUSEREQVERSION%%"',
+        ),
+        encoding="utf-8",
+    )
+    rc_leg, out_leg, _ = _run_cli_capture(
+        monkeypatch,
+        capsys,
+        ["catalog-check", "--source", str(c_legacy_ver), "--json"],
+    )
+    assert rc_leg == 1  # nosec B101
+    rep_leg = json.loads(out_leg)
+    assert rep_leg["ok"] is False  # nosec B101
+    assert any(
+        e["code"] == "CATALOG_UNKNOWN_TOKEN" and "%%CLIUSEREQVERSION%%" in e["message"]
+        for e in rep_leg["errors"]
+    )  # nosec B101

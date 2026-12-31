@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -169,6 +170,8 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
             "17 executive skills",
             "18 source prompts",
             "18 canonical prompts",
+            "2 canonical token names (`ARGS`, `TEMPLATE_PATH`)",
+            "2-token whitelist",
             "req-release",
             "Non-worktree exception",
         )
@@ -178,6 +181,17 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
                 text,
                 f"Execution_Protocol_Common.md missing Protocol v1 term {term!r}",
             )
+
+        self.assertNotIn(
+            "CLIUSEREQVERSION",
+            text,
+            "Execution_Protocol_Common.md must not reference removed CLIUSEREQVERSION token",
+        )
+        self.assertNotIn(
+            "3-token whitelist",
+            text,
+            "Execution_Protocol_Common.md must specify the 2-token whitelist",
+        )
 
         self.assertNotIn(
             "git -C {{WT_GIT_BASE}} diff --name-only",
@@ -462,6 +476,35 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
         )
         self.assertIn("outside `tests/`", hdt)
         self.assertNotIn("outside default test directories", hdt)
+
+    def test_hdt_guide_version_matches_canonical_project_version(self) -> None:
+        """!
+        @brief Verify `HDT_Test_Authoring_Guide.md` `**Version:**` matches canonical README version via `.usereq.conf` `ver_rules`.
+        @satisfies PRM-164, PRM-413
+        """
+        usereq_conf = json.loads((REPO_ROOT / ".usereq.conf").read_text(encoding="utf-8"))
+        ver_rules = usereq_conf.get("ver_rules", [])
+        readme_rule = next(r for r in ver_rules if r["pattern"] == "README.md")
+        hdt_rule = next(
+            r
+            for r in ver_rules
+            if r["pattern"] == "src/usereq/resources/templates/HDT_Test_Authoring_Guide.md"
+        )
+
+        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        readme_match = re.search(readme_rule["regex"], readme_text)
+        self.assertIsNotNone(readme_match)
+        assert readme_match is not None  # nosec B101
+        canonical_version = readme_match.group(1)
+
+        hdt_text = (TEMPLATES_DIR / "HDT_Test_Authoring_Guide.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(f"**Version:** {canonical_version}", hdt_text)
+        hdt_match = re.search(hdt_rule["regex"], hdt_text)
+        self.assertIsNotNone(hdt_match)
+        assert hdt_match is not None  # nosec B101
+        self.assertEqual(hdt_match.group(1), canonical_version)
 
 
 if __name__ == "__main__":

@@ -285,7 +285,7 @@ No explicit performance optimizations identified.
 - **SRS-384**: MUST install provider `antigravity` skills to `~/.gemini/config/skills`.
 - **SRS-385**: MUST install provider `opencode` skills to `~/.config/opencode/skills`.
 - **SRS-386**: MUST install provider `pi` skills to `~/.pi/agent/skills`.
-- **SRS-095**: MUST generate `SKILL.md` for each enabled provider skill subdirectory using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%ARGS%%`, and `%%CLIUSEREQVERSION%%` tokens and provider-resolved YAML front matter.
+- **SRS-095**: MUST generate `SKILL.md` for each enabled provider skill subdirectory using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, and `%%ARGS%%` tokens and provider-resolved YAML front matter.
 - **SRS-368**: MUST set `SKILL.md` YAML `name` to `req-<prompt_name>` and `description` to the YAML-escaped output of `extract_skill_description(prompt_frontmatter)`.
 - **SRS-389**: MUST NOT emit `model`, `tools`, or `allowed-tools` fields in generated skill artifacts.
 - **SRS-402**: MUST render the `%%GUIDELINES_PATH%%` substitution as the home-relative `~/`-prefixed GUIDELINES_DIR path ending with `/`.
@@ -314,9 +314,9 @@ No explicit performance optimizations identified.
 - **SRS-470**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-486**: MUST install provider `openclaw` skills to `~/.openclaw/workspace/skills`.
 - **SRS-493**: MUST install provider `copilot` skills to `~/.copilot/skills`.
-- **SRS-751**: MUST substitute every `%%CLIUSEREQVERSION%%` occurrence of a packaged prompt document with the running cli-usereq version resolved by `load_package_version()` before front matter extraction.
+- **SRS-751**: MUST treat `%%CLIUSEREQVERSION%%` substitution as a removed legacy behavior and keep it unsupported without substituting `%%CLIUSEREQVERSION%%` tokens.
 - **SRS-752**: MUST copy the prompt front matter top-level `version` entry line verbatim into the generated `SKILL.md` front matter immediately after the `description` entry.
-- **SRS-753**: MUST copy the prompt front matter top-level `compatibility` entry block verbatim, after SRS-751 substitution, into the generated `SKILL.md` front matter immediately after the `version` entry.
+- **SRS-753**: MUST copy the prompt front matter top-level `compatibility` entry block verbatim into the generated `SKILL.md` front matter immediately after the `version` entry.
 - **SRS-754**: MUST omit the `version` or `compatibility` entry from the generated `SKILL.md` front matter when the prompt front matter declares no such top-level entry.
 - **SRS-837**: MUST install provider `mistral-vibe` skills to `~/.vibe/skills`.
 
@@ -496,7 +496,7 @@ No explicit performance optimizations identified.
 - **SRS-644**: MUST include unit tests in `tests/test_cli.py` verifying that the `Installed` cell resolves `yes` through the SRS-643 `--prj-base` local-bin fallback and `no` when neither `PATH` nor the local bin resolves.
 - **SRS-639**: MUST include unit tests verifying every CLI-generated table renders the rounded corner borders of SRS-636 and the double-line header separator of SRS-637.
 - **SRS-747**: MUST include unit tests in `tests/test_cli.py` verifying that the packaged guidelines directory contains `Google_Rust_Style_Guide.md` as a non-hidden regular file enumerated by the `%%GUIDELINES_FILES%%` substitution.
-- **SRS-765**: MUST include unit tests in `tests/test_cli.py` verifying that installed skills carry the prompt `version` entry verbatim and `compatibility.cli-usereq` equal to the running version, with no residual `%%CLIUSEREQVERSION%%` token.
+- **SRS-765**: MUST include unit tests in `tests/test_cli.py` verifying installed skills copy `version` and literal `compatibility` (`cli-usereq <running_version>`) verbatim without residual or substituted `%%CLIUSEREQVERSION%%` tokens.
 - **SRS-766**: MUST include unit tests in `tests/test_cli.py` verifying that `check` prints `(none)` with exit code 0 when every skill is present and conforming.
 - **SRS-767**: MUST include unit tests in `tests/test_cli.py` verifying `check` reports `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE`, and `CONTENT MISMATCH` rows, exit code 1 on anomalies, and exit code 4 without enabled providers.
 
@@ -816,7 +816,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-006**: MUST organize artifacts into dedicated prompt and template with explicit responsibilities.
 - **PRM-007**: MUST standardize repeated operational instructions, including Git-state checks and completion or error messages, using identical wording across prompts and forbidding bell-control output suffixes, except prompt-name specialization.
 - **PRM-008**: MUST implement text-first interaction semantics and MUST NOT require GUI-specific behavior.
-- **PRM-009**: MUST preserve installation tokens (`%%ARGS%%`, `%%CLIUSEREQVERSION%%`, `%%TEMPLATE_PATH%%`), use literal `usereq/docs`, `src`, and `tests` under `{{ORIG_PRJ_BASE}}`/`{{WT_PRJ_BASE}}`, and bind runtime keywords (`{{ORIG_GIT_BASE}}`, `{{WT_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, `{{SOURCE_FILE_COUNT}}`, `{{WORKTREE_NAME}}`) without directory placeholders.
+- **PRM-009**: MUST preserve installation tokens (`%%ARGS%%`, `%%TEMPLATE_PATH%%`) with zero frontmatter tokens, use literal `usereq/docs`, `src`, and `tests` under `{{ORIG_PRJ_BASE}}`/`{{WT_PRJ_BASE}}`, and bind runtime keywords (`{{ORIG_GIT_BASE}}`, `{{WT_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, `{{SOURCE_FILE_COUNT}}`, `{{WORKTREE_NAME}}`) without directory placeholders.
 
 ### 8.2 Common Prompt, Template, Protocol "1", and Contract-Test Requirements
 - **PRM-010**: MUST define `analyze.md` to produce a read-only analysis report from available project artifacts.
@@ -835,7 +835,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-023**: MUST define `write.md` to generate an SRS from user-request text without relying on source-code evidence.
 - **PRM-024**: MUST define `readme.md` to maintain root `README.md` for human readers from user-visible implementation evidence or explicit editorial requests.
 - **PRM-025**: MUST define `flowchart.md` to generate `FLOWCHART.md` as a domain-neutral Mermaid flowchart of primary program flow from source-code evidence only.
-- **PRM-026**: MUST restrict prompt installation tokens to `%%ARGS%%`, `%%CLIUSEREQVERSION%%`, and `%%TEMPLATE_PATH%%`, resolving runtime bases (`{{ORIG_PRJ_BASE}}`, `{{ORIG_GIT_BASE}}`, `{{WT_PRJ_BASE}}`, `{{WT_GIT_BASE}}`), metadata, and `{{WORKTREE_NAME}}` via `cli-usereq context --json` and `git-wt-name` using literal `usereq/docs`, `src`, and `tests`.
+- **PRM-026**: MUST restrict prompt installation tokens to `%%ARGS%%` and `%%TEMPLATE_PATH%%` (zero frontmatter tokens), resolving runtime bases (`{{ORIG_PRJ_BASE}}`, `{{ORIG_GIT_BASE}}`, `{{WT_PRJ_BASE}}`, `{{WT_GIT_BASE}}`), metadata, and `{{WORKTREE_NAME}}` via `context --json` and `git-wt-name` with literal `usereq/docs`, `src`, and `tests`.
 - **PRM-027**: MUST NOT contain typo and grammar errors, except fenced code blocks, inline-code spans, literal error strings, placeholders, and command snippets.
 - **PRM-028**: MUST enforce stateless CLI and worktree rules in `Execution_Protocol_Common.md`: prefix runnable `cli-usereq` calls with `USEREQ_NO_UPDATE_CHECK=1`, emit single-command bullets, bind `wt_git_base`/`wt_prj_base` from `git-wt-create --json`, check `workflow-state --json` pre-staging and pre-merge, and delete worktrees only when locally created and not host-owned.
 - **PRM-029**: MUST require prompt instructions that generate shell commands to emit only linear commands compatible with restrictive filtering systems.
@@ -845,7 +845,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-033**: MUST avoid unnecessary verbosity while retaining canonical executable literals, linear single-command bullets without jammed `+` or compound `;` CLI sequences, local pre-write guard recaps, and compact `PASS`/`STOP` decision examples.
 - **PRM-034**: MUST reject unauthorized chain interrupts, delete worktrees via `git-wt-delete` only when `created_worktree_here == true` and `cleanup_owned_by_host == false` (never `git restore .`, `git checkout .`, or `git clean -fd`), and run `merge --abort` on conflicts before `STATUS_ERROR`.
 - **PRM-035**: MUST reject new hallucination-risk instructions, requiring evidence-backed claims, explicit candidate marking for uncertain links, and pausing to ask on material product/behavioral ambiguity instead of fabricating normative SRS rules.
-- **PRM-036**: MUST standardize every prompt YAML frontmatter to Agent Skills syntax with literal `description` (`<= 1024` chars, capability and triggers first, containing `.usereq.conf` guard), string `compatibility: "cli-usereq %%CLIUSEREQVERSION%%"`, and `metadata:` (`version`, `argument-hint`), omitting redundant `usage` drift.
+- **PRM-036**: MUST standardize every prompt YAML frontmatter to Agent Skills syntax with literal `description` (`<= 1024` chars, `.usereq.conf` guard), literal `compatibility: "cli-usereq <version>"` managed via `ver_rules`, and `metadata:` (`version`, `argument-hint`), omitting `usage` drift.
 - **PRM-037**: MUST enforce the 5-state `static-check --json` contract: `PASS` passes, `FAIL` enters bounded fixes, `INCOMPLETE` blocks (never masked), `EMPTY_SELECTION` runs full `static-check --json`, and `NO_SOURCE_CODE_DETECTED` verifies textual/contract scope.
 - **PRM-038**: MUST require prompt instructions that generate shell commands to avoid command substitution (`$()` or backticks), complex variable expansion, nested substitution, shell-derived helper composition, nested shell logic, and nested pipelines.
 - **PRM-039**: MUST require shell-command instructions to apply safe literal-argument handling and to use explicit option termination for `rg` and `git grep` patterns beginning with `-` or `--`.
@@ -871,7 +871,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-059**: MUST require gathering all evidence a Step needs before producing its output and MUST NOT split a single logical operation across multiple iterations.
 - **PRM-060**: MUST require pausing for a tool response only when a Step explicitly depends on it, otherwise proceeding autonomously to the next Step.
 - **PRM-061**: MUST require the iteration and context economy rules to govern how the agent organizes and sequences the work described in the `## Steps` section.
-- **PRM-062**: MUST define every prompt YAML frontmatter field using literal, placeholder-free metadata interpretable at skill registration before pre-flight context resolution, except the installation-substituted `%%CLIUSEREQVERSION%%` value.
+- **PRM-062**: MUST define every prompt YAML frontmatter field using strictly literal, placeholder-free metadata (including `compatibility: "cli-usereq <version>"`) interpretable at skill registration before pre-flight context resolution without installation-token exceptions.
 - **PRM-063**: MUST bind `{{PRJ_BASE}}` independently for each single-project invocation to the target project within the active worktree, retaining provenance and directory existence evidence.
 - **PRM-064**: MUST resolve `{{PRJ_BASE}}` using current invocation context first and uniquely corroborated project metadata second, treating the current directory as a candidate rather than a default.
 - **PRM-065**: MUST validate the resolved project base, dynamically bound paths, and host-supplied `wt_prj_base`/`wt_git_base` against active-worktree containment, including symlink targets and existing ancestors.
@@ -978,7 +978,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-166**: `src/usereq/resources/templates/Execution_Protocol_Common.md` MUST document Protocol `"1"` (including the §1 compatibility gate, `context --json`, `catalog-check`, `workflow-state --json`, `git-wt-create --json`, 5-state `static-check --json`) without referencing non-existent commands.
 - **PRM-167**: MUST provide an offline, zero-network, standard-library Python `unittest` contract suite under `tests/` (executable via `uv run pytest` and stdlib `unittest`) annotated with Doxygen `@satisfies` tags while keeping `src/usereq/resources/prompts/` and `src/usereq/resources/templates/` free of Doxygen tags.
 - **PRM-168**: Deterministic tests MUST verify all 18 prompts and 5 templates are non-symlink regular files with valid YAML frontmatter, uniform `metadata.version`, `metadata.usereq-protocol: "1"`, and single trailing `%%ARGS%%`.
-- **PRM-169**: Deterministic tests MUST verify the 3-token whitelist (`%%ARGS%%`, `%%TEMPLATE_PATH%%`, `%%CLIUSEREQVERSION%%`), zero template tokens, and ephemeral multi-provider synthetic rendering across all supported providers (SRS-364) with zero leftover `%%...%%` and preserved `{{...}}` and `$ARGUMENTS`.
+- **PRM-169**: Deterministic tests MUST verify the 2-token whitelist (`%%ARGS%%`, `%%TEMPLATE_PATH%%`), zero frontmatter/template tokens, and ephemeral multi-provider synthetic rendering across all supported providers (SRS-364) with zero leftover `%%...%%` and preserved `{{...}}` and `$ARGUMENTS`.
 - **PRM-170**: Deterministic tests MUST verify Mode B header order, local `Guard:` rules, linear single-command shell safety, `USEREQ_NO_UPDATE_CHECK=1` prefixes, 17 executive redirects, and `Verification Delta` plus `STATUS_ERROR` on code-mutating prompts.
 - **PRM-171**: Deterministic tests MUST verify a pure `~~~NEXT_WORKFLOW`, `STATUS_OK`, and `STATUS_ERROR` handoff parser and recorded-trace grader without simulating LLM execution in Python.
 - **PRM-172**: `tests/orchestration.md` and `tests/context_keyword_resolution.md` MUST stay synchronized with `CLI-useReq` paths, all supported providers (SRS-364), `PRM-*` requirement IDs, and the 18-prompt Protocol `"1"` contract while keeping unexecuted live-model evaluation cases separated and marked `NOT RUN`.
@@ -1258,11 +1258,11 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-412**: MUST load `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` once at startup as the canonical shared contract for the orchestration run.
 
 ### 8.20 Catalog Versioning Rules (.usereq.conf)
-- **PRM-413**: MUST define `.usereq.conf` `ver_rules` entries covering `src/usereq/resources/prompts/*.md` (`metadata.version`) and `src/usereq/resources/prompts-version.txt` so release version bumps keep bundled catalog versions synchronized with `CLI-useReq`.
+- **PRM-413**: MUST define `.usereq.conf` `ver_rules` covering `src/usereq/resources/prompts/*.md` (`metadata.version` and `compatibility`), `src/usereq/resources/prompts-version.txt`, and `src/usereq/resources/templates/HDT_Test_Authoring_Guide.md` (`**Version:** <version>`) so releases keep catalog versions synchronized.
 - **PRM-414**: MUST keep the `.usereq.conf` `ver_rules` entry for `README.md` as the canonical version source for `CLI-useReq` release version updates.
 
 ### 8.21 Release Prompt (release.md)
-- **PRM-415**: MUST provide `src/usereq/resources/prompts/release.md` with Protocol `"1"` metadata, `compatibility: "cli-usereq %%CLIUSEREQVERSION%%"`, uniform `metadata.version`, `.usereq.conf` activation guard, Mode B H2 order, local `Guard:` rules, and single trailing `%%ARGS%%`.
+- **PRM-415**: MUST provide `src/usereq/resources/prompts/release.md` with Protocol `"1"` metadata, literal `compatibility: "cli-usereq <version>"`, uniform `metadata.version`, `.usereq.conf` activation guard, Mode B H2 order, local `Guard:` rules, and single trailing `%%ARGS%%`.
 - **PRM-416**: `release.md` MUST execute directly on `{{ORIG_PRJ_BASE}}` and `{{ORIG_GIT_BASE}}` without creating a stateless worktree because releases mutate real configured branches, tags, and remotes.
 - **PRM-417**: `release.md` MUST invoke `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} --git-base={{ORIG_GIT_BASE}}` linearly for `ver`, `chver`, and `release` actions without modifying `.usereq.conf`, `~/.config/cli-usereq`, or invoking `galias`.
 - **PRM-418**: `release.md` MUST fail closed on ambiguous release level, malformed version operands, missing release prerequisites, or `pre_release_check`/`build_script`/push failures without fabricating recovery or retrying pushes automatically.

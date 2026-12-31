@@ -1,6 +1,6 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Generate and commit only WORKFLOW.md as a source-derived runtime execution-unit, internal call-trace, and communication-edge model. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
+compatibility: "cli-usereq 0.85.0"
 metadata:
   version: "0.85.0"
   usereq-protocol: "1"
