@@ -532,6 +532,46 @@ class TestPromptsContract(unittest.TestCase):
             "All 18 prompt metadata.version values must match prompts-version.txt",
         )
 
+    def test_catalog_version_matches_canonical_readme_version(self) -> None:
+        """!
+        @brief Regression check verifying prompts-version.txt and all 18 prompts match README.md canonical version.
+        @satisfies PRM-168, PRM-413, PRM-414, SRS-819
+        """
+        readme_rule = next(
+            rule
+            for rule in SYNTHETIC_USEREQ_VER_RULES
+            if rule["pattern"] == "README.md"
+        )
+        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        readme_match = re.search(readme_rule["regex"], readme_text)
+        self.assertIsNotNone(
+            readme_match,
+            "README.md must declare the canonical project version matching ver_rules",
+        )
+        if readme_match is None:
+            return
+        canonical_version = readme_match.group(1)
+
+        prompts_version = _load_prompts_version(PROMPTS_VERSION_PATH)
+        self.assertEqual(
+            prompts_version,
+            canonical_version,
+            f"prompts-version.txt ({prompts_version}) must match README.md ({canonical_version})",
+        )
+
+        for name in CANONICAL_PROMPTS:
+            parsed, _, _ = _parse_frontmatter(
+                (PROMPTS_DIR / name).read_text(encoding="utf-8")
+            )
+            metadata = parsed.get("metadata")
+            self.assertIsInstance(metadata, dict, f"{name} metadata must be a mapping")
+            if isinstance(metadata, dict):
+                self.assertEqual(
+                    metadata.get("version"),
+                    canonical_version,
+                    f"{name} metadata.version ({metadata.get('version')}) must match README.md ({canonical_version})",
+                )
+
     def test_token_whitelist_and_single_trailing_args(self) -> None:
         """!
         @brief Enforce 3-token whitelist and single trailing `%%ARGS%%` anchor.

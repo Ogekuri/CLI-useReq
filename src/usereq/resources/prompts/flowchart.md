@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Generate and commit only FLOWCHART.md as a source-derived, domain-neutral Mermaid primary-runtime flowchart. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.44.0"
+  version: "0.85.0"
   usereq-protocol: "1"
   argument-hint: "Optional focus scope for primary-flow Mermaid diagram generation (can be empty)"
 ---

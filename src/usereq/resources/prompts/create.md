@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Create or complete REQUIREMENTS.md from existing source-code evidence, validate with srs-lint, and commit cleanly so downstream workflows can chain seamlessly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.44.0"
+  version: "0.85.0"
   usereq-protocol: "1"
   argument-hint: "Optional focus scope or context for source-derived SRS creation (can be empty)"
 ---

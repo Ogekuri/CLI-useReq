@@ -2,7 +2,7 @@
 description: "Executive skill delegated only by req-orchestrate: Draft or update only REQUIREMENTS.md from user-request text without inspecting source code, validate with srs-lint, and commit cleanly so downstream implementation can chain seamlessly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
-  version: "0.44.0"
+  version: "0.85.0"
   usereq-protocol: "1"
   argument-hint: "Description of the application or requirements to draft (English SRS output)"
 ---
