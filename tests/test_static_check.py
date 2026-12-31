@@ -3935,11 +3935,15 @@ class TestEnableStaticCheckConfigPersistence(GlobalConfigIsolatedTestCase):
         """SRS-770/SRS-798: save_config without static_check_config persists packaged defaults."""
         import json
 
-        from usereq.cli import default_static_check_map, save_config
+        from usereq.cli import (
+            PROJECT_CONFIG_KEYS,
+            default_static_check_map,
+            save_config,
+        )
 
         save_config(self.tmp)
         payload = json.loads(self.config_path.read_text())
-        self.assertEqual(sorted(payload), ["static-check"])
+        self.assertEqual(sorted(payload), sorted(PROJECT_CONFIG_KEYS))
         self.assertEqual(payload["static-check"], default_static_check_map())
 
     def test_load_static_check_returns_defaults_when_key_absent(self) -> None:
@@ -4621,7 +4625,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         )
         self.assertEqual(rc, 0)
         payload = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.assertEqual(sorted(payload), ["static-check"])
+        self.assertEqual(sorted(payload), sorted(cli.PROJECT_CONFIG_KEYS))
         self.assertEqual(
             sorted(payload["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK)
         )

@@ -451,7 +451,7 @@ class TestPhase3AnalyzerDoxygenCompressUpgrades:
         assert cli.main(["check"]) == 0  # nosec B101
         prompts_dir = cli.RESOURCE_ROOT / "prompts"
         expected_stems = sorted(p.stem for p in prompts_dir.glob("*.md"))
-        assert len(expected_stems) == 17  # nosec B101
+        assert len(expected_stems) == 18  # nosec B101
         cli_ver = cli.load_package_version()
         for stem in expected_stems:
             skill_file = tmp_path / ".pi" / "agent" / "skills" / f"req-{stem}" / "SKILL.md"

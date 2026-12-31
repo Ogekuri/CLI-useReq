@@ -56,6 +56,7 @@ from .config_schema import (
     format_removed_project_config_keys_error,
     normalize_relative_dir,
     parameter_scope,
+    schema_parameter,
 )
 from .project_files import (
     ProjectScanError,
@@ -495,7 +496,7 @@ def build_parser() -> argparse.ArgumentParser:
         "{test-static-check,git-check,docs-check,git-wt-name,git-wt-create,"
         "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,tokens,summarize,compress,find,"
         "files-static-check,static-check,references,context,init,srs-lint,trace,srs-diff,impact,srs-renumber,"
-        "install,audit,uninstall,show,check} ..."
+        "workflow-state,catalog-check,ver,chver,release,install,audit,uninstall,show,check} ..."
     )
     parser = argparse.ArgumentParser(
         description="Initialize a project with useReq resources.",
@@ -509,13 +510,14 @@ def build_parser() -> argparse.ArgumentParser:
         dest="prj_base",
         help=(
             "Absolute project base directory holding the project-local .usereq.conf "
-            "file (static-check). Project directories are hardcoded to usereq/docs, "
+            "file (static-check, master, develop, work, ver_rules, build_script, "
+            "pre_release_check). Project directories are hardcoded to usereq/docs, "
             "tests, and src. Required for docs-check, git-wt-create, "
             "--enable/--disable/--reset-static-check, --set/--unset on project-scoped "
             "paths, the project-scan analysis subcommands (tokens, summarize, references, "
             "compress, find, static-check, files-static-check), and the deterministic SRS "
             "subcommands (context, init, srs-lint, trace, srs-diff, impact, srs-renumber); "
-            "optional for show, audit, --print, --info, and --get."
+            "optional for show, audit, ver, chver, release, --print, --info, and --get."
         ),
     )
     parser.add_argument(
@@ -761,7 +763,7 @@ def build_parser() -> argparse.ArgumentParser:
             "git-wt-delete,files-tokens,files-summarize,files-compress,files-find,"
             "tokens,summarize,compress,find,files-static-check,static-check,"
             "references,context,init,srs-lint,trace,srs-diff,impact,srs-renumber,"
-            "install,audit,uninstall,show,check}"
+            "workflow-state,catalog-check,ver,chver,release,install,audit,uninstall,show,check}"
         ),
     )
 
@@ -1228,6 +1230,84 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional expected catalog version tag (e.g. v0.41.1).",
     )
     sub.add_argument("--json", dest="as_json", action="store_true", default=False, help="Emit JSON output.")
+
+    sub = subparsers.add_parser(
+        "ver",
+        parents=[base_options],
+        usage="req ver [--verbose] [--debug] [--prj-base PRJ_BASE] [--git-base GIT_BASE]",
+        help=(
+            "Detect and print the canonical semantic version across .usereq.conf "
+            "ver_rules (optional --prj-base and --git-base)."
+        ),
+    )
+    sub.add_argument(
+        "--verbose",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print per-file regex match states.",
+    )
+    sub.add_argument(
+        "--debug",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print matched files per rule and enable verbose output.",
+    )
+
+    sub = subparsers.add_parser(
+        "chver",
+        parents=[base_options],
+        usage="req chver <major.minor.patch> [--prj-base PRJ_BASE] [--git-base GIT_BASE]",
+        help=(
+            "Update all version-managed repository files matching .usereq.conf "
+            "ver_rules to <major.minor.patch> (optional --prj-base and --git-base)."
+        ),
+    )
+    sub.add_argument(
+        "chver_version",
+        metavar="VERSION",
+        help="Target semantic version in <major>.<minor>.<patch> format.",
+    )
+
+    sub = subparsers.add_parser(
+        "release",
+        parents=[base_options],
+        usage=(
+            "req release <patch|minor|major> [dev|develop|--dev|--develop] "
+            "[--include-patch] [--resume] [--prj-base PRJ_BASE] [--git-base GIT_BASE]"
+        ),
+        help=(
+            "Execute a GAlias-compatible release or --resume publication using "
+            ".usereq.conf settings (optional --prj-base and --git-base)."
+        ),
+    )
+    sub.add_argument(
+        "--dev",
+        "--develop",
+        dest="release_dev",
+        action="store_true",
+        default=False,
+        help="Limit release integration, tagging, and publication to the configured develop branch.",
+    )
+    sub.add_argument(
+        "--include-patch",
+        dest="release_include_patch",
+        action="store_true",
+        default=False,
+        help="Include the latest patch release section when regenerating CHANGELOG.md.",
+    )
+    sub.add_argument(
+        "--resume",
+        dest="release_resume",
+        action="count",
+        default=0,
+        help="Validate and resume publication of an already prepared local release.",
+    )
+    sub.add_argument(
+        "release_operands",
+        nargs="*",
+        metavar="ARG",
+        help="Release level (patch, minor, major) and optional develop scope token (dev, develop).",
+    )
     return parser
 
 
@@ -2502,11 +2582,31 @@ def _sync_project_payload(
     stored = _read_project_payload(project_base) if raw is None else raw
     if "static-check" in stored:
         validate_static_check_config(stored["static-check"])
+    for key in PROJECT_CONFIG_KEYS:
+        if key == "static-check" or key not in stored:
+            continue
+        node = schema_parameter(key)
+        if node is not None:
+            try:
+                config_cli.validate_node(node, stored[key], key)
+            except config_cli.ConfigError as exc:
+                raise ReqError(exc.message, 11) from exc
     if exists and not _project_payload_missing_defaults(stored):
         return stored
-    completed: dict[str, Any] = {
-        "static-check": _merge_project_static_check(stored.get("static-check")),
-    }
+    defaults = config_cli.default_config(PROJECT_CONFIG_KEYS)
+    completed: dict[str, Any] = {}
+    for key in PROJECT_CONFIG_KEYS:
+        if key == "static-check":
+            completed[key] = _merge_project_static_check(stored.get("static-check"))
+        elif key in stored:
+            val = stored[key]
+            completed[key] = (
+                val.strip()
+                if key in ("build_script", "pre_release_check") and isinstance(val, str)
+                else copy.deepcopy(val)
+            )
+        else:
+            completed[key] = defaults[key]
     for key, value in stored.items():
         if key not in CONFIG_KEYS:
             completed[key] = copy.deepcopy(value)
@@ -7163,6 +7263,95 @@ def run_catalog_check(args: Namespace) -> int:
     return 0 if report["ok"] else 1
 
 
+def run_ver_cmd(args: Namespace) -> int:
+    """!
+    @brief Execute `ver`: detect and print canonical semantic version from `.usereq.conf`.
+    @details Resolves the git repository root and read-only `.usereq.conf` from optional
+      `--git-base`/`--prj-base` or `cwd` and delegates to `usereq.release.run_ver`.
+    @param args {Namespace} Parsed CLI namespace.
+    @return {int} Exit code 0 on success.
+    @throws {ReqError} Raised on version detection or configuration errors.
+    @satisfies SRS-841, SRS-842, SRS-843, SRS-844
+    """
+    from .release import ReleaseError, resolve_release_context, run_ver
+
+    try:
+        repo_root, project_config = resolve_release_context(
+            prj_base=getattr(args, "prj_base", None),
+            git_base=getattr(args, "git_base", None),
+        )
+        run_ver(
+            repo_root,
+            project_config,
+            verbose=bool(getattr(args, "verbose", False)),
+            debug=bool(getattr(args, "debug", False)),
+        )
+    except ReleaseError as exc:
+        raise ReqError(exc.message, exc.code) from None
+    return 0
+
+
+def run_chver_cmd(args: Namespace) -> int:
+    """!
+    @brief Execute `chver`: rewrite matched version files to `<major.minor.patch>`.
+    @details Resolves the git repository root and read-only `.usereq.conf` from optional
+      `--git-base`/`--prj-base` or `cwd` and delegates to `usereq.release.run_chver`.
+    @param args {Namespace} Parsed CLI namespace carrying `chver_version`.
+    @return {int} Exit code 0 on success.
+    @throws {ReqError} Raised on invalid version, detection error, or write error.
+    @satisfies SRS-841, SRS-842, SRS-843, SRS-845
+    """
+    from .release import ReleaseError, resolve_release_context, run_chver
+
+    try:
+        repo_root, project_config = resolve_release_context(
+            prj_base=getattr(args, "prj_base", None),
+            git_base=getattr(args, "git_base", None),
+        )
+        run_chver(repo_root, project_config, str(args.chver_version))
+    except ReleaseError as exc:
+        raise ReqError(exc.message, exc.code) from None
+    return 0
+
+
+def run_release_cmd(args: Namespace) -> int:
+    """!
+    @brief Execute `release`: run GAlias-compatible release pipeline or `--resume`.
+    @details Validates release operands fail-closed via `parse_release_args`, resolves
+      git root and read-only `.usereq.conf`, and delegates to `usereq.release.run_release`.
+    @param args {Namespace} Parsed CLI namespace for `release`.
+    @return {int} Exit code 0 on success.
+    @throws {ReqError} Raised on invalid operands, failed hooks, unmet prerequisites, or git error.
+    @satisfies SRS-841, SRS-842, SRS-846, SRS-847, SRS-848, SRS-849, SRS-850, SRS-851
+    """
+    from .release import (
+        ReleaseError,
+        parse_release_args,
+        resolve_release_context,
+        run_release,
+    )
+
+    tokens: list[str] = list(getattr(args, "release_operands", []) or [])
+    if getattr(args, "release_dev", False):
+        tokens.append("--dev")
+    if getattr(args, "release_include_patch", False):
+        tokens.append("--include-patch")
+    resume_count = int(getattr(args, "release_resume", 0) or 0)
+    for _ in range(resume_count):
+        tokens.append("--resume")
+
+    try:
+        options = parse_release_args(tokens)
+        repo_root, project_config = resolve_release_context(
+            prj_base=getattr(args, "prj_base", None),
+            git_base=getattr(args, "git_base", None),
+        )
+        run_release(repo_root, project_config, options)
+    except ReleaseError as exc:
+        raise ReqError(exc.message, exc.code) from None
+    return 0
+
+
 def run_init(args: Namespace) -> int:
     """!
     @brief Execute `init`: bootstrap `.usereq.conf`, docs directory, and `REQUIREMENTS.md`.
@@ -7423,6 +7612,9 @@ _KNOWN_SUBCOMMAND_TOKENS = frozenset(
         "srs-renumber",
         "workflow-state",
         "catalog-check",
+        "ver",
+        "chver",
+        "release",
     }
 )
 
@@ -7602,6 +7794,12 @@ def main(argv: list[str] | None = None) -> int:
                 return run_workflow_state(args)
             elif command == "catalog-check":
                 return run_catalog_check(args)
+            elif command == "ver":
+                return run_ver_cmd(args)
+            elif command == "chver":
+                return run_chver_cmd(args)
+            elif command == "release":
+                return run_release_cmd(args)
             return 0
         # Implicit install flow: user-level only, never requires --prj-base (SRS-381, SRS-447).
         run(args)

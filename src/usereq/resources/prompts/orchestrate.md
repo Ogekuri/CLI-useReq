@@ -1,5 +1,5 @@
 ---
-description: "Orchestrate software-development workflows until no follow-up tasks remain. Use for investigation, compliance audits, coverage, bug fixes, refactoring, requirement changes, additive features, end-to-end SRS implementation, SRS drafting/reorganization/renumbering, README updates, and WORKFLOW/REFERENCES/FLOWCHART generation. Routes executive workflows and enforces read-only analysis before change, fix, new, and refactor. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
+description: "Orchestrate software-development workflows until no follow-up tasks remain. Use for investigation, compliance audits, coverage, bug fixes, refactoring, requirement changes, additive features, end-to-end SRS implementation, SRS drafting/reorganization/renumbering, README updates, WORKFLOW/REFERENCES/FLOWCHART generation, and explicit release/version execution. Routes executive workflows, enforces read-only analysis before change, fix, new, and refactor, and dispatches req-release strictly on explicit user request. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
 compatibility: "cli-usereq %%CLIUSEREQVERSION%%"
 metadata:
   version: "0.44.0"
@@ -39,11 +39,13 @@ Resolve skills via installed `req-<name>` or sibling files relative to this skil
 | srs-reorganization | `req-recreate` | Reorganize source-derived SRS preserving existing IDs; SRS-only. |
 | refactoring | `req-refactor` | Improve internals preserving behavior, public APIs, and SRS; gated by `req-analyze`. |
 | source-index | `req-references` | Regenerate only `REFERENCES.md` via `cli-usereq references`. |
+| release | `req-release` | Run explicit `ver`, `chver`, `release`, or `release --resume` directly on original repo; explicit-request-only, non-worktree. |
 | id-renumbering | `req-renumber` | Deterministically renumber SRS IDs + `@satisfies` via `cli-usereq srs-renumber`. |
 | runtime-model | `req-workflow` | Generate/update only `WORKFLOW.md` execution units and call-traces. |
 | user-text-srs | `req-write` | Draft/update only `REQUIREMENTS.md` from user text; no source inference. |
 
 Naming a gated executive still passes through `req-analyze` first. Route ambiguous implementation intent to `req-analyze` first.
+- **Explicit-request-only release hard rule**: dispatch `req-release` ONLY when `[User's Request]` explicitly asks to run a release, release resume, or version action (`ver`, `chver`, `release`, or `release --resume`). NEVER trigger `req-release` autonomously as an implicit follow-up after code, fix, change, or documentation workflows. When `[User's Request]` combines code/SRS edits with an explicit release, complete and verify all editing and audit tasks first and dispatch `req-release` strictly last.
 
 ## Dual-Mode Delegation, Analysis Gate & Bootstrapping
 - **Mode A (Subagent-capable host)**: spawn one isolated child at a time with payload `{task_id, role, request, context_json, authorization_scope, host_lifecycle, analysis_receipt}` and await its complete report.

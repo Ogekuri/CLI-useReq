@@ -1,6 +1,6 @@
 # Execution Protocol Common Contract
 
-Canonical shared contract for `req-orchestrate` and all 16 executive skills. Load once in `req-orchestrate` (or reference at `{{TEMPLATE_PATH}}/Execution_Protocol_Common.md` or the template directory path resolved by the invoking skill).
+Canonical shared contract for `req-orchestrate` and all 17 executive skills. Load once in `req-orchestrate` (or reference at `{{TEMPLATE_PATH}}/Execution_Protocol_Common.md` or the template directory path resolved by the invoking skill).
 
 ## 1. Pre-Flight Context Resolution
 
@@ -34,6 +34,7 @@ Complete this read-only gate before any path-dependent command or numbered Step:
 - **Catalog validation command**: `catalog-check --source <DIR> [--tag <TAG>] [--json]` runs offline without requiring `--prj-base` or `--git-base`.
 - **Git commands** (`git-check`, `git-wt-name`, `git-wt-delete`): pass `--git-base={{ORIG_GIT_BASE}}` (for worktree cleanliness checks inside a worktree, pass `--git-base={{WT_GIT_BASE}}`).
 - **`git-wt-create`**: pass BOTH `--git-base={{ORIG_GIT_BASE}}` and `--prj-base={{ORIG_PRJ_BASE}}` plus `--json` (`git-wt-create {{WORKTREE_NAME}} --json`).
+- **Release & versioning commands (`ver`, `chver`, `release`)**: in agentic workflows pass BOTH `--prj-base={{ORIG_PRJ_BASE}}` and `--git-base={{ORIG_GIT_BASE}}` (both flags are optional for manual CLI runs, which fall back to `cwd` and read-only `.usereq.conf` defaults).
 - **Linear single-command bullets only**: write one shell or CLI invocation per bullet with validated literal arguments, proper quoting, and explicit `--` option termination for `rg` / `git grep` patterns starting with `-`. Forbidden: jammed `+` command pairings, compound `;` command chains, `$()`, backticks, complex expansions, nested shell logic, `&& echo`, or nested pipelines. Split dependent checks into sequential single-command bullets.
 - **No `cli-usereq` config tampering**: NEVER modify `~/.config/cli-usereq` or `.usereq.conf` to make `static-check` pass.
 - **Search priority (canonical docs)**: `ls` -> `find` -> `grep`/`rg` -> bounded `read` -> `bash`.
@@ -60,6 +61,7 @@ Complete this read-only gate before any path-dependent command or numbered Step:
 ## 4. Stateless Worktree Lifecycle & Commit Protocol
 
 Keep `{{ORIG_PRJ_BASE}}` and `{{ORIG_GIT_BASE}}` immutable throughout execution. Never rely on persistent `cd` across tool calls; always pass explicit paths and `git -C <repo_root>`.
+- **Non-worktree exception (`req-release`)**: `req-release` executes directly on `{{ORIG_PRJ_BASE}}` and `{{ORIG_GIT_BASE}}` without creating a stateless worktree because releases mutate real configured branches, tags, and remotes.
 
 ### Host Lifecycle Ownership Schema (5-Flag Contract)
 When delegated by a host or orchestrator that owns lifecycle phases, consume a structured `host_lifecycle` object:
@@ -168,9 +170,9 @@ Execute `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt
 
 This section specifies the Protocol `"1"` compatibility surface aligned strictly to live `cli-usereq` capabilities:
 
-- **Prompt protocol declaration**: all 17 source prompts under `src/usereq/resources/prompts/*.md` MUST declare string `usereq-protocol: "1"` under YAML `metadata:` while preserving `description`, `compatibility`, `metadata.version`, and `metadata.argument-hint`, and restricting install-time substitution tokens to the 3 canonical token names (`ARGS`, `TEMPLATE_PATH`, `CLIUSEREQVERSION`). Source templates MUST contain zero install-time substitution tokens.
+- **Prompt protocol declaration**: all 18 source prompts under `src/usereq/resources/prompts/*.md` MUST declare string `usereq-protocol: "1"` under YAML `metadata:` while preserving `description`, `compatibility`, `metadata.version`, and `metadata.argument-hint`, and restricting install-time substitution tokens to the 3 canonical token names (`ARGS`, `TEMPLATE_PATH`, `CLIUSEREQVERSION`). Source templates MUST contain zero install-time substitution tokens.
 - **Context discovery (`context --json`)**: emits `cli_version`, normalized `prompts_version`, and `workflow_protocols: ["1"]` alongside `prj_base`, `git_base`, `templates_dir`, `guidelines_dir`, `languages`, `docs_files`, and `source_file_count` (omitting project directory keys; skills reference hardcoded `usereq/docs`, `src`, and `tests` directly under `{{ORIG_PRJ_BASE}}` / `{{WT_PRJ_BASE}}`).
-- **Offline catalog validation (`catalog-check --source <DIR> [--tag <TAG>] [--json]`)**: validates the 17 canonical prompts and 5 canonical templates offline without disk writes or `--prj-base` (non-symlink regular UTF-8 files, YAML frontmatter, uniform normalized version matching optional `--tag`, single trailing `ARGS` token, 3-token whitelist, zero template tokens, and in-memory multi-provider dry-rendering verifying `name == req-<stem>`, zero leftover install tokens, and preserved `$ARGUMENTS` and `{{...}}` placeholders).
+- **Offline catalog validation (`catalog-check --source <DIR> [--tag <TAG>] [--json]`)**: validates the 18 canonical prompts and 5 canonical templates offline without disk writes or `--prj-base` (non-symlink regular UTF-8 files, YAML frontmatter, uniform normalized version matching optional `--tag`, single trailing `ARGS` token, 3-token whitelist, zero template tokens, and in-memory multi-provider dry-rendering verifying `name == req-<stem>`, zero leftover install tokens, and preserved `$ARGUMENTS` and `{{...}}` placeholders).
 - **Read-only workflow state (`workflow-state --prj-base <PRJ_BASE> --json`)**: emits schema v1 (`branch`, `head_commit`, `is_clean`, deterministic `content_hash`, and sorted `staged`, `unstaged`, `untracked`, `deleted`, and `renamed` lists) for deterministic receipt freshness, changed-file inventory, pre-staging verification, and pre-merge safety checks.
 - **5-state static-analysis contract (`static-check --json`, `files-static-check --json`)**:
   - `NO_SOURCE_CODE_DETECTED` (exit `0`): valid neutral outcome when no analyzable source files exist.

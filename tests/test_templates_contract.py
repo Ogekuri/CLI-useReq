@@ -166,6 +166,11 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
             "Inline per-ID cardinality & uniqueness checklist",
             "unlaunchable",
             "explicit `success`",
+            "17 executive skills",
+            "18 source prompts",
+            "18 canonical prompts",
+            "req-release",
+            "Non-worktree exception",
         )
         for term in required_protocol_terms:
             self.assertIn(
@@ -385,7 +390,7 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
                     f"{doc_name} contains stale pattern {pat!r}",
                 )
             self.assertIn('Protocol "1"', content, f"{doc_name} missing Protocol v1")
-            self.assertIn("17", content, f"{doc_name} must reflect 17 prompts")
+            self.assertIn("18", content, f"{doc_name} must reflect 18 prompts")
             self.assertIn(
                 "src/usereq/resources/prompts/",
                 content,

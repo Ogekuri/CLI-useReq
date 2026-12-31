@@ -7,7 +7,8 @@ single recursive tree renderer shared by `--print` and `--info` (SRS-519..SRS-54
 The module never imports `usereq.cli`; callers pass the resolved configuration file path
 of the addressed storage scope and translate `ConfigError` into the CLI error channel.
 Storage scopes (SRS-774): global-scoped keys (`providers`, `auto-install`) persist in
-`~/.config/cli-usereq/config.json`; only `static-check` is project-scoped and persists in
+`~/.config/cli-usereq/config.json`; project-scoped keys (`static-check`, `master`,
+`develop`, `work`, `ver_rules`, `build_script`, `pre_release_check`) persist in
 `<prj-base>/.usereq.conf`. Removed directory keys (`docs-dir`, `tests-dir`, `src-dir`) are
 rejected fail-closed (SRS-788). Missing defaults resolve in memory on read and persist only
 on explicit write while preserving unknown third-party keys (SRS-768..SRS-771, SRS-789,
@@ -21,6 +22,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shlex
 import stat
 import tempfile
@@ -294,6 +296,24 @@ def validate_node(node: SchemaNode, value: Any, path: str) -> None:
                 f"Error: '{path}:scan-by-dir' must be false or absent: this entry does "
                 "not support directory scanning."
             )
+        if set(known) == {"pattern", "regex"}:
+            raw_pattern = value.get("pattern", "")
+            is_negation = (
+                isinstance(raw_pattern, str) and raw_pattern.strip().startswith("!")
+            )
+            if "regex" not in value:
+                if not is_negation:
+                    raise ConfigError(
+                        f"Error: '{path}:regex' is required for non-negation ver_rules pattern."
+                    )
+            else:
+                raw_regex = value["regex"]
+                try:
+                    re.compile(raw_regex)
+                except re.error as exc:
+                    raise ConfigError(
+                        f"Error: '{path}:regex' is not a valid regular expression: {exc}."
+                    ) from exc
         return
     if node.kind == KIND_SECTION:
         if not isinstance(value, dict):
@@ -342,15 +362,19 @@ def _normalize_static_check_map(
 
 def _normalize_effective_values(config: dict[str, Any]) -> dict[str, Any]:
     """!
-    @brief Complete any partial static-check language objects in place.
-    @details Normalizes `static-check` language objects per SRS-791. Complexity: O(L + E).
-      Side effects: mutates `config`.
+    @brief Complete partial static-check language objects and strip release script values in place.
+    @details Normalizes `static-check` language objects per SRS-791 and strips surrounding
+      whitespace from `build_script` and `pre_release_check` per SRS-840.
+      Complexity: O(L + E). Side effects: mutates `config`.
     @param config {dict[str, Any]} Validated configuration dictionary.
     @return {dict[str, Any]} The normalized configuration dictionary.
-    @satisfies SRS-791
+    @satisfies SRS-791, SRS-840
     """
     if "static-check" in config and isinstance(config["static-check"], dict):
         config["static-check"] = _normalize_static_check_map(config["static-check"])
+    for script_key in ("build_script", "pre_release_check"):
+        if script_key in config and isinstance(config[script_key], str):
+            config[script_key] = config[script_key].strip()
     return config
 
 
@@ -457,6 +481,10 @@ def _build_complete_payload(
             value = raw[key]
             if key == "static-check" and isinstance(value, Mapping):
                 completed[key] = _normalize_static_check_map(value)
+            elif key in ("build_script", "pre_release_check") and isinstance(
+                value, str
+            ):
+                completed[key] = value.strip()
             else:
                 completed[key] = copy.deepcopy(value)
         else:
@@ -949,8 +977,9 @@ def parse_cli_value(
                     f"Error: '{path}' accepts exactly one item; supply one string "
                     "value instead of a JSON array or object."
                 )
-        validate_node(spec, text, path)
-        return text
+        candidate = text.strip() if spec.strip else text
+        validate_node(spec, candidate, path)
+        return candidate
     if spec.kind == KIND_BOOLEAN:
         try:
             parsed = json.loads(text)
@@ -1233,6 +1262,11 @@ def _example_item(node: SchemaNode) -> str:
     @param node {SchemaNode} Item schema node.
     @return {str} Example value text.
     """
+    if node.kind == KIND_DICTIONARY:
+        field_tokens = {child.token for child in node.fields}
+        if field_tokens == {"pattern", "regex"}:
+            return r'{"pattern": "VERSION", "regex": "(\\d+\\.\\d+\\.\\d+)"}'
+        return '{"module": "Command", "cmd": "ruff"}'
     if node.enum:
         return node.enum[0]
     return "src"
@@ -1249,8 +1283,14 @@ def _example_key(map_node: SchemaNode) -> str:
     return "ExampleKey"
 
 
-_STRING_EXAMPLES: dict[str, str] = {}
-"""! @brief Schema-valid alternative example values for string parameters (SRS-541)."""
+_STRING_EXAMPLES: dict[str, str] = {
+    "master": "main",
+    "develop": "devel",
+    "work": "topic",
+    "build_script": "scripts/build.sh",
+    "pre_release_check": "scripts/pre-release-check.sh",
+}
+"""! @brief Schema-valid alternative example values for string parameters (SRS-541, SRS-838)."""
 
 
 def _print_marker(spec: SchemaNode, value: Any) -> str:
@@ -1434,10 +1474,14 @@ def _array_examples(spec: SchemaNode, path: str) -> list[list[str]]:
     assert spec.item is not None  # nosec B101
     suffix = scope_argument_suffix(path)
     if spec.item.kind == KIND_DICTIONARY:
-        item_text = '{"module": "Command", "cmd": "ruff"}'
+        item_text = _example_item(spec.item)
         first_field = spec.item.fields[0]
         cell_path = path + ":0:" + first_field.token
-        cell_value = first_field.enum[0] if first_field.enum else "value"
+        cell_value = (
+            first_field.enum[0]
+            if first_field.enum
+            else (first_field.example or "value")
+        )
         lines = [
             f"Add new row : --set {path}:+ {_shell(item_text)}{suffix}",
             f"Insert row : --set {path}:insert:0 {_shell(item_text)}{suffix}",
@@ -1493,6 +1537,8 @@ def _info_parameter_details(spec: SchemaNode, path: str) -> list[list[str]]:
         return details
     if spec.kind == KIND_ARRAY:
         assert spec.item is not None  # nosec B101
+        if spec.item.kind == KIND_DICTIONARY and spec.item.fields:
+            details.append(["Item Schema:"] + _item_schema_table(spec.item.fields))
         enum = spec.item.enum
         if enum is not None:
             default_items = spec.default if spec.has_default else []

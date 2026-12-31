@@ -1,11 +1,12 @@
 """!
 @file test_prompts_contract.py
-@brief Offline standard-library contract tests for all 17 bundled source prompts.
+@brief Offline standard-library contract tests for all 18 bundled source prompts.
 @details Validates regular-file inventory under `src/usereq/resources/prompts/`,
   Doxygen exclusion, YAML frontmatter, Protocol "1" declaration, uniform version
-  parity with `prompts-version.txt` and `.galias.conf` rules, 3-token whitelist,
-  single trailing `%%ARGS%%`, Mode B heading order, local `Guard:` rules, 16-row
-  Routing Table and executive redirects, linear shell safety,
+  parity with `prompts-version.txt` and `.usereq.conf` `ver_rules` patterns,
+  3-token whitelist, single trailing `%%ARGS%%`, Mode B heading order, local
+  `Guard:` rules, 17-row Routing Table and executive redirects, explicit-only
+  `req-release` gating and non-worktree direct execution, linear shell safety,
   `USEREQ_NO_UPDATE_CHECK=1` prefixes, verification failure contracts, and
   ephemeral multi-provider synthetic rendering across all supported providers.
 @satisfies PRM-009, PRM-026, PRM-028, PRM-034, PRM-036, PRM-037, PRM-042,
@@ -14,7 +15,7 @@
   PRM-124, PRM-128, PRM-129, PRM-138, PRM-148, PRM-159, PRM-165, PRM-166,
   PRM-167, PRM-168, PRM-169, PRM-170, PRM-215, PRM-255, PRM-282, PRM-324,
   PRM-399, PRM-400, PRM-401, PRM-403, PRM-404, PRM-410, PRM-413, PRM-414,
-  SRS-364, SRS-819
+  PRM-415, PRM-416, PRM-417, PRM-418, PRM-419, PRM-420, PRM-421, SRS-364, SRS-819
 """
 
 from __future__ import annotations
@@ -31,7 +32,17 @@ PROMPTS_DIR: Path = REPO_ROOT / "src" / "usereq" / "resources" / "prompts"
 PROMPTS_VERSION_PATH: Path = (
     REPO_ROOT / "src" / "usereq" / "resources" / "prompts-version.txt"
 )
-GALIAS_CONF_PATH: Path = REPO_ROOT / ".galias.conf"
+SYNTHETIC_USEREQ_VER_RULES: tuple[dict[str, str], ...] = (
+    {"pattern": "README.md", "regex": r"\s*\((\d+\.\d+\.\d+)\)\n"},
+    {
+        "pattern": "src/usereq/resources/prompts/*.md",
+        "regex": r'\bversion:\s*"(\d+\.\d+\.\d+)"',
+    },
+    {
+        "pattern": "src/usereq/resources/prompts-version.txt",
+        "regex": r"v?(\d+\.\d+\.\d+)",
+    },
+)
 
 try:
     from usereq.config_schema import VALID_PROVIDER_NAMES as _IMPORTED_PROVIDERS
@@ -92,6 +103,7 @@ CANONICAL_PROMPTS: tuple[str, ...] = (
     "recreate.md",
     "refactor.md",
     "references.md",
+    "release.md",
     "renumber.md",
     "workflow.md",
     "write.md",
@@ -118,7 +130,9 @@ GATED_MUTATING_PROMPTS: tuple[str, ...] = (
 )
 
 ALL_MUTATING_PROMPTS: tuple[str, ...] = tuple(
-    name for name in EXECUTIVE_PROMPTS if name not in {"analyze.md", "check.md"}
+    name
+    for name in EXECUTIVE_PROMPTS
+    if name not in {"analyze.md", "check.md", "release.md"}
 )
 
 ALLOWED_INSTALL_TOKENS: frozenset[str] = frozenset(
@@ -400,8 +414,8 @@ class TestPromptsContract(unittest.TestCase):
 
     def test_inventory_regular_non_symlink_and_no_doxygen_tags(self) -> None:
         """!
-        @brief Verify exact 17 non-symlink regular prompt files with zero Doxygen tags.
-        @satisfies PRM-167, PRM-168
+        @brief Verify exact 18 non-symlink regular prompt files with zero Doxygen tags.
+        @satisfies PRM-167, PRM-168, PRM-421
         """
         self.assertTrue(PROMPTS_DIR.is_dir())
         self.assertFalse(PROMPTS_DIR.is_symlink())
@@ -423,14 +437,13 @@ class TestPromptsContract(unittest.TestCase):
                 f"{name} must not contain Doxygen @satisfies REQ annotations",
             )
 
-    def test_frontmatter_schema_protocol_and_galias_version(self) -> None:
+    def test_frontmatter_schema_protocol_and_usereq_conf_ver_rules(self) -> None:
         """!
-        @brief Validate YAML frontmatter fields, Protocol "1", `prompts-version.txt`, and `.galias.conf` rules.
-        @satisfies PRM-036, PRM-062, PRM-111, PRM-165, PRM-168, PRM-413, PRM-414, SRS-819
+        @brief Validate YAML frontmatter fields, Protocol "1", `prompts-version.txt`, and synthetic `.usereq.conf` `ver_rules`.
+        @satisfies PRM-036, PRM-062, PRM-111, PRM-165, PRM-168, PRM-413, PRM-414, PRM-415, PRM-421, SRS-819
         """
-        galias_data = json.loads(GALIAS_CONF_PATH.read_text(encoding="utf-8"))
         rules_by_pattern = {
-            rule["pattern"]: rule for rule in galias_data["ver_rules"]
+            rule["pattern"]: rule for rule in SYNTHETIC_USEREQ_VER_RULES
         }
         self.assertIn("README.md", rules_by_pattern)
         self.assertIn("src/usereq/resources/prompts/*.md", rules_by_pattern)
@@ -447,7 +460,7 @@ class TestPromptsContract(unittest.TestCase):
         marker_match = marker_ver_regex.search(marker_raw)
         self.assertIsNotNone(
             marker_match,
-            "prompts-version.txt must match .galias.conf version regex",
+            "prompts-version.txt must match .usereq.conf ver_rules regex",
         )
         expected_prompts_version = _load_prompts_version(PROMPTS_VERSION_PATH)
         self.assertNotEqual(expected_prompts_version, "unknown")
@@ -505,18 +518,18 @@ class TestPromptsContract(unittest.TestCase):
 
             regex_match = prompt_ver_regex.search(text)
             self.assertIsNotNone(
-                regex_match, f"{name} must match .galias.conf version regex"
+                regex_match, f"{name} must match .usereq.conf ver_rules regex"
             )
             if regex_match is not None and isinstance(metadata, dict):
                 self.assertEqual(regex_match.group(1), metadata.get("version"))
 
         self.assertEqual(
-            len(versions), 1, f"All 17 prompts must share one version, got {versions}"
+            len(versions), 1, f"All 18 prompts must share one version, got {versions}"
         )
         self.assertEqual(
             next(iter(versions)),
             expected_prompts_version,
-            "All 17 prompt metadata.version values must match prompts-version.txt",
+            "All 18 prompt metadata.version values must match prompts-version.txt",
         )
 
     def test_token_whitelist_and_single_trailing_args(self) -> None:
@@ -563,7 +576,7 @@ class TestPromptsContract(unittest.TestCase):
                 routing_skills.append(match.group(2))
 
         expected_skills = sorted(f"req-{Path(n).stem}" for n in EXECUTIVE_PROMPTS)
-        self.assertEqual(len(routing_skills), 16)
+        self.assertEqual(len(routing_skills), 17)
         self.assertEqual(sorted(routing_skills), expected_skills)
         self.assertNotIn("req-orchestrate", routing_skills)
 
@@ -795,9 +808,42 @@ class TestPromptsContract(unittest.TestCase):
         ):
             self.assertIn(term, renumber, f"renumber.md missing {term!r}")
 
+    def test_release_prompt_and_orchestrate_explicit_only_gate(self) -> None:
+        """!
+        @brief Verify `release.md` non-worktree direct execution and `orchestrate.md` explicit-only gate.
+        @satisfies PRM-415, PRM-416, PRM-417, PRM-418, PRM-419, PRM-420, PRM-421
+        """
+        release_text = (PROMPTS_DIR / "release.md").read_text(encoding="utf-8")
+        for term in (
+            "{{ORIG_PRJ_BASE}}",
+            "{{ORIG_GIT_BASE}}",
+            "USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} --git-base={{ORIG_GIT_BASE}} ver",
+            "USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} --git-base={{ORIG_GIT_BASE}} chver",
+            "USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} --git-base={{ORIG_GIT_BASE}} release",
+            "USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} --git-base={{ORIG_GIT_BASE}} release --resume",
+            "NEVER create a stateless worktree",
+            ".usereq.conf",
+            "~/.config/cli-usereq",
+            "STATUS_ERROR",
+            "pre_release_check",
+            "build_script",
+        ):
+            self.assertIn(term, release_text, f"release.md missing {term!r}")
+        self.assertNotIn("git-wt-create", release_text)
+
+        orch_text = (PROMPTS_DIR / "orchestrate.md").read_text(encoding="utf-8")
+        for term in (
+            "`req-release`",
+            "Explicit-request-only release hard rule",
+            "ONLY when `[User's Request]` explicitly asks",
+            "NEVER trigger `req-release` autonomously",
+            "strictly last",
+        ):
+            self.assertIn(term, orch_text, f"orchestrate.md missing {term!r}")
+
     def test_ephemeral_all_provider_synthetic_rendering(self) -> None:
         """!
-        @brief Render all 17 prompts across all supported providers in an ephemeral temp directory.
+        @brief Render all 18 prompts across all supported providers in an ephemeral temp directory.
         @satisfies PRM-026, PRM-093, PRM-094, PRM-165, PRM-169, SRS-364
         """
         self.assertGreaterEqual(len(PROVIDERS), 8)

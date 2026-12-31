@@ -3,7 +3,7 @@
 @brief Stdlib-only distribution archive inventory and bundled-resource parity verifier.
 @details Verifies that a distribution directory contains exactly one wheel (`*.whl`) and
   one source distribution (`*.tar.gz`) matching the expected project version, and that
-  both archives contain the exact canonical inventory of 17 prompts, 5 templates, and
+  both archives contain the exact canonical inventory of 18 prompts, 5 templates, and
   `prompts-version.txt` with byte-for-byte SHA-256 parity against
   `<source-root>/src/usereq/resources/`. Uses Python standard library modules only with
   zero relative imports so it executes cleanly both as `python3 -m usereq.archive_check`
@@ -44,11 +44,12 @@ CANONICAL_PROMPT_FILES: tuple[str, ...] = (
     "recreate.md",
     "refactor.md",
     "references.md",
+    "release.md",
     "renumber.md",
     "workflow.md",
     "write.md",
 )
-"""! @brief Canonical set of 17 prompt Markdown files required under `resources/prompts/`."""
+"""! @brief Canonical set of 18 prompt Markdown files required under `resources/prompts/`."""
 
 CANONICAL_TEMPLATE_FILES: tuple[str, ...] = (
     "Agentic_Text_Authoring_Guidance.md",
@@ -62,7 +63,7 @@ CANONICAL_TEMPLATE_FILES: tuple[str, ...] = (
 CANONICAL_SKILL_NAMES: frozenset[str] = frozenset(
     f"req-{filename[:-3]}" for filename in CANONICAL_PROMPT_FILES
 )
-"""! @brief Canonical set of 17 `req-*` skill directory names derived from `CANONICAL_PROMPT_FILES`."""
+"""! @brief Canonical set of 18 `req-*` skill directory names derived from `CANONICAL_PROMPT_FILES`."""
 
 PROMPTS_VERSION_FILENAME: str = "prompts-version.txt"
 """! @brief Filename of the bundled prompts release version marker."""
@@ -157,7 +158,7 @@ def _collect_source_resources(
 ) -> dict[str, str]:
     """!
     @brief Collect expected SHA-256 digests for all canonical resources in the source tree.
-    @details Validates exact non-symlink regular file inventory for the 17 canonical
+    @details Validates exact non-symlink regular file inventory for the 18 canonical
       prompts, 5 canonical templates, and `prompts-version.txt` under
       `<source_root>/src/usereq/resources/`. Complexity: O(R) over resource bytes.
       Side effects: read-only filesystem reads.
@@ -496,7 +497,7 @@ def verify_distribution_archives(
     @details Validates that `dist_dir` contains exactly one `*.whl` and one `*.tar.gz`
       matching `expected_version` (explicit `--version` or `[project].version` from
       `<source_root>/pyproject.toml`), rejects stale, duplicate, missing, or wrong-version
-      archives, and verifies exact inventory and SHA-256 parity of all 17 canonical prompts,
+      archives, and verifies exact inventory and SHA-256 parity of all 18 canonical prompts,
       5 canonical templates, and `prompts-version.txt` inside both archives against
       `<source_root>/src/usereq/resources/`. Complexity: O(M) over archive and resource bytes.
       Side effects: strictly read-only filesystem reads.

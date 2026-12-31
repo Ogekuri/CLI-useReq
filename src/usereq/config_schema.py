@@ -7,9 +7,10 @@ path resolver, typed value parser, tree renderer, and help generator of `usereq.
 consume this schema, so `--print`, `--info`, `--get`, `--set`, and `--unset` never maintain
 duplicated parameter lists (SRS-521, SRS-542, SRS-774). Storage scopes: `providers` and
 `auto-install` are global-scoped and persist in `~/.config/cli-usereq/config.json`;
-only `static-check` is project-scoped and persists in `<prj-base>/.usereq.conf`, saving
+`static-check`, `master`, `develop`, `work`, `ver_rules`, `build_script`, and
+`pre_release_check` are project-scoped and persist in `<prj-base>/.usereq.conf`, saving
 missing defaults on explicit write while preserving unknown third-party keys
-(SRS-288, SRS-769, SRS-770, SRS-789, SRS-798). Project directories are hardcoded to
+(SRS-288, SRS-769, SRS-770, SRS-789, SRS-798, SRS-838, SRS-839, SRS-840). Project directories are hardcoded to
 `DOCS_DIR = "usereq/docs"`, `TESTS_DIR = "tests"`, and `SRC_DIR = "src"`; removed keys
 (`docs-dir`, `tests-dir`, `src-dir`) are rejected fail-closed (SRS-359, SRS-361, SRS-362,
 SRS-788).
@@ -73,6 +74,42 @@ REMOVED_PROJECT_CONFIG_KEYS: tuple[str, ...] = ("docs-dir", "tests-dir", "src-di
 
 DEFAULT_AUTO_INSTALL = True
 """! @brief Default auto-install state when the configuration stores no entry (SRS-420)."""
+
+DEFAULT_MASTER_BRANCH = "master"
+"""! @brief Default primary release branch name persisted in `.usereq.conf` (SRS-839)."""
+
+DEFAULT_DEVELOP_BRANCH = "develop"
+"""! @brief Default integration branch name persisted in `.usereq.conf` (SRS-839)."""
+
+DEFAULT_WORK_BRANCH = "work"
+"""! @brief Default working branch name persisted in `.usereq.conf` (SRS-839)."""
+
+DEFAULT_BUILD_SCRIPT = ""
+"""! @brief Default release build command persisted in `.usereq.conf`; empty skips the step (SRS-839)."""
+
+DEFAULT_PRE_RELEASE_CHECK = ""
+"""! @brief Default pre-release check command persisted in `.usereq.conf`; empty skips the step (SRS-839)."""
+
+DEFAULT_VER_RULES: tuple[dict[str, str], ...] = (
+    {"pattern": "README.md", "regex": r"\s*\((\d+\.\d+\.\d+)\)\n"},
+    {
+        "pattern": "src/**/*.py",
+        "regex": r'__version__\s*=\s*["\']?(\d+\.\d+\.\d+)["\']?',
+    },
+    {"pattern": "pyproject.toml", "regex": r'\bversion\s*=\s*"(\d+\.\d+\.\d+)"'},
+)
+"""! @brief Default GAlias/PI-useReq-interoperable `ver_rules` entries persisted in `.usereq.conf` (SRS-838, SRS-839)."""
+
+
+def default_ver_rules() -> list[dict[str, str]]:
+    """!
+    @brief Build a fresh copy of the default `ver_rules` array.
+    @details Deep-copies `DEFAULT_VER_RULES` so callers never mutate module constants.
+      Complexity: O(R) over default rules. Side effects: none.
+    @return {list[dict[str, str]]} Fresh list of default `{pattern, regex}` rule objects.
+    @satisfies SRS-838, SRS-839
+    """
+    return [dict(rule) for rule in DEFAULT_VER_RULES]
 
 
 def find_removed_project_config_keys(payload: Mapping[str, Any]) -> list[str]:
@@ -433,6 +470,7 @@ class SchemaNode:
     constraints: str = ""
     default: Any = NO_DEFAULT
     non_empty: bool = False
+    strip: bool = False
     optional: bool = False
     enum: tuple[str, ...] | None = None
     enum_meanings: dict[str, str] | None = None
@@ -594,6 +632,48 @@ _STATIC_CHECK_LANGUAGE = SchemaNode(
 )
 """! @brief Fixed-schema dictionary describing one static-check language object (SRS-781, SRS-791)."""
 
+
+def _ver_rule_fields() -> tuple[SchemaNode, ...]:
+    """!
+    @brief Build the fixed field set of one `ver_rules` entry (SRS-838, SRS-840).
+    @details Enforces `pattern` (required non-empty string) and `regex` (optional for `!`
+      negation patterns; required valid Python regular expression for inclusion patterns).
+      Complexity: O(1). Side effects: none.
+    @return {tuple[SchemaNode, ...]} Ordered `pattern` and `regex` field schema nodes.
+    @satisfies SRS-838, SRS-840
+    """
+    return (
+        SchemaNode(
+            token="pattern",  # nosec B106
+            kind=KIND_STRING,
+            description="Gitignore-style file pattern (prefix '!' excludes matched files).",
+            constraints="non-empty",
+            non_empty=True,
+            optional=False,
+            example="VERSION",
+        ),
+        SchemaNode(
+            token="regex",  # nosec B106
+            kind=KIND_STRING,
+            description="Python regular expression capturing the semantic version (required for non-negation rules).",
+            constraints="valid Python regex; required unless pattern starts with '!'",
+            non_empty=True,
+            optional=True,
+            example=r"(\d+\.\d+\.\d+)",
+        ),
+    )
+
+
+_VER_RULE_ENTRY = SchemaNode(
+    token="",  # nosec B106
+    kind=KIND_DICTIONARY,
+    description="One version-rule entry mapping a gitignore pattern to a version regex.",
+    type_label="Dictionary",
+    constraints="fields: pattern, regex",
+    fields=_ver_rule_fields(),
+)
+"""! @brief Fixed-schema dictionary describing one `ver_rules` entry (SRS-838, SRS-840)."""
+
 CONFIG_SECTION = SchemaNode(
     token="Configuration",  # nosec B106
     kind=KIND_SECTION,
@@ -626,6 +706,73 @@ CONFIG_SECTION = SchemaNode(
             default=default_static_check_map(),
             key_enum=STATIC_CHECK_LANGUAGES,
             item=_STATIC_CHECK_LANGUAGE,
+            scope=SCOPE_PROJECT,
+        ),
+        SchemaNode(
+            token="master",  # nosec B106
+            kind=KIND_STRING,
+            description="Primary release branch.",
+            type_label="String",
+            constraints="non-empty",
+            default=DEFAULT_MASTER_BRANCH,
+            non_empty=True,
+            example="main",
+            scope=SCOPE_PROJECT,
+        ),
+        SchemaNode(
+            token="develop",  # nosec B106
+            kind=KIND_STRING,
+            description="Integration branch.",
+            type_label="String",
+            constraints="non-empty",
+            default=DEFAULT_DEVELOP_BRANCH,
+            non_empty=True,
+            example="devel",
+            scope=SCOPE_PROJECT,
+        ),
+        SchemaNode(
+            token="work",  # nosec B106
+            kind=KIND_STRING,
+            description="Working branch.",
+            type_label="String",
+            constraints="non-empty",
+            default=DEFAULT_WORK_BRANCH,
+            non_empty=True,
+            example="topic",
+            scope=SCOPE_PROJECT,
+        ),
+        SchemaNode(
+            token="ver_rules",  # nosec B106
+            kind=KIND_ARRAY,
+            description="Version rules selecting tracked files and version extractors.",
+            type_label="Array[Dictionary]",
+            constraints="fields: pattern, regex",
+            default=default_ver_rules(),
+            item=_VER_RULE_ENTRY,
+            scope=SCOPE_PROJECT,
+        ),
+        SchemaNode(
+            token="build_script",  # nosec B106
+            kind=KIND_STRING,
+            description="Release build command executed after changelog regeneration and before release-commit amend; empty skips.",
+            type_label="String",
+            constraints="empty skips",
+            default=DEFAULT_BUILD_SCRIPT,
+            non_empty=False,
+            strip=True,
+            example="scripts/build.sh",
+            scope=SCOPE_PROJECT,
+        ),
+        SchemaNode(
+            token="pre_release_check",  # nosec B106
+            kind=KIND_STRING,
+            description="Release readiness command executed first before prerequisites and mutations; empty skips.",
+            type_label="String",
+            constraints="empty skips",
+            default=DEFAULT_PRE_RELEASE_CHECK,
+            non_empty=False,
+            strip=True,
+            example="scripts/pre-release-check.sh",
             scope=SCOPE_PROJECT,
         ),
         SchemaNode(

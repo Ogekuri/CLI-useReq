@@ -419,11 +419,7 @@ class TestConfigurationCommands(HomeTestCase):
         payload = json.loads(out)
         self.assertEqual(
             sorted(payload),
-            [
-                "auto-install",
-                "providers",
-                "static-check",
-            ],
+            sorted(config_cli.CONFIG_KEYS),
         )
 
     def test_removed_directory_keys_rejected_in_cli_and_file(self) -> None:
@@ -949,7 +945,7 @@ class TestConfigurationCommands(HomeTestCase):
         raw_text = self.project_config_path.read_text(encoding="utf-8")
         self.assertTrue(raw_text.endswith("\n"))
         stored = json.loads(raw_text)
-        self.assertEqual(sorted(k for k in stored if k != "custom-tool-key"), ["static-check"])
+        self.assertEqual(sorted(k for k in stored if k != "custom-tool-key"), sorted(PROJECT_CONFIG_KEYS))
         self.assertEqual(stored["custom-tool-key"], {"keep": True})
         self.assertEqual(
             sorted(stored["static-check"]),
@@ -1130,9 +1126,73 @@ class TestConfigurationCommands(HomeTestCase):
             (GLOBAL_CONFIG_KEYS, PROJECT_CONFIG_KEYS),
             (
                 ("providers", "auto-install"),
-                ("static-check",),
+                (
+                    "static-check",
+                    "master",
+                    "develop",
+                    "work",
+                    "ver_rules",
+                    "build_script",
+                    "pre_release_check",
+                ),
             ),
         )
+
+    def test_release_project_config_keys_validation_and_info(self) -> None:
+        """! @brief SRS-769/SRS-774/SRS-838/SRS-839/SRS-840: validate release keys in .usereq.conf and CLI schema.
+        @satisfies SRS-769, SRS-770, SRS-772, SRS-774, SRS-780, SRS-838, SRS-839, SRS-840
+        """
+        # Default values resolve in memory without mutating disk
+        code, out, err = self.run_cli(["--get", "Configuration:master"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), "master")
+        self.assertFalse(self.project_config_path.exists())
+
+        code, out, err = self.run_cli(["--info", "Configuration:ver_rules"])
+        self.assertEqual(code, 0, err)
+        self.assertIn('"pattern": "VERSION"', out)
+        self.assertIn("--prj-base <path>", out)
+        self.assertNotIn('"module": "Command"', out)
+
+        # Writes require --prj-base
+        code, _, err = self.run_cli(["--set", "Configuration:master", "main"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("--prj-base", err)
+
+        # Valid writes persist all 7 canonical project keys and strip script commands
+        code, _, err = self.run_cli(
+            self.prj_argv + ["--set", "Configuration:master", "main"]
+        )
+        self.assertEqual(code, 0, err)
+        code, _, err = self.run_cli(
+            self.prj_argv + ["--set", "Configuration:build_script", "  scripts/build.sh  "]
+        )
+        self.assertEqual(code, 0, err)
+        code, _, err = self.run_cli(
+            self.prj_argv
+            + [
+                "--set",
+                "Configuration:ver_rules:+",
+                '{"pattern": "!tests/**"}',
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        stored = self.read_project_config()
+        self.assertEqual(list(stored.keys()), list(PROJECT_CONFIG_KEYS))
+        self.assertEqual(stored["master"], "main")
+        self.assertEqual(stored["build_script"], "scripts/build.sh")
+        self.assertEqual(stored["pre_release_check"], "")
+        self.assertEqual(stored["ver_rules"][-1], {"pattern": "!tests/**"})
+
+        # Fail-closed validation on invalid ver_rules and empty branch names
+        for bad_args in (
+            ["--set", "Configuration:master", "   "],
+            ["--set", "Configuration:ver_rules:+", '{"pattern": "VERSION"}'],
+            ["--set", "Configuration:ver_rules:+", '{"pattern": "VERSION", "regex": "["}'],
+            ["--set", "Configuration:ver_rules:+", '{"pattern": "VERSION", "regex": "(\\\\d+)", "extra": 1}'],
+        ):
+            code, _, _ = self.run_cli(self.prj_argv + bad_args)
+            self.assertNotEqual(code, 0, f"Expected failure for {bad_args}")
 
 
 if __name__ == "__main__":

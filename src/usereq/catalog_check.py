@@ -2,7 +2,7 @@
 @file catalog_check.py
 @brief Offline, zero-write structural validator and multi-provider dry-renderer for prompt catalogs.
 @details Implements `catalog-check --source DIR [--tag TAG] [--json]` without requiring
-  `--prj-base`, network access, or disk writes. Validates the 17 canonical prompts and
+  `--prj-base`, network access, or disk writes. Validates the 18 canonical prompts and
   5 canonical templates as non-symlink regular files, checks YAML frontmatter fields,
   uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`,
   canonical install tokens only, zero `%%...%%` in templates, and dry-renders every
@@ -530,7 +530,7 @@ def validate_catalog(
 ) -> dict[str, Any]:
     """!
     @brief Validate a prompt and template catalog directory offline without writing to disk.
-    @details Verifies exact presence of the 17 canonical prompts and 5 canonical templates
+    @details Verifies exact presence of the 18 canonical prompts and 5 canonical templates
       as non-symlink regular UTF-8 files, validates YAML frontmatter, uniform normalized
       version matching optional `--tag`, single trailing `%%ARGS%%`, canonical install
       tokens only, zero `%%...%%` tokens in templates, and in-memory dry-rendering across

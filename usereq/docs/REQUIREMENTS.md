@@ -28,7 +28,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 
 ### 1.2 Project Scope
 - Primary interface: CLI (`req`, `usereq`, `cli-usereq`).
-- Functional domains: user-level CLI resource generation, first-party bundled prompt and template catalog maintenance (`src/usereq/resources/prompts/` with 17 prompts and `src/usereq/resources/templates/` with 5 templates, maintained directly inside `CLI-useReq` without external update dependencies), user-global and project-local configuration persistence, source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
+- Functional domains: user-level CLI resource generation, first-party bundled prompt and template catalog maintenance (`src/usereq/resources/prompts/` with 18 prompts and `src/usereq/resources/templates/` with 5 templates, maintained directly inside `CLI-useReq` without external update dependencies), user-global and project-local configuration persistence, GAlias-compatible release management and versioning (`ver`, `chver`, `release`), source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
 - Out-of-scope for this SRS rewrite: source-code modification.
 
 ### 1.3 Components and Dependencies
@@ -144,15 +144,15 @@ No explicit performance optimizations identified.
 - **SRS-401**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-768**: MUST resolve `<prj-base>/.usereq.conf` from validated `--prj-base` and, on explicit configuration writes, create or update it with all canonical project parameters instead of deleting it when values equal defaults.
 - **SRS-787**: MUST terminate every serialized JSON configuration file written to `~/.config/cli-usereq/config.json` or `<prj-base>/.usereq.conf` with a trailing newline character (`\n`).
-- **SRS-769**: MUST persist only `static-check` as a canonical key in `<prj-base>/.usereq.conf` and MUST NOT persist it in `~/.config/cli-usereq/config.json`.
-- **SRS-770**: MUST persist all 22 canonical `static-check` languages only on explicit configuration-mutating writes (excluding SRS-804 minimal `init`), preserving unknown third-party keys without omitting default-equal values.
+- **SRS-769**: MUST persist only the 7 canonical project keys (`static-check`, `master`, `develop`, `work`, `ver_rules`, `build_script`, `pre_release_check`) in `<prj-base>/.usereq.conf`, never in `~/.config/cli-usereq/config.json`.
+- **SRS-770**: MUST persist all 7 canonical project keys and all 22 `static-check` languages on explicit project config writes (excluding SRS-804 minimal `init`), preserving unknown third-party keys without omitting default-equal values.
 - **SRS-788**: MUST reject any `<prj-base>/.usereq.conf` or CLI request containing removed keys `docs-dir`, `tests-dir`, or `src-dir` fail-closed with an explicit error referencing hardcoded `usereq/docs`, `tests`, and `src`.
 - **SRS-789**: MUST preserve unknown third-party top-level keys stored in `<prj-base>/.usereq.conf` across read-modify-write mutations unless explicitly removed, while rejecting removed keys `docs-dir`, `tests-dir`, and `src-dir` (SRS-788).
 - **SRS-790**: MUST raise `ReqError` with exit code 11 when `<prj-base>/.usereq.conf` contains invalid JSON or a non-object root payload during static-check configuration loading.
 - **SRS-771**: MUST resolve absent `static-check` languages of `<prj-base>/.usereq.conf`, including an absent file, strictly in memory to SRS-424 defaults without mutating disk.
 - **SRS-798**: MUST resolve missing hardcoded defaults strictly in memory for `~/.config/cli-usereq/config.json` and `<prj-base>/.usereq.conf` during all read-only commands and read-side config loading, NEVER creating or rewriting either configuration file.
 - **SRS-799**: MUST reject invalid JSON or non-object root payloads in `<prj-base>/.usereq.conf` and `~/.config/cli-usereq/config.json` with an error, and MUST NOT create or mutate either file on read or validation failure.
-- **SRS-772**: MUST require `--prj-base` for every write of `static-check`, including `--set` and `--unset` on project-scoped paths, and MUST apply SRS-395 when absent.
+- **SRS-772**: MUST require `--prj-base` for every write of project-scoped keys (`static-check`, `master`, `develop`, `work`, `ver_rules`, `build_script`, `pre_release_check`), applying SRS-395 when absent.
 - **SRS-678**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-679**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-680**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
@@ -162,7 +162,7 @@ No explicit performance optimizations identified.
 - **SRS-684**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-685**: MUST include unit tests in `tests/test_cli.py` verifying that the user-global configuration file resolves to `~/.config/cli-usereq/config.json`.
 - **SRS-686**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
-- **SRS-780**: MUST include unit tests in `tests/test_cli.py` and `tests/test_config_cli.py` verifying SRS-770 explicit write persistence, SRS-788 fail-closed removed-key rejection, SRS-798/SRS-799 read-only resolution, SRS-772 mandatory `--prj-base`, and SRS-776 scope routing.
+- **SRS-780**: MUST include unit tests in `tests/test_cli.py`, `tests/test_config_cli.py`, and `tests/test_release.py` verifying SRS-770 persistence, SRS-788 removed-key rejection, SRS-798/SRS-799 read-only resolution, SRS-772 mandatory `--prj-base`, and SRS-776 scope routing.
 - **SRS-687**: MUST document in `README.md` the `~/.config/cli-usereq/config.json` and `<prj-base>/.usereq.conf` (`static-check` only) split, hardcoded `usereq/docs`/`tests`/`src`, in-memory read defaults, and no-argument `--reset-static-check`.
 - **SRS-407**: MUST treat this requirement as a removed legacy behavior and keep it unsupported.
 - **SRS-408**: MUST implement the following behavior: The CLI MUST accept exactly these eleven analysis subcommand tokens without the `--` prefix: `files-tokens`, `files-summarize`, `files-compress`, `files-find`, `tokens`, `summarize`, `compress`, `find`, `files-static-check`, `static-check`, `references`.
@@ -237,8 +237,8 @@ No explicit performance optimizations identified.
 ### 3.2.1 Configuration Schema, CLI Access, and Tree Rendering
 - **SRS-519**: MUST expose configuration display and mutation exclusively through `--print [Path]`, `--info [Path]`, `--print-raw`, `--get Path`, `--set Path Value`, `--unset Path`, and `--write-config`.
 - **SRS-520**: MUST resolve canonical configuration paths as colon-separated case-sensitive schema tokens and MUST NOT accept the virtual root label `Application_Configuration` inside any CLI path.
-- **SRS-521**: MUST define one canonical schema for the `Configuration` section containing `providers`, `static-check`, and `auto-install` only that drives parsing, validation, defaults, display, and help.
-- **SRS-774**: MUST annotate every canonical top-level schema parameter with one storage scope: `global` for `providers` and `auto-install`; `project` for `static-check`.
+- **SRS-521**: MUST define one canonical `Configuration` schema containing `providers`, `static-check`, `master`, `develop`, `work`, `ver_rules`, `build_script`, `pre_release_check`, and `auto-install` driving parsing, validation, defaults, display, and help.
+- **SRS-774**: MUST annotate every canonical top-level schema parameter with one storage scope: `global` for `providers` and `auto-install`; `project` for `static-check`, `master`, `develop`, `work`, `ver_rules`, `build_script`, and `pre_release_check`.
 - **SRS-522**: MUST display every configuration node identifier as its exact canonical schema token, byte for byte, with descriptions and statuses appended after the token.
 - **SRS-523**: MUST render every section heading in `--print` and `--info` output as `Token - [Path: <full canonical path>]`.
 - **SRS-524**: MUST render `--print` and `--info` through one recursive renderer whose `├──`, `└──`, `│   `, and four-space prefixes derive only from real configuration node topology.
@@ -739,18 +739,18 @@ No explicit performance optimizations identified.
 - **SRS-817**: `workflow-state --prj-base PRJ_BASE [--json]` MUST run read-only using NUL-delimited Git porcelain and HEAD probes, reporting `schema_version` `1`, `prj_base`, `git_base`, `rel_prj_path`, `branch`, `head_commit`, `is_clean`, `content_hash`, and sorted project-relative `staged`, `unstaged`, `untracked`, `deleted`, `renamed`.
 - **SRS-818**: `workflow-state` MUST compute `content_hash` as deterministic length/NUL-framed SHA-256 over sorted project-relative paths and working-tree bytes of all non-ignored contained files under `--prj-base`, including Markdown docs and dirty edits.
 - **SRS-819**: `context --json` MUST include `cli_version`, normalized `prompts_version` from bundled `prompts-version.txt` (fallback `"unknown"`), and `workflow_protocols` (`["1"]`) without mutating disk or bundled resources.
-- **SRS-820**: Offline zero-write `catalog-check --source DIR [--tag TAG] [--json]` (no `--prj-base`) MUST validate 17 canonical prompts and 5 templates as non-symlink files, valid YAML frontmatter, uniform version matching `--tag`, single trailing `%%ARGS%%`, and canonical tokens.
+- **SRS-820**: Offline zero-write `catalog-check --source DIR [--tag TAG] [--json]` (no `--prj-base`) MUST validate 18 canonical prompts and 5 templates as non-symlink files, valid YAML frontmatter, uniform version matching `--tag`, single trailing `%%ARGS%%`, and canonical tokens.
 - **SRS-821**: `catalog-check` MUST dry-render every prompt in memory across all supported providers, verify `name` `req-<stem>`, zero `%%...%%`, and preserved `$ARGUMENTS`/`{{...}}`, and emit `schema_version` `1` JSON with sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0`/`1`).
 
 ### 7.5 Hardened Skill Installer and Distribution Archive Verification
 - **SRS-822**: `install` and `uninstall` MUST track managed skills per provider in sibling `installed-skills.json` using atomic temp-fsync-replace writes, refusing symlink destinations and never mutating `config.json` or `.usereq.conf`.
-- **SRS-823**: Skill pruning and `uninstall` MUST treat a directory as managed only when recorded in `installed-skills.json` or matching a canonical 17-skill regular non-symlink `SKILL.md` with matching `name` and `cli-usereq` compatibility.
+- **SRS-823**: Skill pruning and `uninstall` MUST treat a directory as managed only when recorded in `installed-skills.json` or matching a canonical 18-skill regular non-symlink `SKILL.md` with matching `name` and `cli-usereq` compatibility.
 - **SRS-824**: `install` MUST validate and render every discovered prompt in memory before touching disk, aborting with zero files written on any render, template, symlink, or unmanaged-directory collision failure.
 - **SRS-825**: `check` MUST apply precedence `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE` (verifying prompt-referenced templates as regular non-symlink files), then `CONTENT MISMATCH` (comparing installed `SKILL.md` SHA-256 against rendered expected bytes).
 - **SRS-826**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
 - **SRS-827**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
 - **SRS-828**: `src/usereq/archive_check.py` MUST use Python standard library only without relative imports, execute via both `python3 -m usereq.archive_check` and bare `python3 src/usereq/archive_check.py`, and export shared canonical prompt and template file lists.
-- **SRS-829**: `archive_check` MUST accept `--dist-dir DIR --source-root ROOT [--version VER] [--json]`, enforce exactly one matching wheel and sdist, and verify exact inventory and SHA-256 parity for all 17 prompts, 5 templates, and `prompts-version.txt`.
+- **SRS-829**: `archive_check` MUST accept `--dist-dir DIR --source-root ROOT [--version VER] [--json]`, enforce exactly one matching wheel and sdist, and verify exact inventory and SHA-256 parity for all 18 prompts, 5 templates, and `prompts-version.txt`.
 - **SRS-830**: MUST include unit tests covering hardened skill installation/manifest/unmanaged preservation and `archive_check` parity and wiring across `pre-release-check.sh`, `build.sh`, and `release-pypi.yml`.
 
 ### 7.6 Verilog and SystemVerilog Language Support
@@ -761,10 +761,26 @@ No explicit performance optimizations identified.
 - **SRS-835**: MUST package `src/usereq/resources/guidelines/Google_Verilog_Style_Guide.md` (derived from lowRISC Verilog Coding Style Guide, Apache-2.0) and map both `verilog` and `systemverilog` keys to it in `context --json`.
 - **SRS-836**: MUST include unit tests covering 22 languages, 35 default checkers, `Google_Verilog_Style_Guide.md` packaging/mapping, HDL block parsing, literal-apostrophe Doxygen/`@satisfies`/compression handling, and `find_constructs` HDL fixtures.
 
+### 7.7 Release Management, Versioning, and Configuration Migration
+- **SRS-838**: MUST define project-scoped `.usereq.conf` release keys `master`, `develop`, `work`, `ver_rules`, `build_script`, and `pre_release_check` in canonical order after `static-check` with 100% bidirectional `PI-useReq` schema interoperability.
+- **SRS-839**: MUST default `master` to `"master"`, `develop` to `"develop"`, `work` to `"work"`, `build_script` to `""`, `pre_release_check` to `""`, and `ver_rules` to the GAlias/`PI-useReq` 3-rule array strictly in memory on read.
+- **SRS-840**: MUST validate `master`, `develop`, and `work` as non-empty strings, `build_script` and `pre_release_check` as trimmed strings allowing empty values, and `ver_rules` entries fail-closed rejecting unknown fields or invalid regexes.
+- **SRS-841**: MUST implement `ver`, `chver`, and `release` as bare CLI subcommands using Python standard library only without reading `.galias.conf` or adding external runtime dependencies.
+- **SRS-842**: MUST resolve the git repository root and `.usereq.conf` for `ver`, `chver`, and `release` from optional `--git-base`/`--prj-base` or `cwd` with read-only default fallback when `.usereq.conf` is absent.
+- **SRS-843**: MUST evaluate `ver_rules` against `git ls-files` using native `gitignore(5)` matching (negations, `\!`, root anchoring, `./` stripping, directory `/`, globstars) while excluding the 7 GAlias cleanup paths.
+- **SRS-844**: `ver [--verbose] [--debug]` MUST detect and print the single canonical semantic version across `ver_rules`, failing closed on unmatched patterns, invalid regexes, zero matches, or cross-file version mismatches.
+- **SRS-845**: `chver <major.minor.patch>` MUST update all matched version files, verify post-update parity, print `Upgrade|Downgrade completed: version is now <v>.` with `Updated files:`, or report an unchanged no-op cleanly.
+- **SRS-846**: Release changelog generation MUST group conventional commits by minor tags (`patch==0`, `>=0.1.0`) plus optional `--include-patch`, flattening multiline bullets, filtering `Co-authored-by:` and release markers, and emitting `# History` links.
+- **SRS-847**: `release` MUST accept `<patch|minor|major> [dev|develop|--dev|--develop] [--include-patch] [--resume]` or `[--dev|--develop] --resume`, rejecting unknown flags (including `--exec`), multiple levels, or invalid `--resume` combinations fail-closed.
+- **SRS-848**: `release` MUST run non-empty `pre_release_check` first via `shlex.split` (`shell=False`, `cwd=repo_root`) before prerequisites and mutations, skipping when empty and aborting with zero mutations on failure.
+- **SRS-849**: `release` MUST run non-empty `build_script` via `shlex.split` (`shell=False`, `cwd=repo_root`) after changelog regeneration and temporary tag deletion and before release-commit amend, aborting before amend, merge, tag, or push on failure.
+- **SRS-850**: `release` MUST enforce GAlias branch/clean/remote prerequisites (skipping remote checks and pushes when `origin` is unconfigured or tracks neither `master` nor `develop`), WIP-amend semantics, `--ff-only` merges, annotated tagging, and atomic pushes.
+- **SRS-851**: `release --resume` MUST validate the immutable prepared release state, publish only missing remote refs without automatic retries, and emit `cli-usereq release <level> [--dev] --resume` guidance on push failure.
+
 ## 8. Bundled Prompt and Template Catalog Requirements
 
 ### 8.1 Catalog Scope, Inventory, and Authoring Constraints
-The sixteen workflow prompts below under `src/usereq/resources/prompts/` are executive skills; `orchestrate.md` is their parent skill, and the five templates under `src/usereq/resources/templates/` provide shared authoring and execution contracts.
+The seventeen workflow prompts below under `src/usereq/resources/prompts/` are executive skills; `orchestrate.md` is their parent skill, and the five templates under `src/usereq/resources/templates/` provide shared authoring and execution contracts.
 
 | Category | Path | Intended Function |
 | --- | --- | --- |
@@ -782,6 +798,7 @@ The sixteen workflow prompts below under `src/usereq/resources/prompts/` are exe
 | Prompt | `src/usereq/resources/prompts/recreate.md` | Reorganize the SRS while preserving existing requirement IDs. |
 | Prompt | `src/usereq/resources/prompts/refactor.md` | Optimize internals without requirement changes. |
 | Prompt | `src/usereq/resources/prompts/references.md` | Draft `REFERENCES.md` from source evidence. |
+| Prompt | `src/usereq/resources/prompts/release.md` | Execute explicit GAlias-compatible version inspection, version updates, releases, and resume recovery. |
 | Prompt | `src/usereq/resources/prompts/renumber.md` | Renumber SRS requirements deterministically. |
 | Prompt | `src/usereq/resources/prompts/workflow.md` | Draft `WORKFLOW.md` from source evidence. |
 | Prompt | `src/usereq/resources/prompts/write.md` | Draft SRS from user-request text. |
@@ -894,7 +911,7 @@ The sixteen workflow prompts below under `src/usereq/resources/prompts/` are exe
 - **PRM-099**: MUST identify LLM-agent-managed keywords in prompts with `{{...}}` delimiters and reference original and worktree paths explicitly via `{{ORIG_PRJ_BASE}}`/`{{ORIG_GIT_BASE}}` and `{{WT_PRJ_BASE}}`/`{{WT_GIT_BASE}}`.
 - **PRM-100**: MUST require every prompt final-report step to print first a `## **Summary**` section, then the verbose report using the fixed report schema.
 - **PRM-101**: MUST place a concise, human-readable summary of the execution outcome in every `## **Summary**` section.
-- **PRM-102**: MUST provide `src/usereq/resources/prompts/orchestrate.md` as the parent skill coordinating the sixteen executive skills listed in the artifact inventory.
+- **PRM-102**: MUST provide `src/usereq/resources/prompts/orchestrate.md` as the parent skill coordinating the seventeen executive skills listed in the artifact inventory.
 - **PRM-103**: MUST describe executive activation exclusively through delegation from `req-orchestrate` in each executive skill's unified `description` frontmatter field.
 - **PRM-104**: MUST require executive skills to verify orchestration delegation before executing their workflows and redirect direct requests to `req-orchestrate`.
 - **PRM-105**: MUST encode authorized mandatory next steps under `Next Workflow` as ordered `req-<name>` entries with exact request text, separating read-only Out-of-Scope Recommendations (`STATUS_OK`, empty block) from Blocked Pending Work (`STATUS_ERROR`).
@@ -960,11 +977,11 @@ The sixteen workflow prompts below under `src/usereq/resources/prompts/` are exe
 - **PRM-165**: Prompt YAML frontmatter MUST declare string `usereq-protocol: "1"` under `metadata:` while preserving `description`, `compatibility`, `metadata.version`, and `metadata.argument-hint`.
 - **PRM-166**: `src/usereq/resources/templates/Execution_Protocol_Common.md` MUST document Protocol `"1"` (including the §1 compatibility gate, `context --json`, `catalog-check`, `workflow-state --json`, `git-wt-create --json`, 5-state `static-check --json`) without referencing non-existent commands.
 - **PRM-167**: MUST provide an offline, zero-network, standard-library Python `unittest` contract suite under `tests/` (executable via `uv run pytest` and stdlib `unittest`) annotated with Doxygen `@satisfies` tags while keeping `src/usereq/resources/prompts/` and `src/usereq/resources/templates/` free of Doxygen tags.
-- **PRM-168**: Deterministic tests MUST verify all 17 prompts and 5 templates are non-symlink regular files with valid YAML frontmatter, uniform `metadata.version`, `metadata.usereq-protocol: "1"`, and single trailing `%%ARGS%%`.
+- **PRM-168**: Deterministic tests MUST verify all 18 prompts and 5 templates are non-symlink regular files with valid YAML frontmatter, uniform `metadata.version`, `metadata.usereq-protocol: "1"`, and single trailing `%%ARGS%%`.
 - **PRM-169**: Deterministic tests MUST verify the 3-token whitelist (`%%ARGS%%`, `%%TEMPLATE_PATH%%`, `%%CLIUSEREQVERSION%%`), zero template tokens, and ephemeral multi-provider synthetic rendering across all supported providers (SRS-364) with zero leftover `%%...%%` and preserved `{{...}}` and `$ARGUMENTS`.
-- **PRM-170**: Deterministic tests MUST verify Mode B header order, local `Guard:` rules, linear single-command shell safety, `USEREQ_NO_UPDATE_CHECK=1` prefixes, 16 executive redirects, and `Verification Delta` plus `STATUS_ERROR` on code-mutating prompts.
+- **PRM-170**: Deterministic tests MUST verify Mode B header order, local `Guard:` rules, linear single-command shell safety, `USEREQ_NO_UPDATE_CHECK=1` prefixes, 17 executive redirects, and `Verification Delta` plus `STATUS_ERROR` on code-mutating prompts.
 - **PRM-171**: Deterministic tests MUST verify a pure `~~~NEXT_WORKFLOW`, `STATUS_OK`, and `STATUS_ERROR` handoff parser and recorded-trace grader without simulating LLM execution in Python.
-- **PRM-172**: `tests/orchestration.md` and `tests/context_keyword_resolution.md` MUST stay synchronized with `CLI-useReq` paths, all supported providers (SRS-364), `PRM-*` requirement IDs, and the 17-prompt Protocol `"1"` contract while keeping unexecuted live-model evaluation cases separated and marked `NOT RUN`.
+- **PRM-172**: `tests/orchestration.md` and `tests/context_keyword_resolution.md` MUST stay synchronized with `CLI-useReq` paths, all supported providers (SRS-364), `PRM-*` requirement IDs, and the 18-prompt Protocol `"1"` contract while keeping unexecuted live-model evaluation cases separated and marked `NOT RUN`.
 
 ### 8.3 Analyze Prompt (analyze.md)
 - **PRM-173**: MUST ground read-only investigations in `REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`, and source evidence under `{{ORIG_PRJ_BASE}}/src` (`src/`) via `Execution_Protocol_Common.md` and `cli-usereq context --json`.
@@ -1221,7 +1238,7 @@ The sixteen workflow prompts below under `src/usereq/resources/prompts/` are exe
 - **PRM-394**: MUST audit quoted labels, balanced sibling granularity, explicit conditional bypasses, and zero outer prose against source evidence.
 
 ### 8.19 Orchestration Skill (orchestrate.md)
-- **PRM-395**: MUST describe orchestration activation across all investigation, compliance, implementation, defect, refactoring, requirements-authoring, and documentation intents handled by the sixteen executive skills.
+- **PRM-395**: MUST describe orchestration activation across all investigation, compliance, implementation, defect, refactoring, requirements-authoring, documentation, and explicit release intents handled by the seventeen executive skills.
 - **PRM-396**: MUST route requests using each executive skill's purpose, mutation scope, evidence source, and exclusions via installed `req-<name>` skills or sibling files.
 - **PRM-397**: MUST support Mode A subagent delegation (passing 5-flag `host_lifecycle` and `content_hash`-bound `analysis_receipt`) and Mode B inline delegation skipping ONLY `## Activation Gate & Pre-Flight` and `$ARGUMENTS`.
 - **PRM-398**: MUST process every executive output's authorized `Next Workflow` tasks sequentially until the pending queue is empty or the 8-dispatch budget is reached.
@@ -1240,6 +1257,15 @@ The sixteen workflow prompts below under `src/usereq/resources/prompts/` are exe
 - **PRM-411**: MUST order missing-doc bootstrap strictly as `req-references` -> refresh `context --json` -> `req-workflow` when mutation is authorized, routing missing `REQUIREMENTS.md` to `req-write`/`req-create` or a blocker and creating zero docs on read-only audits.
 - **PRM-412**: MUST load `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` once at startup as the canonical shared contract for the orchestration run.
 
-### 8.20 Catalog Versioning Rules (.galias.conf)
-- **PRM-413**: MUST define `.galias.conf` `ver_rules` entries covering `src/usereq/resources/prompts/*.md` (`metadata.version`) and `src/usereq/resources/prompts-version.txt` so release version bumps keep bundled catalog versions synchronized with `CLI-useReq`.
-- **PRM-414**: MUST keep the `.galias.conf` `ver_rules` entry for `README.md` as the canonical version source for `CLI-useReq` release version updates.
+### 8.20 Catalog Versioning Rules (.usereq.conf)
+- **PRM-413**: MUST define `.usereq.conf` `ver_rules` entries covering `src/usereq/resources/prompts/*.md` (`metadata.version`) and `src/usereq/resources/prompts-version.txt` so release version bumps keep bundled catalog versions synchronized with `CLI-useReq`.
+- **PRM-414**: MUST keep the `.usereq.conf` `ver_rules` entry for `README.md` as the canonical version source for `CLI-useReq` release version updates.
+
+### 8.21 Release Prompt (release.md)
+- **PRM-415**: MUST provide `src/usereq/resources/prompts/release.md` with Protocol `"1"` metadata, `compatibility: "cli-usereq %%CLIUSEREQVERSION%%"`, uniform `metadata.version`, `.usereq.conf` activation guard, Mode B H2 order, local `Guard:` rules, and single trailing `%%ARGS%%`.
+- **PRM-416**: `release.md` MUST execute directly on `{{ORIG_PRJ_BASE}}` and `{{ORIG_GIT_BASE}}` without creating a stateless worktree because releases mutate real configured branches, tags, and remotes.
+- **PRM-417**: `release.md` MUST invoke `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} --git-base={{ORIG_GIT_BASE}}` linearly for `ver`, `chver`, and `release` actions without modifying `.usereq.conf`, `~/.config/cli-usereq`, or invoking `galias`.
+- **PRM-418**: `release.md` MUST fail closed on ambiguous release level, malformed version operands, missing release prerequisites, or `pre_release_check`/`build_script`/push failures without fabricating recovery or retrying pushes automatically.
+- **PRM-419**: `orchestrate.md` MUST include `req-release` in its Routing Table and dispatch `req-release` ONLY when `[User's Request]` explicitly asks to run a release, release resume, or version action.
+- **PRM-420**: `orchestrate.md` MUST NEVER dispatch `req-release` autonomously as an implicit follow-up; when a request combines code or SRS edits with an explicit release, `req-release` MUST run strictly last.
+- **PRM-421**: `Execution_Protocol_Common.md`, `archive_check.py`, `catalog_check.py`, and contract tests MUST synchronize on 18 prompts, 17 executive skills, all 8 supported providers, non-worktree `req-release` execution, and `.usereq.conf`-based `ver_rules` without `.galias.conf` dependencies.

@@ -31,6 +31,7 @@ KNOWN_EXECUTIVE_SKILLS: frozenset[str] = frozenset(
         "req-recreate",
         "req-refactor",
         "req-references",
+        "req-release",
         "req-renumber",
         "req-workflow",
         "req-write",

@@ -134,13 +134,13 @@ def test_archive_check_shares_canonical_catalog_constants() -> None:
     """
     assert catalog_check.CANONICAL_PROMPT_FILES is archive_check.CANONICAL_PROMPT_FILES  # nosec B101
     assert catalog_check.CANONICAL_TEMPLATE_FILES is archive_check.CANONICAL_TEMPLATE_FILES  # nosec B101
-    assert len(archive_check.CANONICAL_PROMPT_FILES) == 17  # nosec B101
+    assert len(archive_check.CANONICAL_PROMPT_FILES) == 18  # nosec B101
     assert len(archive_check.CANONICAL_TEMPLATE_FILES) == 5  # nosec B101
 
 
 def test_archive_check_passes_for_valid_wheel_and_sdist(tmp_path: Path) -> None:
     """!
-    @brief Verify matching wheel and sdist archives pass with 23 checked resources and schema v1.
+    @brief Verify matching wheel and sdist archives pass with 24 checked resources and schema v1.
     @param tmp_path {Path} Disposable temporary directory.
     @return {None} Function return value.
     @satisfies SRS-274, SRS-829, SRS-830
@@ -152,7 +152,7 @@ def test_archive_check_passes_for_valid_wheel_and_sdist(tmp_path: Path) -> None:
     assert report["expected_version"] == "0.82.0"  # nosec B101
     assert report["wheel"] == "cli_usereq-0.82.0-py3-none-any.whl"  # nosec B101
     assert report["sdist"] == "cli_usereq-0.82.0.tar.gz"  # nosec B101
-    assert report["checked_resource_count"] == 23  # nosec B101
+    assert report["checked_resource_count"] == 24  # nosec B101
     assert report["errors"] == []  # nosec B101
 
 
@@ -188,7 +188,7 @@ def test_archive_check_standalone_bare_script_execution(tmp_path: Path) -> None:
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True  # nosec B101
     assert payload["expected_version"] == "0.82.0"  # nosec B101
-    assert payload["checked_resource_count"] == 23  # nosec B101
+    assert payload["checked_resource_count"] == 24  # nosec B101
 
 
 def test_archive_check_module_execution_json_and_text(tmp_path: Path) -> None:

@@ -316,7 +316,7 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
         )
         self.assertEqual(
             sorted(project_data.keys()),
-            ["static-check"],
+            sorted(cli.PROJECT_CONFIG_KEYS),
         )
         self.assertNotIn("docs-dir", project_data)
         self.assertNotIn("tests-dir", project_data)
@@ -2273,7 +2273,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(self.project_config.is_file())
         stored = self.read_project_config()
-        self.assertEqual(sorted(stored), ["static-check"])
+        self.assertEqual(sorted(stored), sorted(cli.PROJECT_CONFIG_KEYS))
         self.assertEqual(sorted(stored["static-check"]), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(
             cli.load_config(self.TEST_DIR),
@@ -2298,7 +2298,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
                 + ["--enable", "codex", "--enable-static-check", "Python=Command,pylint"]
             )
         self.assertEqual(rc, 0)
-        self.assertEqual(sorted(self.read_project_config()), ["static-check"])
+        self.assertEqual(sorted(self.read_project_config()), sorted(cli.PROJECT_CONFIG_KEYS))
         global_data = json.loads(self.global_config.read_text(encoding="utf-8"))
         self.assertEqual(sorted(global_data), ["auto-install", "providers"])
 
@@ -2332,7 +2332,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             0,
         )
         stored_project = self.read_project_config()
-        self.assertEqual(sorted(stored_project), ["static-check"])
+        self.assertEqual(sorted(stored_project), sorted(cli.PROJECT_CONFIG_KEYS))
         self.assertEqual(stored_project["static-check"]["Python"]["enabled"], "disable")
         self.assertEqual(
             self.run_cli(self.base_argv + ["--set", "Configuration:auto-install", "false"]),
@@ -2369,7 +2369,7 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             0,
         )
         stored_project = self.read_project_config()
-        self.assertEqual(sorted(stored_project), ["static-check"])
+        self.assertEqual(sorted(stored_project), sorted(cli.PROJECT_CONFIG_KEYS))
         self.assertEqual(stored_project["static-check"]["Python"]["enabled"], "disable")
         self.assertFalse(self.global_config.exists())
         self.assertEqual(
@@ -3059,7 +3059,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertFalse(self.global_config.exists())
         self.assertFalse((self.HOME / ".pi" / "agent" / "skills").exists())
         stored = self._read_config()
-        self.assertEqual(sorted(stored), ["static-check"])
+        self.assertEqual(sorted(stored), sorted(cli.PROJECT_CONFIG_KEYS))
         stored_sc = stored["static-check"]
         self.assertEqual(sorted(stored_sc), sorted(cli.DEFAULT_STATIC_CHECK))
         self.assertEqual(stored_sc["Python"]["enabled"], "enable")
@@ -3148,7 +3148,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         raw_text = self.config_path.read_text(encoding="utf-8")
         self.assertTrue(raw_text.endswith("\n"))
         config = json.loads(raw_text)
-        self.assertEqual(sorted(k for k in config if k != "custom-meta"), ["static-check"])
+        self.assertEqual(sorted(k for k in config if k != "custom-meta"), sorted(cli.PROJECT_CONFIG_KEYS))
         self.assertEqual(config["custom-meta"], {"owner": "team"})
         self.assertEqual(config["static-check"], cli.default_static_check_map())
 
@@ -3159,7 +3159,7 @@ class TestStaticCheckLifecycleCommands(HomeIsolatedTestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(self.config_path.is_file())
         config = self._read_config()
-        self.assertEqual(sorted(config), ["static-check"])
+        self.assertEqual(sorted(config), sorted(cli.PROJECT_CONFIG_KEYS))
         self.assertEqual(config["static-check"], cli.default_static_check_map())
 
     def test_reset_static_check_replaces_empty_object_with_defaults(self) -> None:
@@ -4828,8 +4828,9 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(manifest["schema_version"], 1)
         self.assertEqual(sorted(manifest["providers"].keys()), ["claude", "pi"])
-        self.assertEqual(len(manifest["providers"]["claude"]), 17)
+        self.assertEqual(len(manifest["providers"]["claude"]), 18)
         self.assertIn("req-analyze", manifest["providers"]["claude"])
+        self.assertIn("req-release", manifest["providers"]["claude"])
 
     def test_install_uninstall_and_uninstall_all_preserve_req_local_and_prune_managed(
         self,
