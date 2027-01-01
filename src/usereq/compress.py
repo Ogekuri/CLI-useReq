@@ -28,9 +28,10 @@ EXT_LANG_MAP = {
     ".ex": "elixir", ".exs": "elixir", ".cs": "csharp",
     ".v": "verilog", ".vh": "verilog",
     ".sv": "systemverilog", ".svh": "systemverilog", ".sva": "systemverilog",
+    ".vhd": "vhdl", ".vhdl": "vhdl",
 }
 """! @brief Extension-to-language normalization map for compression input.
-@satisfies SRS-131, SRS-833
+@satisfies SRS-131, SRS-833, SRS-853
 """
 
 # Languages where indentation is semantically significant
@@ -162,6 +163,69 @@ def _is_python_docstring_line(line: str) -> bool:
     return False
 
 
+def _strip_vhdl_comments_from_line(
+    line: str, in_block_comment: bool
+) -> tuple[str, bool]:
+    """!
+    @brief Strip `--` and VHDL-2008 `/* ... */` comments from one VHDL line while preserving strings, extended identifiers, character literals, and tick attributes.
+    @details Recognizes doubled `""` escapes inside double-quoted strings and `\\...\\` extended identifiers without treating `'` as a string delimiter so `'0'` and `clk'event` remain intact (SRS-853).
+    @param line {str} Raw VHDL source line without trailing newline.
+    @param in_block_comment {bool} True when entering this line inside a `/* ... */` comment.
+    @return {tuple[str, bool]} Tuple `(code_without_comments, next_in_block_comment)`.
+    @satisfies SRS-853
+    """
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        nxt = line[i + 1] if i + 1 < n else ""
+        if in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 2
+                continue
+            i += 1
+            continue
+        if ch == "-" and nxt == "-":
+            break
+        if ch == "/" and nxt == "*":
+            in_block_comment = True
+            i += 2
+            continue
+        if ch == '"':
+            out.append(ch)
+            i += 1
+            while i < n:
+                out.append(line[i])
+                if line[i] == '"':
+                    if i + 1 < n and line[i + 1] == '"':
+                        out.append(line[i + 1])
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "\\":
+            out.append(ch)
+            i += 1
+            while i < n:
+                out.append(line[i])
+                if line[i] == "\\":
+                    if i + 1 < n and line[i + 1] == "\\":
+                        out.append(line[i + 1])
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out), in_block_comment
+
+
 def _format_result(entries: list[tuple[int, str]]) -> str:
     """!
     @brief Format compressed entries with unconditional original line-number prefixes.
@@ -270,6 +334,18 @@ def compress_source(source: str, language: str) -> str:
         ast_compressed = _compress_python_ast(source)
         if ast_compressed is not None:
             return ast_compressed
+
+    if lang_key in ("vhdl", "vhd"):
+        vhdl_entries: list[tuple[int, str]] = []
+        in_vhdl_block = False
+        for lineno, raw_line in enumerate(source.split("\n"), start=1):
+            cleaned, in_vhdl_block = _strip_vhdl_comments_from_line(
+                raw_line, in_vhdl_block
+            )
+            cleaned = cleaned.strip()
+            if cleaned:
+                vhdl_entries.append((lineno, cleaned))
+        return _format_result(vhdl_entries)
 
     spec = specs[lang_key]
     preserve_indent = lang_key in INDENT_SIGNIFICANT

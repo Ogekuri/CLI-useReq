@@ -203,8 +203,11 @@ STATIC_CHECK_LANGUAGES = (
     "Elixir",
     "Verilog",
     "SystemVerilog",
+    "VHDL",
 )
-"""! @brief Canonical static-check language keys usable as `static-check` map keys (SRS-249, SRS-540)."""
+"""! @brief Canonical static-check language keys usable as `static-check` map keys (SRS-249, SRS-540, SRS-852).
+@satisfies SRS-249, SRS-540, SRS-852
+"""
 
 STATIC_CHECK_MODULES = ("Command",)
 """! @brief Canonical static-check module names accepted by the entry schema; `Command` is the only module (SRS-244, SRS-250)."""

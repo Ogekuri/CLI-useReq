@@ -6,8 +6,9 @@ This standard governs generating, updating, and maintaining source-code document
 Coverage and syntax rules:
 - **Public / exportable symbols** (public functions, methods, classes, structs, interfaces, traits, exported types/constants, modules): MUST carry full **Mandatory** and applicable **Context-Mandatory** tags from Section 4.
 - **Internal / private helpers**: MUST carry at least `@brief` plus `@satisfies` (when implementing an SRS requirement), and SHOULD include `@param`/`@return`/`@throws` when non-trivial.
-- **Atomic syntax**: write machine-interpretable Markdown inside language-native Doxygen comment blocks (`/** ... */`, `///`, `//!`, `"""! ... """`, or `""" ... """`, plus postfix notes `///<`, `//!<`, `/**< ... */` on ports, parameters, and struct/type fields).
+- **Atomic syntax**: write machine-interpretable Markdown inside language-native Doxygen comment blocks (`/** ... */`, `///`, `//!`, `--!`, `--`, `"""! ... """`, or `""" ... """`, plus postfix notes `///<`, `//!<`, `--!<`, `/**< ... */` on ports, generics, parameters, and struct/record/type fields).
 - **HDL construct coverage (Verilog / SystemVerilog)**: apply comments to `module`, `interface`, `modport`, `package`, `class`, `function`, `task`, `typedef`, `parameter`, `localparam`, ports (`input`/`output`/`inout`), procedural blocks (`always`/`always_ff`/`always_comb`/`always_latch`), and `generate` blocks. Block comments `/* ... */` are **not nestable** in Verilog or SystemVerilog—never nest them inside Doxygen blocks.
+- **HDL construct coverage (VHDL — IEEE 1076)**: apply comments (`--!`, contiguous `--` doc blocks, postfix `--!<`, and VHDL-2008 `/** ... */` / `/**< ... */`) to `entity`, `architecture`, `package`, `package body`, `configuration`, `component`, `process`, `function`, `procedure`, `generic`, `port` (`in`/`out`/`inout`/`buffer`/`linkage`), `type`/`subtype`/`record`/`constant`, and `generate` blocks. VHDL keywords are case-insensitive; character literals (`'0'`, `'1'`, `'Z'`), tick attributes (`clk'event`, `sig'range`), qualified expressions (`std_logic'('1')`), and extended identifiers (`\...\`) are not string/comment delimiters, and VHDL-2008 `/* ... */` comments are **not nestable**.
 
 ### Scope Exclusion (Agentic Instruction Markdown)
 - **Excluded artifacts**: Doxygen tags MUST NOT be applied to LLM-facing instruction Markdown: `SKILL.md`, prompt and prompt-template files, `BOOTSTRAP.md`, `IDENTITY.md`, `SOUL.md`, `USER.md`, `AGENTS.md`, and harness/CLI system Markdown.
@@ -60,6 +61,17 @@ Use ONLY the 18 canonical tags from Section 4 when documenting IEEE 1364 (Verilo
 | `@return` / `@retval` | **ONLY** for non-`void` `function` declarations. **NEVER** use `@return` or `@retval` on `module`, `task`, or `interface`. |
 | `@satisfies` | Active SRS requirement IDs only (never tombstoned `[REMOVED]` IDs). |
 | `@pre` / `@post` / `@warning` / `@note` / `@see` / `@deprecated` | Reset/timing preconditions, CDC risks, bit-width/overflow constraints, synthesis/lint notes (e.g., unintended-latch avoidance), related modules, or deprecations. |
+
+### VHDL Tag Mapping
+Use ONLY the 18 canonical tags from Section 4 when documenting IEEE 1076 (VHDL) RTL, packages, or testbenches:
+
+| Canonical Tag(s) | VHDL Usage |
+| --- | --- |
+| `@brief` / `@details` | Hardware role, synthesizability, clock domain, reset polarity/synchronicity, latency in cycles, and clocked vs combinational `process` or `generate` semantics. |
+| `@param[in]` / `@param[out]` / `@param[in,out]` | Entity `generic` constants, `port` signals (`in`/`out`/`inout`/`buffer`), and `function`/`procedure` parameters with VHDL types and vector ranges (e.g., `std_logic_vector(G_WIDTH - 1 downto 0)`). |
+| `@return` / `@retval` | **ONLY** on `function` declarations/bodies. **NEVER** use `@return` or `@retval` on `entity`, `architecture`, `procedure`, `process`, `package`, `package body`, `configuration`, or `component`. |
+| `@satisfies` | Active SRS requirement IDs only (never tombstoned `[REMOVED]` IDs). |
+| `@pre` / `@post` / `@warning` / `@note` / `@see` / `@deprecated` | Reset/timing preconditions, CDC hazards, bit-width/range invariants, latch-avoidance or synthesis notes, related entities/packages, or deprecations. |
 
 ## 6) Compact Multi-Language Examples
 
@@ -162,6 +174,47 @@ module sync_counter #(
 endmodule
 ```
 
+### VHDL
+```vhdl
+--! @brief Computes saturating unsigned increment (IEEE 1076-2008).
+--! @details Pure combinational helper function. Synthesizable; zero latency.
+--! @param[in] cur_i {unsigned} Current unsigned counter value.
+--! @return {unsigned} Incremented value saturated at all-ones.
+--! @satisfies REQ-044
+function sat_inc(cur_i : unsigned) return unsigned is
+    constant C_MAX : unsigned(cur_i'range) := (others => '1');
+begin
+    if cur_i = C_MAX then
+        return C_MAX;
+    end if;
+    return cur_i + 1;
+end function sat_inc;
+
+/**
+ * @brief Parameterized synchronous counter in VHDL-2008.
+ * @details Synthesizable sequential RTL. Clock domain: clk_i (rising_edge).
+ * Reset: synchronous, active-low (rst_ni = '0'). Latency: 1 clock cycle.
+ * @param[in] G_WIDTH {positive} Counter bit width (default 8).
+ * @param[in] clk_i {std_logic} Rising-edge system clock.
+ * @param[in] rst_ni {std_logic} Synchronous active-low reset.
+ * @param[in] en_i {std_logic} Count enable strobe.
+ * @param[out] count_o {std_logic_vector(G_WIDTH - 1 downto 0)} Registered counter value.
+ * @note Uses numeric_std unsigned arithmetic; no CDC crossing performed.
+ * @satisfies REQ-045
+ */
+entity sync_counter is
+    generic (
+        G_WIDTH : positive := 8 --!< Counter output width in bits.
+    );
+    port (
+        clk_i   : in  std_logic;                                --!< Rising-edge clock.
+        rst_ni  : in  std_logic;                                --!< Synchronous active-low reset.
+        en_i    : in  std_logic;                                --!< Enable increment when '1'.
+        count_o : out std_logic_vector(G_WIDTH - 1 downto 0)    /**< Registered counter value. */
+    );
+end entity sync_counter;
+```
+
 ### SystemVerilog
 ```systemverilog
 /// @brief Computes saturating increment for an unsigned bus value (IEEE 1800).
@@ -215,6 +268,47 @@ module valid_stage #(
         end
     end
 endmodule
+```
+
+### VHDL
+```vhdl
+--! @brief Computes saturating unsigned increment (IEEE 1076-2008).
+--! @details Pure combinational helper function. Synthesizable; zero latency.
+--! @param[in] cur_i {unsigned} Current unsigned counter value.
+--! @return {unsigned} Incremented value saturated at all-ones.
+--! @satisfies REQ-044
+function sat_inc(cur_i : unsigned) return unsigned is
+    constant C_MAX : unsigned(cur_i'range) := (others => '1');
+begin
+    if cur_i = C_MAX then
+        return C_MAX;
+    end if;
+    return cur_i + 1;
+end function sat_inc;
+
+/**
+ * @brief Parameterized synchronous counter in VHDL-2008.
+ * @details Synthesizable sequential RTL. Clock domain: clk_i (rising_edge).
+ * Reset: synchronous, active-low (rst_ni = '0'). Latency: 1 clock cycle.
+ * @param[in] G_WIDTH {positive} Counter bit width (default 8).
+ * @param[in] clk_i {std_logic} Rising-edge system clock.
+ * @param[in] rst_ni {std_logic} Synchronous active-low reset.
+ * @param[in] en_i {std_logic} Count enable strobe.
+ * @param[out] count_o {std_logic_vector(G_WIDTH - 1 downto 0)} Registered counter value.
+ * @note Uses numeric_std unsigned arithmetic; no CDC crossing performed.
+ * @satisfies REQ-045
+ */
+entity sync_counter is
+    generic (
+        G_WIDTH : positive := 8 --!< Counter output width in bits.
+    );
+    port (
+        clk_i   : in  std_logic;                                --!< Rising-edge clock.
+        rst_ni  : in  std_logic;                                --!< Synchronous active-low reset.
+        en_i    : in  std_logic;                                --!< Enable increment when '1'.
+        count_o : out std_logic_vector(G_WIDTH - 1 downto 0)    /**< Registered counter value. */
+    );
+end entity sync_counter;
 ```
 
 ## 7) Minimal Agent-Focused Reference

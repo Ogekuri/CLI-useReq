@@ -64,9 +64,11 @@ EXT_LANG_MAP = {
     ".sv": "systemverilog",
     ".svh": "systemverilog",
     ".sva": "systemverilog",
+    ".vhd": "vhdl",
+    ".vhdl": "vhdl",
 }
 """! @brief Extension-to-language normalization map for markdown generation.
-@satisfies SRS-131, SRS-833
+@satisfies SRS-131, SRS-833, SRS-853
 """
 
 
@@ -104,7 +106,7 @@ _DOXYGEN_TAG_SCAN_RE = re.compile(
     r"(?<![\w@\\`])(?:@|\\)([A-Za-z_][\w-]*)(?:\[[^\]]+\])?(?![\w-])"
 )
 _FILE_TAG_RE = re.compile(r"(?<![\w@\\`])(?:@|\\)file(?![\w-])", re.IGNORECASE)
-_COMMENT_LEADER_RE = re.compile(r"^[ \t]*(?:///|//!|//|#|--|\*)[ \t]*")
+_COMMENT_LEADER_RE = re.compile(r"^[ \t]*(?:///<?|//!<?|//|#|--!<?|--<?|--|\*)[ \t]*")
 _RUST_CHAR_LITERAL_RE = re.compile(
     r"^'(?:\\(?:[nrt0'\"\\]|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\})|[^'\\\r\n])'"
 )
@@ -445,6 +447,20 @@ def _extract_non_python_comment_spans(source: str, lang: str) -> list[CommentSpa
             at_line_start = False
             continue
 
+        # VHDL extended identifiers: \...\ (may contain -- or /* without starting comments)
+        if lang_key in ("vhdl", "vhd") and ch == "\\":
+            i += 1
+            while i < n and source[i] != "\n":
+                if source[i] == "\\":
+                    if i + 1 < n and source[i + 1] == "\\":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            at_line_start = False
+            continue
+
         # String literals
         matched_delim = None
         for delim in string_delims:
@@ -453,7 +469,8 @@ def _extract_non_python_comment_spans(source: str, lang: str) -> list[CommentSpa
                 break
         if matched_delim is not None:
             i += len(matched_delim)
-            no_backslash_escape = matched_delim == "`" and lang_key == "go"
+            is_vhdl = lang_key in ("vhdl", "vhd")
+            no_backslash_escape = is_vhdl or (matched_delim == "`" and lang_key == "go")
             allow_multiline = matched_delim == "`" or len(matched_delim) > 1 or lang_key in (
                 "shell",
                 "bash",
@@ -472,6 +489,12 @@ def _extract_non_python_comment_spans(source: str, lang: str) -> list[CommentSpa
                     line += 1
                     i += 1
                     continue
+                if is_vhdl and matched_delim == '"' and source[i] == '"':
+                    if i + 1 < n and source[i + 1] == '"':
+                        i += 2
+                        continue
+                    i += 1
+                    break
                 if not no_backslash_escape and source[i] == "\\" and i + 1 < n:
                     if source[i + 1] == "\n":
                         line += 1

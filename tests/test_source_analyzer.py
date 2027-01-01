@@ -43,6 +43,7 @@ EXTENSION_TO_LANGUAGE = {
     ".cs": "csharp",
     ".v": "verilog",
     ".sv": "systemverilog",
+    ".vhd": "vhdl",
 }
 
 ALL_LANGUAGES = sorted(EXTENSION_TO_LANGUAGE.values())
@@ -69,6 +70,7 @@ LANGUAGE_ALIASES = {
     "vh": "verilog",
     "svh": "systemverilog",
     "sva": "systemverilog",
+    "vhd": "vhdl",
 }
 
 
@@ -316,6 +318,22 @@ EXPECTED_COUNTS = {
         ElementType.TASK: 5,
         ElementType.TYPEDEF: 5,
     },
+    "vhdl": {
+        ElementType.COMMENT_MULTI: 3,
+        ElementType.COMMENT_SINGLE: 64,
+        ElementType.COMPONENT: 5,
+        ElementType.CONSTANT: 14,
+        ElementType.ENUM: 5,
+        ElementType.FUNCTION: 10,
+        ElementType.IMPL: 5,
+        ElementType.IMPORT: 16,
+        ElementType.METHOD: 5,
+        ElementType.MODULE: 6,
+        ElementType.NAMESPACE: 6,
+        ElementType.SIGNAL: 24,
+        ElementType.STRUCT: 5,
+        ElementType.TYPE_ALIAS: 5,
+    },
 }
 
 EXPECTED_NAMED = [
@@ -374,6 +392,10 @@ EXPECTED_NAMED = [
     ("systemverilog", ElementType.INTERFACE, "if_alpha", 91),
     ("systemverilog", ElementType.CLASS, "cls_alpha", 117),
     ("systemverilog", ElementType.MODULE, "counter_sv", 140),
+    ("vhdl", ElementType.NAMESPACE, "fixture_vhdl_pkg", 15),
+    ("vhdl", ElementType.MODULE, "fixture_vhdl", 286),
+    ("vhdl", ElementType.IMPL, "rtl_main", 300),
+    ("vhdl", ElementType.METHOD, "p_counter", 348),
 ]
 
 # Languages with multi-line comment support

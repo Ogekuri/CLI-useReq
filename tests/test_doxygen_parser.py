@@ -45,6 +45,7 @@ FIXTURE_EXTENSION_LANGUAGE_MAP = {
     ".cs": "csharp",
     ".v": "verilog",
     ".sv": "systemverilog",
+    ".vhd": "vhdl",
 }
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 FIXTURE_FILE_NAMES = sorted(

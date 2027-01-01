@@ -748,6 +748,51 @@ def build_language_specs() -> dict:
         ],
     )
 
+    # ── VHDL (IEEE 1076) ───────────────────────────────────────────────
+    specs["vhdl"] = LanguageSpec(
+        name="VHDL",
+        single_comment="--",
+        multi_comment_start="/*",
+        multi_comment_end="*/",
+        string_delimiters=('"',),
+        patterns=[
+            (ElementType.IMPORT, re.compile(
+                r"^(\s*(?:library|use)\s+(.+?);)", re.IGNORECASE)),
+            (ElementType.MODULE, re.compile(
+                r"^(\s*(?:entity|configuration)\s+([A-Za-z]\w*|\\[^\\]+\\)\s+(?:of\s+(?:[A-Za-z]\w*|\\[^\\]+\\)\s+)?is\b)", re.IGNORECASE)),
+            (ElementType.IMPL, re.compile(
+                r"^(\s*architecture\s+([A-Za-z]\w*|\\[^\\]+\\)\s+of\s+(?:[A-Za-z]\w*|\\[^\\]+\\)\s+is\b)", re.IGNORECASE)),
+            (ElementType.NAMESPACE, re.compile(
+                r"^(\s*package\s+body\s+([A-Za-z]\w*|\\[^\\]+\\)\s+is\b)", re.IGNORECASE)),
+            (ElementType.NAMESPACE, re.compile(
+                r"^(\s*package\s+(?!body\b)([A-Za-z]\w*|\\[^\\]+\\)\s+is\b)", re.IGNORECASE)),
+            (ElementType.COMPONENT, re.compile(
+                r"^(\s*component\s+([A-Za-z]\w*|\\[^\\]+\\)(?:\s+is\b|\s*$|\s*--|\s*/\*))", re.IGNORECASE)),
+            (ElementType.COMPONENT, re.compile(
+                r"^(\s*([A-Za-z]\w*|\\[^\\]+\\)\s*:\s*(?:for|if|case)\b.+\bgenerate\b)", re.IGNORECASE)),
+            (ElementType.FUNCTION, re.compile(
+                r'^(\s*(?:(?:pure|impure)\s+)?function\s+([A-Za-z]\w*|"[^"]+"|\\[^\\]+\\)\s*(?:\(|return\b|\s*$))', re.IGNORECASE)),
+            (ElementType.FUNCTION, re.compile(
+                r"^(\s*procedure\s+([A-Za-z]\w*|\\[^\\]+\\)\s*(?:\(|is\b|;|\s*$))", re.IGNORECASE)),
+            (ElementType.METHOD, re.compile(
+                r"^(\s*(?:([A-Za-z]\w*|\\[^\\]+\\)\s*:\s*)?(?:postponed\s+)?process\b(?:\s*\(|\s+is\b|\s*$|\s*--|\s*/\*))", re.IGNORECASE)),
+            (ElementType.STRUCT, re.compile(
+                r"^(\s*type\s+([A-Za-z]\w*|\\[^\\]+\\)\s+is\s+record\b)", re.IGNORECASE)),
+            (ElementType.ENUM, re.compile(
+                r"^(\s*type\s+([A-Za-z]\w*|\\[^\\]+\\)\s+is\s*\()", re.IGNORECASE)),
+            (ElementType.TYPE_ALIAS, re.compile(
+                r"^(\s*(?:type|subtype)\s+([A-Za-z]\w*|\\[^\\]+\\)\s+is\b)", re.IGNORECASE)),
+            (ElementType.CONSTANT, re.compile(
+                r"^(\s*constant\s+([A-Za-z]\w*|\\[^\\]+\\)\s*:)", re.IGNORECASE)),
+            (ElementType.CONSTANT, re.compile(
+                r"^(\s*([A-Za-z]\w*)\s*:\s*(?:integer|natural|positive|boolean|string|real|time|std_logic|std_logic_vector|unsigned|signed|bit|bit_vector)\b[^;]*:=)", re.IGNORECASE)),
+            (ElementType.SIGNAL, re.compile(
+                r"^(\s*signal\s+([A-Za-z]\w*|\\[^\\]+\\)\s*:)", re.IGNORECASE)),
+            (ElementType.SIGNAL, re.compile(
+                r"^(\s*([A-Za-z]\w*|\\[^\\]+\\)\s*:\s*(?:in|out|inout|buffer|linkage)\s+\S)", re.IGNORECASE)),
+        ],
+    )
+
     # Common aliases
     specs["js"] = specs["javascript"]
     specs["ts"] = specs["typescript"]
@@ -768,6 +813,7 @@ def build_language_specs() -> dict:
     specs["sv"] = specs["systemverilog"]
     specs["svh"] = specs["systemverilog"]
     specs["sva"] = specs["systemverilog"]
+    specs["vhd"] = specs["vhdl"]
 
     return specs
 
@@ -881,9 +927,23 @@ class SourceAnalyzer:
                     # Check not inside a string
                     if self._in_string_context(stripped, start_idx, spec):
                         continue
+                    if spec.name == "VHDL" and spec.single_comment:
+                        sc_idx = self._find_comment(stripped, spec)
+                        if sc_idx is not None and sc_idx < start_idx:
+                            continue
                     mc_end = mc_start if is_python else spec.multi_comment_end
                     after_start = stripped[start_idx + len(mc_start):]
                     if mc_end and mc_end in after_start and mc_start != mc_end:
+                        if spec.name == "VHDL" and stripped[:start_idx].strip():
+                            elements.append(SourceElement(
+                                element_type=ElementType.COMMENT_MULTI,
+                                line_start=line_num,
+                                line_end=line_num,
+                                extract=stripped[start_idx:],
+                                comment_source=stripped[start_idx:],
+                                name="inline",
+                            ))
+                            break
                         elements.append(SourceElement(
                             element_type=ElementType.COMMENT_MULTI,
                             line_start=line_num,
@@ -946,7 +1006,14 @@ class SourceAnalyzer:
                 match = pattern.match(stripped)
                 if match:
                     name = None
-                    if match.lastindex and match.lastindex >= 2:
+                    if language in ("vhdl", "vhd"):
+                        if len(match.groups()) >= 2 and match.group(2):
+                            name = match.group(2)
+                        elif elem_type == ElementType.METHOD:
+                            name = "process"
+                        elif match.lastindex and match.lastindex >= 1:
+                            name = match.group(1)
+                    elif match.lastindex and match.lastindex >= 2:
                         name = match.group(2)
                     elif match.lastindex and match.lastindex >= 1:
                         name = match.group(1)
@@ -957,12 +1024,16 @@ class SourceAnalyzer:
                         ElementType.VARIABLE, ElementType.DECORATOR,
                         ElementType.MACRO, ElementType.TYPE_ALIAS,
                         ElementType.TYPEDEF, ElementType.PROPERTY,
+                        ElementType.SIGNAL,
                     )
 
                     if elem_type in single_line_types:
                         block_end = line_num
                     elif is_python and line_num in python_ast_ends:
                         block_end = python_ast_ends[line_num]
+                    elif language in ("vhdl", "vhd"):
+                        block_end = self._find_vhdl_block_end(
+                            lines, line_num - 1, elem_type)
                     else:
                         block_end = self._find_block_end(
                             lines, line_num - 1, language, stripped)
@@ -994,13 +1065,30 @@ class SourceAnalyzer:
                 @return True if pos is within a string.
         @details Implements the _in_string_context function behavior with deterministic control flow.
         """
+        is_vhdl = spec.name == "VHDL"
         in_string = False
+        in_ext_ident = False
         current_delim = None
         i = 0
         while i < pos:
             ch = line[i]
+            if in_ext_ident:
+                if ch == "\\":
+                    if i + 1 < len(line) and line[i + 1] == "\\":
+                        i += 2
+                        continue
+                    in_ext_ident = False
+                i += 1
+                continue
             if in_string:
-                if ch == "\\" and i + 1 < len(line):
+                if is_vhdl and current_delim == '"' and ch == '"':
+                    if i + 1 < len(line) and line[i + 1] == '"':
+                        i += 2
+                        continue
+                    in_string = False
+                    i += 1
+                    continue
+                if not is_vhdl and ch == "\\" and i + 1 < len(line):
                     i += 2
                     continue
                 if current_delim and line[i:].startswith(current_delim):
@@ -1008,6 +1096,10 @@ class SourceAnalyzer:
                     i += len(current_delim)
                     continue
             else:
+                if is_vhdl and ch == "\\":
+                    in_ext_ident = True
+                    i += 1
+                    continue
                 for delim in sorted(spec.string_delimiters, key=len, reverse=True):
                     if line[i:].startswith(delim):
                         in_string = True
@@ -1019,7 +1111,7 @@ class SourceAnalyzer:
                     continue
                 continue
             i += 1
-        return in_string
+        return in_string or in_ext_ident
 
     def _find_comment(self, line: str, spec: LanguageSpec) -> int | None:
         """!
@@ -1032,13 +1124,30 @@ class SourceAnalyzer:
         if not spec.single_comment:
             return None
 
+        is_vhdl = spec.name == "VHDL"
         in_string = False
+        in_ext_ident = False
         current_delim = None
         i = 0
         while i < len(line):
             ch = line[i]
+            if in_ext_ident:
+                if ch == "\\":
+                    if i + 1 < len(line) and line[i + 1] == "\\":
+                        i += 2
+                        continue
+                    in_ext_ident = False
+                i += 1
+                continue
             if in_string:
-                if ch == "\\" and i + 1 < len(line):
+                if is_vhdl and current_delim == '"' and ch == '"':
+                    if i + 1 < len(line) and line[i + 1] == '"':
+                        i += 2
+                        continue
+                    in_string = False
+                    i += 1
+                    continue
+                if not is_vhdl and ch == "\\" and i + 1 < len(line):
                     i += 2
                     continue
                 if current_delim and line[i:].startswith(current_delim):
@@ -1048,6 +1157,10 @@ class SourceAnalyzer:
             else:
                 if line[i:].startswith(spec.single_comment):
                     return i
+                if is_vhdl and ch == "\\":
+                    in_ext_ident = True
+                    i += 1
+                    continue
                 for delim in sorted(spec.string_delimiters, key=len, reverse=True):
                     if line[i:].startswith(delim):
                         in_string = True
@@ -1198,6 +1311,10 @@ class SourceAnalyzer:
         # Verilog / SystemVerilog: keyword-delimited HDL blocks (SRS-833, SRS-834)
         if language in ("verilog", "v", "vh", "systemverilog", "sv", "svh", "sva"):
             return self._find_hdl_block_end(lines, start_idx, first_line, max_scan)
+
+        # VHDL: keyword-delimited blocks (SRS-853, SRS-854)
+        if language in ("vhdl", "vhd"):
+            return self._find_vhdl_block_end(lines, start_idx)
 
         # Ruby / Elixir / Lua: keyword `end`
         if language in ("ruby", "rb", "elixir", "ex", "exs", "lua"):
@@ -1366,6 +1483,240 @@ class SourceAnalyzer:
                         return idx + 1
         return start_idx + 1
 
+    def _strip_vhdl_line_for_keywords(
+        self, line: str, in_block_comment: bool
+    ) -> tuple[str, bool]:
+        """!
+        @brief Strip `--`, `/* ... */` comments, double-quoted strings, extended identifiers, and character literals from a VHDL line.
+        @details Leaves apostrophe tick attributes (`clk'event`, `sig'range`) unquoted while masking single-character literals (`'0'`, `'1'`) and doubled `""` quotes inside strings (SRS-853, SRS-854).
+        @param line {str} Raw VHDL source line without trailing newline.
+        @param in_block_comment {bool} True when entering this line inside a `/* ... */` block comment.
+        @return {tuple[str, bool]} Tuple `(code_only_text, next_in_block_comment)`.
+        @satisfies SRS-853, SRS-854
+        """
+        out: list[str] = []
+        i = 0
+        n = len(line)
+        while i < n:
+            ch = line[i]
+            nxt = line[i + 1] if i + 1 < n else ""
+            if in_block_comment:
+                if ch == "*" and nxt == "/":
+                    in_block_comment = False
+                    out.append(" ")
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if ch == "-" and nxt == "-":
+                break
+            if ch == "/" and nxt == "*":
+                in_block_comment = True
+                out.append(" ")
+                i += 2
+                continue
+            if ch == '"':
+                out.append(" ")
+                i += 1
+                while i < n:
+                    if line[i] == '"':
+                        if i + 1 < n and line[i + 1] == '"':
+                            i += 2
+                            continue
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if ch == "\\":
+                out.append(" ")
+                i += 1
+                while i < n:
+                    if line[i] == "\\":
+                        if i + 1 < n and line[i + 1] == "\\":
+                            i += 2
+                            continue
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if ch == "'" and i + 2 < n and line[i + 2] == "'":
+                out.append(" ")
+                i += 3
+                continue
+            out.append(ch)
+            i += 1
+        return "".join(out), in_block_comment
+
+    def _find_vhdl_block_end(
+        self,
+        lines: list,
+        start_idx: int,
+        elem_type: ElementType | None = None,
+        max_scan: int = 5000,
+    ) -> int:
+        """!
+        @brief Find the inclusive 1-based end line of a VHDL keyword-delimited or enumeration block.
+        @details Tracks nested VHDL blocks (`entity`, `architecture`, `package [body]`, `configuration`, `component`, `function`, `procedure`, `process`, `generate`, `record`, `protected`, `if ... then`, `case ... is`, `loop`, and `configuration` `for ... end for;`), distinguishes subprogram declarations ending in `;` from bodies opening with `is`, ignores `entity work.foo` instantiations, and scans multi-line enumerations to `);` (SRS-853, SRS-854).
+        @param lines {list} List of all file lines.
+        @param start_idx {int} 0-based index of the block start line.
+        @param elem_type {ElementType | None} Optional ElementType of the starting construct.
+        @param max_scan {int} Maximum lines to scan.
+        @return {int} 1-based inclusive line number of the block end.
+        @satisfies SRS-853, SRS-854
+        """
+        limit = min(len(lines), start_idx + max_scan)
+        in_block_comment = False
+
+        if elem_type == ElementType.ENUM:
+            paren_depth = 0
+            saw_open = False
+            for idx in range(start_idx, limit):
+                code, in_block_comment = self._strip_vhdl_line_for_keywords(
+                    lines[idx].rstrip("\n\r"), in_block_comment
+                )
+                for ch in code:
+                    if ch == "(":
+                        paren_depth += 1
+                        saw_open = True
+                    elif ch == ")":
+                        paren_depth = max(0, paren_depth - 1)
+                    elif ch == ";" and saw_open and paren_depth == 0:
+                        return idx + 1
+            return start_idx + 1
+
+        end_kind_words = {
+            "entity", "architecture", "package", "body", "configuration",
+            "component", "function", "procedure", "postponed", "process",
+            "generate", "record", "protected", "block", "if", "case",
+            "loop", "for", "units",
+        }
+        token_re = re.compile(r"[A-Za-z_]\w*|[();.]")
+
+        depth = 0
+        found_open = False
+        paren_depth = 0
+        pending_subprogram = False
+        pending_design_unit = False
+        pending_if = False
+        pending_case = False
+        pending_for = False
+        after_end = False
+
+        for idx in range(start_idx, limit):
+            code, in_block_comment = self._strip_vhdl_line_for_keywords(
+                lines[idx].rstrip("\n\r"), in_block_comment
+            )
+            for raw in token_re.findall(code):
+                if raw == "(":
+                    paren_depth += 1
+                    continue
+                if raw == ")":
+                    paren_depth = max(0, paren_depth - 1)
+                    continue
+                if raw == ".":
+                    if pending_design_unit:
+                        pending_design_unit = False
+                    continue
+                if raw == ";":
+                    if paren_depth == 0:
+                        if pending_subprogram:
+                            pending_subprogram = False
+                            if not found_open:
+                                return idx + 1
+                        pending_design_unit = False
+                        pending_if = False
+                        pending_case = False
+                        after_end = False
+                        if found_open and depth <= 0:
+                            return idx + 1
+                    continue
+
+                tok = raw.lower()
+                if after_end:
+                    if tok in end_kind_words:
+                        continue
+                    after_end = False
+                    continue
+
+                if tok == "end":
+                    if pending_for:
+                        pending_for = False
+                        depth += 1
+                        found_open = True
+                    if found_open:
+                        depth -= 1
+                    after_end = True
+                    pending_subprogram = False
+                    pending_design_unit = False
+                    pending_if = False
+                    pending_case = False
+                    continue
+
+                if paren_depth > 0:
+                    continue
+
+                if tok == "for":
+                    if pending_for:
+                        depth += 1
+                        found_open = True
+                    pending_for = True
+                    continue
+                if tok == "use" and pending_for:
+                    pending_for = False
+                    depth += 1
+                    found_open = True
+                    continue
+                if tok in ("function", "procedure"):
+                    pending_subprogram = True
+                    continue
+                if tok in ("entity", "architecture", "package", "configuration"):
+                    pending_design_unit = True
+                    continue
+                if tok == "if":
+                    pending_if = True
+                    continue
+                if tok == "case":
+                    pending_case = True
+                    continue
+                if tok == "elsif":
+                    pending_if = False
+                    continue
+                if tok == "then":
+                    if pending_if:
+                        pending_if = False
+                        depth += 1
+                        found_open = True
+                    continue
+                if tok == "is":
+                    if pending_subprogram:
+                        pending_subprogram = False
+                        depth += 1
+                        found_open = True
+                    elif pending_design_unit:
+                        pending_design_unit = False
+                        depth += 1
+                        found_open = True
+                    elif pending_case:
+                        pending_case = False
+                        depth += 1
+                        found_open = True
+                    continue
+                if tok == "generate":
+                    pending_if = False
+                    pending_case = False
+                    pending_for = False
+                    depth += 1
+                    found_open = True
+                    continue
+                if tok in ("component", "process", "record", "loop", "protected"):
+                    if tok == "loop":
+                        pending_for = False
+                    depth += 1
+                    found_open = True
+                    continue
+
+        return start_idx + 1
+
     # ── Enrichment methods for LLM-optimized output ───────────────────
 
     def enrich(self, elements: list, language: str,
@@ -1409,6 +1760,13 @@ class SourceAnalyzer:
                     if etype == elem.element_type:
                         m = pattern.match(first_line)
                         if m:
+                            if (
+                                language in ("vhdl", "vhd")
+                                and elem.element_type == ElementType.METHOD
+                                and not (len(m.groups()) >= 2 and m.group(2))
+                            ):
+                                elem.name = "process"
+                                break
                             # Take highest non-None non-empty group
                             # (group 2+ = identifier, group 1 = full match)
                             for gi in range(len(m.groups()), 0, -1):
@@ -1460,7 +1818,7 @@ class SourceAnalyzer:
                     limit = min(len(source_lines), elem.line_end, elem.line_start + 30)
                     while idx < limit and paren_depth > 0:
                         part = source_lines[idx].strip()
-                        if part and not part.startswith(("#", "//")):
+                        if part and not part.startswith(("#", "//", "--")):
                             header_parts.append(part)
                             paren_depth += part.count("(") - part.count(")")
                         idx += 1
@@ -1677,6 +2035,7 @@ class SourceAnalyzer:
             ElementType.VARIABLE, ElementType.DECORATOR,
             ElementType.MACRO, ElementType.TYPE_ALIAS,
             ElementType.TYPEDEF, ElementType.PROPERTY,
+            ElementType.SIGNAL,
             ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI,
         )
 
@@ -1791,6 +2150,12 @@ class SourceAnalyzer:
             if e.element_type not in (ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI)
         ]
 
+        comment_by_end: dict[int, SourceElement] = {
+            c.line_end: c
+            for c in comment_elements
+            if c.name != "inline" and c.element_type == ElementType.COMMENT_SINGLE
+        }
+
         for elem in elements:
             # Skip comments themselves
             if elem.element_type in (ElementType.COMMENT_SINGLE, ElementType.COMMENT_MULTI):
@@ -1800,14 +2165,32 @@ class SourceAnalyzer:
 
             def _is_file_level_comment(comment) -> bool:
                 """! @brief Detect whether a comment block is file-scoped Doxygen metadata.
-                @details Resolves canonical text from `comment_source` or fallback `extract` and checks for a standalone `@file` or `\\file` tag token; empty comment payloads are treated as non file-level.
+                @details Resolves canonical text from `comment_source` or fallback `extract` and checks for a standalone `@file` or `\\file` tag token; for contiguous `--` single-line comments, also checks preceding lines in the same block so multi-line VHDL file headers never bind to the first declaration.
                 @param comment {SourceElement} Candidate comment element.
                 @return {bool} True when the comment declares file-level metadata and must not be bound to a symbol.
                 """
                 comment_text = comment.comment_source or comment.extract
                 if not comment_text:
                     return False
-                return bool(re.search(r"(?<!\w)(?:@|\\)file\b", comment_text))
+                if re.search(r"(?<!\w)(?:@|\\)file\b", comment_text):
+                    return True
+                if (
+                    comment.element_type == ElementType.COMMENT_SINGLE
+                    and comment.name != "inline"
+                    and comment_text.lstrip().startswith("--!")
+                ):
+                    cur = comment
+                    while True:
+                        prev = comment_by_end.get(cur.line_start - 1)
+                        if prev is None:
+                            break
+                        prev_text = prev.comment_source or prev.extract
+                        if not prev_text.lstrip().startswith("--!"):
+                            break
+                        if re.search(r"(?<!\w)(?:@|\\)file\b", prev_text):
+                            return True
+                        cur = prev
+                return False
 
             same_line_postfix_candidates = [
                 comment
@@ -1948,7 +2331,7 @@ class SourceAnalyzer:
         @return {str} Function return value.
         """
         s = text.strip()
-        for prefix in ("///", "//!", "//", "#!", "##", "#", "--", ";;"):
+        for prefix in ("///<", "//!<", "///", "//!", "//", "#!<", "#!", "##", "#", "--!<", "--!", "--<", "--", ";;"):
             if s.startswith(prefix):
                 s = s[len(prefix):].strip()
                 break
@@ -1998,6 +2381,7 @@ def _md_kind(elem) -> str:
         ElementType.NAMESPACE: "ns",
         ElementType.PACKAGE: "pkg",
         ElementType.TASK: "task",
+        ElementType.SIGNAL: "sig",
     }
     return mapping.get(elem.element_type, "unk")
 
@@ -2015,7 +2399,7 @@ def _extract_comment_text(comment_elem, max_length: int = 0) -> str:
     for ln in lines:
         s = ln.strip()
         # Strip comment markers
-        for prefix in ("///", "//!", "//", "#!", "##", "#", "--", ";;"):
+        for prefix in ("///<", "//!<", "///", "//!", "//", "#!<", "#!", "##", "#", "--!<", "--!", "--<", "--", ";;"):
             if s.startswith(prefix):
                 s = s[len(prefix):].strip()
                 break
@@ -2040,7 +2424,7 @@ def _extract_comment_lines(comment_elem) -> list:
     cleaned = []
     for ln in lines:
         s = ln.strip()
-        for prefix in ("///", "//!", "//", "#!", "##", "#", "--", ";;"):
+        for prefix in ("///<", "//!<", "///", "//!", "//", "#!<", "#!", "##", "#", "--!<", "--!", "--<", "--", ";;"):
             if s.startswith(prefix):
                 s = s[len(prefix):].strip()
                 break
@@ -2234,12 +2618,29 @@ def _collect_file_level_doxygen_fields(elements: list) -> dict[str, list[str]]:
         ],
         key=lambda elem: (elem.line_start, elem.line_end),
     )
-    for comment in comment_elements:
+    for idx, comment in enumerate(comment_elements):
         comment_text = comment.comment_source or comment.extract
         if not comment_text:
             continue
         if not file_tag_pattern.search(comment_text):
             continue
+        if (
+            comment.element_type == ElementType.COMMENT_SINGLE
+            and comment_text.lstrip().startswith("--!")
+        ):
+            merged = [comment_text]
+            prev_end = comment.line_end
+            for nxt in comment_elements[idx + 1:]:
+                if (
+                    nxt.element_type == ElementType.COMMENT_SINGLE
+                    and nxt.line_start == prev_end + 1
+                    and (nxt.comment_source or nxt.extract).lstrip().startswith("--!")
+                ):
+                    merged.append(nxt.comment_source or nxt.extract)
+                    prev_end = nxt.line_end
+                else:
+                    break
+            comment_text = "\n".join(merged)
         return parse_doxygen_comment(comment_text)
     return {}
 
@@ -2333,7 +2734,8 @@ def format_markdown(
 
     inline_types = (ElementType.CONSTANT, ElementType.VARIABLE,
                     ElementType.TYPE_ALIAS, ElementType.TYPEDEF,
-                    ElementType.MACRO, ElementType.PROPERTY)
+                    ElementType.MACRO, ElementType.PROPERTY,
+                    ElementType.SIGNAL)
 
     if top_level:
         out.append("## Definitions")
@@ -2559,10 +2961,11 @@ def main():
             "Supported languages:\n"
             "  python, c, cpp, rust, javascript, typescript, java, go,\n"
             "  ruby, php, swift, kotlin, scala, lua, shell, perl,\n"
-            "  haskell, zig, elixir, csharp\n"
+            "  haskell, zig, elixir, csharp, verilog, systemverilog, vhdl\n"
             "\n"
             "Common aliases: py, js, ts, rs, rb, cs, sh, bash, kt, hs,\n"
-            "                cc, cxx, h, hpp, ex, exs, pl, zsh\n"
+            "                cc, cxx, h, hpp, ex, exs, pl, zsh, v, vh,\n"
+            "                sv, svh, sva, vhd\n"
             "\n"
             "Examples:\n"
             "  %(prog)s main.py python\n"

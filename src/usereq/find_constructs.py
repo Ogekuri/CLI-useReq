@@ -40,9 +40,10 @@ LANGUAGE_TAGS = {
     "csharp": {"CLASS", "INTERFACE", "STRUCT", "ENUM", "NAMESPACE", "FUNCTION", "PROPERTY", "IMPORT", "DECORATOR", "CONSTANT"},
     "verilog": {"MODULE", "FUNCTION", "TASK", "CONSTANT", "MACRO", "IMPORT"},
     "systemverilog": {"MODULE", "INTERFACE", "PACKAGE", "CLASS", "FUNCTION", "TASK", "TYPEDEF", "CONSTANT", "MACRO", "IMPORT"},
+    "vhdl": {"MODULE", "IMPL", "NAMESPACE", "COMPONENT", "FUNCTION", "METHOD", "STRUCT", "ENUM", "TYPE_ALIAS", "CONSTANT", "SIGNAL", "IMPORT"},
 }
 """! @brief Language-specific supported construct TAG identifiers.
-@satisfies SRS-834
+@satisfies SRS-834, SRS-854
 """
 
 
@@ -159,12 +160,29 @@ def _extract_file_level_doxygen_fields(elements: list) -> dict[str, list[str]]:
         ],
         key=lambda element: (element.line_start, element.line_end),
     )
-    for comment in comment_elements:
+    for idx, comment in enumerate(comment_elements):
         comment_text = comment.comment_source or comment.extract
         if not comment_text:
             continue
         if not file_tag_pattern.search(comment_text):
             continue
+        if (
+            comment.element_type.name == "COMMENT_SINGLE"
+            and comment_text.lstrip().startswith("--!")
+        ):
+            merged = [comment_text]
+            prev_end = comment.line_end
+            for nxt in comment_elements[idx + 1:]:
+                if (
+                    nxt.element_type.name == "COMMENT_SINGLE"
+                    and nxt.line_start == prev_end + 1
+                    and (nxt.comment_source or nxt.extract).lstrip().startswith("--!")
+                ):
+                    merged.append(nxt.comment_source or nxt.extract)
+                    prev_end = nxt.line_end
+                else:
+                    break
+            comment_text = "\n".join(merged)
         return parse_doxygen_comment(comment_text)
     return {}
 

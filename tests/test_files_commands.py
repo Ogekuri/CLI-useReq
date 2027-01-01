@@ -2253,6 +2253,8 @@ class TestSupportedExtensions:
             ".tsx",
             ".v",
             ".vh",
+            ".vhd",
+            ".vhdl",
             ".zig",
         }
         assert expected == SUPPORTED_EXTENSIONS  # nosec B101

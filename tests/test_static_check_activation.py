@@ -121,6 +121,9 @@ ACTIVATION_STATIC_CHECK_CONFIG: dict[str, list[dict[str, Any]]] = {
     "Elixir": [
         {"module": "Command", "cmd": "elixirc", "params": ["-o", "temp-classes"]}
     ],
+    "VHDL": [
+        {"module": "Command", "cmd": "ghdl", "params": ["-s", "--std=08", "-Wall", "-Werror"]}
+    ],
 }
 """!
 @brief Activation static-check configuration covering all 22 canonical languages.
@@ -279,6 +282,50 @@ class TestVerilatorRealExecution(unittest.TestCase):
                         "verible-verilog-lint --rules_config_search",
                         lang_data["unavailable_checkers"],
                     )
+
+
+class TestGhdlRealExecution(unittest.TestCase):
+    """!
+    @brief Real unmocked `ghdl` verification against committed VHDL-2008 fixtures.
+    @details Runs `static-check --json` on a temporary git project containing `sample.vhd`
+      using the packaged default VHDL entries (SRS-852) without weakening the SRS-693/SRS-698
+      pre-flight gate. Verifies `ghdl -s --std=08 -Wall -Werror` passes with zero `.cf`
+      working-tree pollution and reports missing `vsg` honestly in `unavailable_checkers`.
+    @satisfies SRS-852, SRS-856
+    """
+
+    def test_real_ghdl_passes_without_cf_pollution_and_reports_missing_vsg_honestly(self) -> None:
+        """@satisfies SRS-852, SRS-856"""
+        self.assertIsNotNone(
+            shutil.which("ghdl"),
+            "ghdl is required for unmocked VHDL static-check verification.",
+        )
+        with tempfile.TemporaryDirectory(prefix="usereq-vhdl-sc-") as tmp:
+            proj = Path(tmp)
+            (proj / "src").mkdir()
+            (proj / "tests").mkdir()
+            (proj / "usereq" / "docs").mkdir(parents=True)
+            (proj / ".usereq.conf").write_text("{}\n", encoding="utf-8")
+            shutil.copy2(FIXTURE_SOURCE / "src" / "sample.vhd", proj / "src" / "sample.vhd")
+            subprocess.run(["git", "-C", str(proj), "init", "-q"], check=True)  # nosec B603 B607
+            subprocess.run(["git", "-C", str(proj), "add", "."], check=True)  # nosec B603 B607
+            with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
+                buf = StringIO()
+                with redirect_stdout(buf):
+                    rc = cli.main(["static-check", "--prj-base", str(proj), "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["status"], "PASS")
+            self.assertEqual(payload["selected_file_count"], 1)
+            lang_data = payload["languages"]["VHDL"]
+            self.assertIn("ghdl -s --std=08 -Wall -Werror", lang_data["available_checkers"])
+            self.assertTrue(all(inv["passed"] for inv in lang_data["invocations"]))
+            self.assertEqual(list(proj.rglob("*.cf")), [])
+            if shutil.which("vsg") is None:
+                self.assertIn(
+                    "vsg -of syntastic -f",
+                    lang_data["unavailable_checkers"],
+                )
 
 _COMMAND_REPORT_HEADER_RE = re.compile(
     r"^# Static-Check\(Command\[(?P<cmd>[^\]]+)\]"

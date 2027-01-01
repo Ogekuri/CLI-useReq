@@ -79,9 +79,10 @@ _LANG_TO_GUIDELINE_FILE: dict[str, str] = {
     "typescript": "Google_TypeScript_Style_Guide.md",
     "javascript": "Google_TypeScript_Style_Guide.md",
     "verilog": "Google_Verilog_Style_Guide.md",
+    "vhdl": "VHDL_Style_Guide.md",
 }
-"""! @brief Map normalized language keys to packaged style-guide filenames (SRS-835).
-@satisfies SRS-835
+"""! @brief Map normalized language keys to packaged style-guide filenames (SRS-835, SRS-855).
+@satisfies SRS-835, SRS-855
 """
 
 _EXCLUDED_WALK_DIRS = frozenset(

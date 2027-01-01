@@ -21,6 +21,7 @@
     "SystemVerilog",
     "TypeScript",
     "Verilog",
+    "VHDL",
     "Zig"
   ],
   "checkers": {
@@ -437,6 +438,27 @@
         "cmd": "verible-verilog-lint",
         "params": [
           "--rules_config_search"
+        ]
+      }
+    ],
+    "VHDL": [
+      {
+        "module": "Command",
+        "cmd": "ghdl",
+        "params": [
+          "-s",
+          "--std=08",
+          "-Wall",
+          "-Werror"
+        ]
+      },
+      {
+        "module": "Command",
+        "cmd": "vsg",
+        "params": [
+          "-of",
+          "syntastic",
+          "-f"
         ]
       }
     ],

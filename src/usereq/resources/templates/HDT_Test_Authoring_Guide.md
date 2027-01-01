@@ -14,7 +14,7 @@ All HDT unit tests MUST be:
 - **Isolated**: no real network, external DB, live services, wall-clock dependence, or unseeded randomness. Ephemeral per-test temporary directories (e.g., pytest `tmp_path`, Rust `tempfile::tempdir`, Go `t.TempDir()`, or isolated RTL build/simulation/waveform output dirs) ARE permitted for filesystem/CLI/HDL unit tests; writing to real user, home, or repository paths is FORBIDDEN.
 - **Dependency-aware (Leveled)**: organize tests by call-graph depth (`Level 0` atomic leaf units -> `Level 1..N` composed units) using framework-native grouping/markers or directories.
 - **Framework-native**: use native fixtures, assertions, parametrization, and markers; never embed custom `if/return` CI-gating logic inside test bodies.
-- **SRS-traceable**: every test module, class, test function, Verilog/SystemVerilog testbench (`module`/`class`), Verilator C++ harness, or `cocotb` test covering SRS requirements MUST include `@satisfies <REQ-ID[, ...]>` (and `TST-XXX` when applicable) in its docstring or comment so `cli-usereq trace` verifies test coverage automatically.
+- **SRS-traceable**: every test module, class, test function, Verilog/SystemVerilog testbench (`module`/`class`), Verilator C++ harness, VHDL testbench (`entity`/`architecture`), VUnit testbench, or `cocotb` test covering SRS requirements MUST include `@satisfies <REQ-ID[, ...]>` (and `TST-XXX` when applicable) in its docstring or comment so `cli-usereq trace` verifies test coverage automatically.
 
 ## 2) Mode Selection: Generator vs Refactorer
 Choose the mode matching the active workflow's test permissions:
@@ -49,6 +49,7 @@ Annotate every test unit covering active SRS requirements with `@satisfies` in a
 - Python: docstring `"""! @satisfies REQ-012, TST-004 ... """` or `# @satisfies REQ-012`
 - TypeScript/JS/C++/Java/Go/Rust: doc comment `/// @satisfies REQ-012` or `// @satisfies REQ-012` or `/** @satisfies REQ-012 */`
 - Verilog / SystemVerilog: doc comment `/// @satisfies REQ-012`, `// @satisfies REQ-012`, or `/** @satisfies REQ-012 */` (`cocotb` Python tests use the Python row above)
+- VHDL: doc comment `--! @satisfies REQ-012`, `-- @satisfies REQ-012`, or VHDL-2008 `/** @satisfies REQ-012 */` (`cocotb` Python tests use the Python row above)
 - Framework markers (e.g., `@pytest.mark.satisfies("REQ-012")`) MAY be added alongside the comment/docstring when used by the project.
 
 ## 4) Dependency Awareness & Adaptive Repository Layout
@@ -68,6 +69,7 @@ Follow the target repository's existing language and test-layout conventions rat
 - **TypeScript / JavaScript**: existing `<module>.test.ts` / `tests/<module>.test.ts` convention.
 - **C / C++**: existing `tests/` CTest/GoogleTest/Catch2 layout.
 - **Verilog / SystemVerilog (HDL/RTL)**: existing `tb/`, `sim/`, or `tests/` layout with self-checking `tb_<module>.v` / `tb_<module>.sv` testbenches, Verilator C++ harnesses, or `cocotb` `test_<module>.py` tests, respecting `Level 0` -> `Level 1..N`. Every HDL testbench MUST be **self-checking** (deterministic clock/reset sequences, fixed random seed when randomized, and explicit failure via `$fatal`/`$error` or non-zero exit code; never rely solely on manual waveform dumps or inspection).
+- **VHDL (IEEE 1076 HDL/RTL)**: existing `tb/`, `sim/`, or `tests/` layout with self-checking `tb_<entity>.vhd` / `tb_<entity>.vhdl` testbenches, VUnit suites, or `cocotb` `test_<entity>.py` tests, respecting `Level 0` -> `Level 1..N`. Every VHDL testbench MUST be **self-checking** (deterministic clock/reset sequences, fixed seed when randomized, and explicit failure via `assert ... report ... severity failure` or VUnit `check_*` with non-zero exit code; run simulation/work artifacts in ephemeral temp directories, e.g., `ghdl --workdir=<tmp>` or `nvc --work=<tmp>/work`, never polluting the repository tree).
 - If no test layout exists yet, organize cleanly by level (`atomic` / `composed`) or by module using the language's idiomatic layout.
 
 Use descriptive names: `test_<unit>_<scenario>_<expected_outcome>` covering **happy path**, **boundary cases** (empty, null/None, limits, encoding, invalid types), and **error cases**.
@@ -78,7 +80,7 @@ Use descriptive names: `test_<unit>_<scenario>_<expected_outcome>` covering **ha
 1. Identify UUTs, Requirement IDs, call-graph levels (Level 0 first), and external boundaries to isolate.
 2. Design minimal, high-signal cases per UUT: happy path + boundary + error.
 3. Write or append framework-native tests directly into the appropriate repository test file(s), adding `@satisfies <REQ-ID>` annotations and using ephemeral temp dirs where filesystem testing is needed.
-4. Execute the test suite using the project's test command (e.g., `uv run pytest`, `cargo test`, `go test ./...`, `npm test`, or HDL runners such as `verilator`, `iverilog` + `vvp`, or `uv run pytest` with `cocotb`) and record command + pass/fail evidence in `## **Verification Delta**`. Record `N/A` ONLY when no relevant test suite exists; if a suite exists or is configured but the test runner is missing or cannot launch, record `FAIL` (never `N/A`).
+4. Execute the test suite using the project's test command (e.g., `uv run pytest`, `cargo test`, `go test ./...`, `npm test`, or HDL runners such as `verilator`, `iverilog` + `vvp`, `ghdl`, `nvc`, `vunit`, or `uv run pytest` with `cocotb`) and record command + pass/fail evidence in `## **Verification Delta**`. Record `N/A` ONLY when no relevant test suite exists; if a suite exists or is configured but the test runner is missing or cannot launch, record `FAIL` (never `N/A`).
 
 ### Refactorer Flow (Direct File Edits)
 1. Audit existing failing or targeted tests to classify root cause (flakiness, real I/O, brittle assertion, or legitimate requirement change from `Requirement Delta`).

@@ -911,6 +911,31 @@ class TestPackagedGuidelinesDistribution(unittest.TestCase):
     VERILOG_STYLE_GUIDE_FILENAME = "Google_Verilog_Style_Guide.md"
     """Bare file name of the packaged Google Verilog & SystemVerilog Style Guide (SRS-835)."""
 
+    VHDL_STYLE_GUIDE_FILENAME = "VHDL_Style_Guide.md"
+    """Bare file name of the packaged VHDL Style Guide (SRS-855)."""
+
+    def test_vhdl_style_guide_is_packaged(self) -> None:
+        """@brief SRS-855/SRS-856: VHDL_Style_Guide.md ships as a packaged guideline.
+        @satisfies SRS-855, SRS-856
+        """
+        guide = cli.RESOURCE_ROOT / "guidelines" / self.VHDL_STYLE_GUIDE_FILENAME
+        self.assertTrue(guide.is_file())
+        self.assertFalse(guide.name.startswith("."))
+        self.assertGreater(guide.stat().st_size, 0)
+        head = guide.read_text(encoding="utf-8")[:500]
+        self.assertIn("vhdl-style-guide", head)
+
+    def test_vhdl_style_guide_is_enumerated(self) -> None:
+        """@brief SRS-855/SRS-856: the VHDL guide enters the %%GUIDELINES_FILES%% pipeline.
+        @satisfies SRS-855, SRS-856
+        """
+        guide = cli.RESOURCE_ROOT / "guidelines" / self.VHDL_STYLE_GUIDE_FILENAME
+        names = cli.generate_guidelines_file_names()
+        file_list = cli.generate_guidelines_file_list()
+        expected_entry = f"`{cli.format_home_relative_path(guide)}`"
+        self.assertIn(self.VHDL_STYLE_GUIDE_FILENAME, names)
+        self.assertIn(expected_entry, file_list)
+
     def test_verilog_style_guide_is_packaged(self) -> None:
         """SRS-835/SRS-836: Google_Verilog_Style_Guide.md ships as a packaged guideline."""
         guide = cli.RESOURCE_ROOT / "guidelines" / self.VERILOG_STYLE_GUIDE_FILENAME
@@ -3801,12 +3826,14 @@ class TestAuditCommand(HomeIsolatedTestCase):
         # Assert: exit 0 and the expected default Command rows are present.
         self.assertEqual(rc, 0)
         rows = self.audit_table_rows(mock_stdout.getvalue())
-        self.assertEqual(len(rows) - 1, 35)
+        self.assertEqual(len(rows) - 1, 37)
         pairs = [row[:2] for row in rows]
         self.assertIn(["Verilog", "verilator --lint-only -Wall"], pairs)
         self.assertIn(["Verilog", "verible-verilog-lint --rules_config_search"], pairs)
         self.assertIn(["SystemVerilog", "verilator --lint-only -Wall --sv"], pairs)
         self.assertIn(["SystemVerilog", "verible-verilog-lint --rules_config_search"], pairs)
+        self.assertIn(["VHDL", "ghdl -s --std=08 -Wall -Werror"], pairs)
+        self.assertIn(["VHDL", "vsg -of syntastic -f"], pairs)
         for expected_pair in (
             [
                 "C",

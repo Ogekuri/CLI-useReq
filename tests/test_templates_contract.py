@@ -374,6 +374,67 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
                 f"HDT_Test_Authoring_Guide.md missing {term!r}",
             )
 
+    def test_vhdl_doxygen_and_hdt_rules(self) -> None:
+        """!
+        @brief Verify VHDL Doxygen guidance and VHDL testbench rules.
+        @satisfies PRM-163, PRM-164, SRS-856
+        """
+        doxygen_doc = (
+            TEMPLATES_DIR / "Document_Source_Code_in_Doxygen_Style.md"
+        ).read_text(encoding="utf-8")
+
+        for term in (
+            "### VHDL",
+            "### VHDL Tag Mapping",
+            "`--!`",
+            "`--!<`",
+            "`entity`",
+            "`architecture`",
+            "`package body`",
+            "`configuration`",
+            "`component`",
+            "`process`",
+            "`procedure`",
+            "`generic`",
+            "`clk'event`",
+            "NEVER** use `@return` or `@retval` on `entity`, `architecture`, `procedure`, `process`, `package`, `package body`, `configuration`, or `component`",
+            "entity sync_counter is",
+            "function sat_inc(cur_i : unsigned) return unsigned is",
+        ):
+            self.assertIn(
+                term,
+                doxygen_doc,
+                f"Document_Source_Code_in_Doxygen_Style.md missing {term!r}",
+            )
+
+        section6 = doxygen_doc.split("## 6) Compact Multi-Language Examples", 1)[1]
+        self.assertIn("```vhdl", section6)
+        vhdl_block = section6.split("```vhdl", 1)[1].split("```", 1)[0]
+        vhdl_entity_comment = vhdl_block.split("entity sync_counter", 1)[0].split("/**", 1)[1]
+        self.assertIsNone(
+            re.search(r"@(?:return|retval)\b", vhdl_entity_comment),
+            "VHDL entity doc comment must not use @return or @retval",
+        )
+        self.assertIn("@satisfies", vhdl_entity_comment)
+
+        hdt_doc = (TEMPLATES_DIR / "HDT_Test_Authoring_Guide.md").read_text(
+            encoding="utf-8"
+        )
+        for term in (
+            "VHDL testbench (`entity`/`architecture`), VUnit testbench",
+            "VHDL: doc comment `--! @satisfies REQ-012`, `-- @satisfies REQ-012`, or VHDL-2008 `/** @satisfies REQ-012 */`",
+            "tb_<entity>.vhd",
+            "assert ... report ... severity failure",
+            "`ghdl`",
+            "`nvc`",
+            "`vunit`",
+        ):
+            self.assertIn(
+                term,
+                hdt_doc,
+                f"HDT_Test_Authoring_Guide.md missing {term!r}",
+            )
+
     def test_acceptance_docs_synchronized_and_live_evals_marked_not_run(self) -> None:
         """!
         @brief Verify `tests/orchestration.md` and `tests/context_keyword_resolution.md`.

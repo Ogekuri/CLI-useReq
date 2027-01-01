@@ -1101,6 +1101,7 @@ class TestParseEnableStaticCheck(unittest.TestCase):
             "Elixir",
             "Verilog",
             "SystemVerilog",
+            "VHDL",
         }
         recognized = set(STATIC_CHECK_LANG_CANONICAL.values())
         self.assertEqual(recognized, canonical_langs)
@@ -1110,6 +1111,8 @@ class TestParseEnableStaticCheck(unittest.TestCase):
         self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("sv"), "SystemVerilog")
         self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("system-verilog"), "SystemVerilog")
         self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("system_verilog"), "SystemVerilog")
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("vhdl"), "VHDL")
+        self.assertEqual(STATIC_CHECK_LANG_CANONICAL.get("vhd"), "VHDL")
 
 
 # ---------------------------------------------------------------------------
@@ -1163,19 +1166,21 @@ class TestStaticCheckExtToLang(unittest.TestCase):
         self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".sh"), "Shell")
 
     def test_hdl_extensions_map_correctly(self) -> None:
-        """@satisfies SRS-259, SRS-831, SRS-832"""
+        """@satisfies SRS-259, SRS-831, SRS-832, SRS-852"""
         self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".v"), "Verilog")
         self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".vh"), "Verilog")
         self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".sv"), "SystemVerilog")
         self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".svh"), "SystemVerilog")
         self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".sva"), "SystemVerilog")
+        self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".vhd"), "VHDL")
+        self.assertEqual(STATIC_CHECK_EXT_TO_LANG.get(".vhdl"), "VHDL")
 
     def test_unknown_ext_returns_none(self) -> None:
         self.assertIsNone(STATIC_CHECK_EXT_TO_LANG.get(".xyz"))
 
     def test_covers_38_extensions(self) -> None:
-        """All 38 canonical language extensions (including headers, TSX/JSX, CJS/MTS/CTS, EXS, PM, Verilog/SV) are mapped."""
-        self.assertEqual(len(STATIC_CHECK_EXT_TO_LANG), 38)
+        """All 40 canonical language extensions (including headers, TSX/JSX, CJS/MTS/CTS, EXS, PM, Verilog/SV, VHDL) are mapped."""
+        self.assertEqual(len(STATIC_CHECK_EXT_TO_LANG), 40)
 
 
 # ---------------------------------------------------------------------------
@@ -4220,8 +4225,15 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
                 "C", "C++", "C#", "Rust", "JavaScript", "TypeScript",
                 "Java", "Go", "Ruby", "PHP", "Swift", "Kotlin", "Scala",
                 "Lua", "Shell", "Perl", "Haskell", "Zig", "Elixir", "Python",
-                "Verilog", "SystemVerilog",
+                "Verilog", "SystemVerilog", "VHDL",
             },
+        )
+        self.assertEqual(
+            sc["VHDL"]["checkers"],
+            [
+                {"module": "Command", "cmd": "ghdl", "params": ["-s", "--std=08", "-Wall", "-Werror"]},
+                {"module": "Command", "cmd": "vsg", "params": ["-of", "syntastic", "-f"]},
+            ],
         )
         self.assertEqual(
             sc["Verilog"]["checkers"],
@@ -4533,7 +4545,7 @@ class TestDefaultStaticCheckResolution(GlobalConfigIsolatedTestCase):
         sc = cli.load_static_check_from_config(self.default_project)
         self.assertEqual(
             sum(len(obj["checkers"]) for obj in sc.values()),
-            4 + 4 + 2 + 3 + 2 + 2 + 2 + 2 + 14,
+            4 + 4 + 2 + 3 + 2 + 2 + 2 + 2 + 2 + 14,
         )
         for lang, obj in sc.items():
             for entry in obj["checkers"]:

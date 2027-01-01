@@ -107,9 +107,10 @@ def parse_doxygen_comment(comment_text: str) -> dict[str, list[str]]:
 def _strip_comment_delimiters(text: str) -> str:
     """!
     @brief Remove common comment delimiters from text block.
-    @details Strips leading/trailing /**, */, //, #, triple quotes (including inline opening/closing delimiters), and intermediate * column markers. Preserves content while removing comment syntax artifacts.
+    @details Strips leading/trailing /**, */, //, #, --, --!, --!<, --<, triple quotes (including inline opening/closing delimiters), and intermediate * column markers. Preserves content while removing comment syntax artifacts.
     @param text Raw comment block possibly containing comment delimiters.
     @return Cleaned text with delimiters removed.
+    @satisfies SRS-813, SRS-854
     """
     raw_stripped = text.strip()
     is_c_block = raw_stripped.startswith(('/*', '/**'))
@@ -130,13 +131,17 @@ def _strip_comment_delimiters(text: str) -> str:
         stripped = line.strip()
 
         # Remove standalone comment starters/enders
-        if stripped in ('/**', '/*', '*/', '"""', '"""!', "'''", "'''!", '/*!', '///', '//!'):
+        if stripped in (
+            '/**', '/*', '*/', '"""', '"""!', "'''", "'''!", '/*!',
+            '///', '//!', '--', '--!', '--!<', '--<',
+        ):
             continue
 
-        # Remove leading comment markers: /**, /*!, /*, //, ///, //!, #, and C-block *
-        stripped = re.sub(r'^/\*+!?\s*', '', stripped)
-        stripped = re.sub(r'^///?!?\s*', '', stripped)
-        stripped = re.sub(r'^#+\s*!?\s*', '', stripped)
+        # Remove leading comment markers: /**, /*!, /*, /**</*!<, //, ///, //!, ///<///!<, --, --!, --!<, --<, #, and C-block *
+        stripped = re.sub(r'^/\*+!?<?\s*', '', stripped)
+        stripped = re.sub(r'^///?!?<?\s*', '', stripped)
+        stripped = re.sub(r'^--!?<?\s*', '', stripped)
+        stripped = re.sub(r'^#+\s*!?<?\s*', '', stripped)
         if is_c_block:
             stripped = re.sub(r'^\*\s*', '', stripped)
         else:

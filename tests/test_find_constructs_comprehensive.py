@@ -311,6 +311,20 @@ EXPECTED_CONSTRUCTS: dict[str, dict[str, set[str]]] = {
         "MACRO": {"SV_W_BIT", "SV_W_BYTE", "SV_RESET_VAL"},
         "IMPORT": {'"sv_alpha.svh"', "pkg_alpha::*"},
     },
+    "vhdl": {
+        "MODULE": {"fixture_vhdl", "child_stage", "pass_vhdl", "fixture_vhdl_cfg"},
+        "IMPL": {"rtl_main", "rtl_child", "rtl_pass"},
+        "NAMESPACE": {"fixture_vhdl_pkg", "vhdl_math_pkg", "vhdl_fifo_pkg"},
+        "COMPONENT": {"child_stage", "pass_vhdl", "gen_out"},
+        "FUNCTION": {"sat_increment", "sat_decrement", "clear_accum"},
+        "METHOD": {"p_counter", "p_child", "p_pass"},
+        "STRUCT": {"counter_status_t", "bus_req_t", "bus_resp_t"},
+        "ENUM": {"fsm_state_t", "bus_op_t", "err_code_t"},
+        "TYPE_ALIAS": {"byte_vec_t", "half_vec_t", "word_vec_t"},
+        "CONSTANT": {"C_DEFAULT_WIDTH", "C_MIN_WIDTH", "G_WIDTH"},
+        "SIGNAL": {"clk_i", "rst_ni", "count_r"},
+        "IMPORT": {"ieee", "ieee.std_logic_1164.all", "work.fixture_vhdl_pkg.all"},
+    },
 }
 
 
@@ -355,6 +369,7 @@ class TestFindConstructsComprehensive:
             "csharp": "cs",
             "verilog": "v",
             "systemverilog": "sv",
+            "vhdl": "vhd",
         }
         ext = extension_map[language]
         return fixtures_dir / f"fixture_{language}.{ext}"

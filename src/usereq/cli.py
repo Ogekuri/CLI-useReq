@@ -4906,11 +4906,13 @@ SUPPORTED_EXTENSIONS = frozenset(
         ".tsx",
         ".v",
         ".vh",
+        ".vhd",
+        ".vhdl",
         ".zig",
     }
 )
 """File extensions considered during source directory scanning.
-@satisfies SRS-131, SRS-831, SRS-832
+@satisfies SRS-131, SRS-831, SRS-832, SRS-852
 """
 
 EMPTY_REFERENCES_DIRECTIVE = (
