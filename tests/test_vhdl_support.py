@@ -24,17 +24,24 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from usereq import cli
-from usereq.compress import compress_source, detect_language as compress_detect_language
+from usereq.compress import compress_source
+from usereq.compress import detect_language as compress_detect_language
 from usereq.config_schema import DEFAULT_STATIC_CHECK, STATIC_CHECK_LANGUAGES
 from usereq.doxygen_parser import parse_doxygen_comment
 from usereq.find_constructs import LANGUAGE_TAGS, find_constructs_in_files
 from usereq.generate_markdown import (
     detect_language as md_detect_language,
+)
+from usereq.generate_markdown import (
     extract_comment_spans,
     generate_markdown,
 )
 from usereq.source_analyzer import ElementType, SourceAnalyzer
-from usereq.srs_tools import build_project_context, build_traceability_matrix, renumber_srs
+from usereq.srs_tools import (
+    build_project_context,
+    build_traceability_matrix,
+    renumber_srs,
+)
 from usereq.static_check import (
     STATIC_CHECK_EXT_TO_LANG,
     STATIC_CHECK_LANG_CANONICAL,
