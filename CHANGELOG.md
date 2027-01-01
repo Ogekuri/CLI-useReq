@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.86.1](https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.86.1) - 2027-01-01
+### 🚜  Changes
+- revise LLM-native versioned templates and style guides [useReq] *(RESOURCES)*
+
 ## [0.86.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.85.0..v0.86.0) - 2027-01-01
 ### 🐛  Bug Fixes
 - format VHDL activation fixtures for VSG [useReq] *(tests)*
@@ -2167,6 +2171,7 @@
 - \[0.84.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.84.0
 - \[0.85.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.85.0
 - \[0.86.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.86.0
+- \[0.86.1\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.86.1
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2253,3 +2258,4 @@
 [0.84.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.83.0..v0.84.0
 [0.85.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.84.0..v0.85.0
 [0.86.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.85.0..v0.86.0
+[0.86.1]: https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.86.1

@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Diagnose and fix an evidenced defect against existing SRS requirements without changing REQUIREMENTS.md, verify with regression tests and static analysis, and commit cleanly. Requires a completed read-only req-analyze receipt. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.86.0"
+compatibility: "cli-usereq 0.86.1"
 metadata:
-  version: "0.86.0"
+  version: "0.86.1"
   usereq-protocol: "1"
   argument-hint: "Description of the defect or bug to fix"
 ---

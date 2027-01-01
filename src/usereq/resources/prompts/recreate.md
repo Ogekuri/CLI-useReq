@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Reorganize and complete REQUIREMENTS.md from source evidence while preserving all existing requirement IDs and intent, marking unimplemented legacy items cleanly, validating with srs-lint, and committing in a worktree. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.86.0"
+compatibility: "cli-usereq 0.86.1"
 metadata:
-  version: "0.86.0"
+  version: "0.86.1"
   usereq-protocol: "1"
   argument-hint: "Optional reorganization guidance or focus scope (can be empty)"
 ---

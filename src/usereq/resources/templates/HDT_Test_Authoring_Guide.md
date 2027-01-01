@@ -1,6 +1,6 @@
 # HDT Unit Test Authoring Guide (Agentic File-Editing Standard)
 
-**Version:** 0.86.0
+**Version:** 0.86.1
 
 ## 1) Purpose and Non-Negotiables
 Authoritative unit-test specification for LLM coding agents creating or updating tests directly in repository files. Do NOT emit standalone chat test essays or prompt cards; apply edits directly to repository test files and report execution evidence in the active workflow's verification output (`verification_delta` / `## **Verification Delta**`).

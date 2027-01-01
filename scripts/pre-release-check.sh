@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -*- coding: utf-8 -*-
-# VERSION: 0.86.0
+# VERSION: 0.86.1
 # AUTHORS: Ogekuri
 ##
 # @file scripts/pre-release-check.sh
