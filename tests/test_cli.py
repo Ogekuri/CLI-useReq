@@ -908,8 +908,14 @@ class TestPackagedGuidelinesDistribution(unittest.TestCase):
     RUST_STYLE_GUIDE_FILENAME = "Google_Rust_Style_Guide.md"
     """Bare file name of the packaged Google Rust Style Guide (SRS-746)."""
 
-    VERILOG_STYLE_GUIDE_FILENAME = "Google_Verilog_Style_Guide.md"
-    """Bare file name of the packaged Google Verilog & SystemVerilog Style Guide (SRS-835)."""
+    VERILOG_STYLE_GUIDE_FILENAME = "lowRISC_Verilog_Coding_Style_Guide.md"
+    """Bare file name of the packaged lowRISC Verilog & SystemVerilog Style Guide (SRS-835)."""
+
+    SV_DV_STYLE_GUIDE_FILENAME = "lowRISC_SystemVerilog_DV_Coding_Style_Guide.md"
+    """Bare file name of the packaged lowRISC SystemVerilog DV Style Guide (SRS-835)."""
+
+    GO_STYLE_GUIDE_FILENAME = "Google_Go_Style_Guide.md"
+    """Bare file name of the packaged Google Go Style Guide (SRS-835)."""
 
     VHDL_STYLE_GUIDE_FILENAME = "VHDL_Style_Guide.md"
     """Bare file name of the packaged VHDL Style Guide (SRS-855)."""
@@ -937,24 +943,38 @@ class TestPackagedGuidelinesDistribution(unittest.TestCase):
         self.assertIn(expected_entry, file_list)
 
     def test_verilog_style_guide_is_packaged(self) -> None:
-        """SRS-835/SRS-836: Google_Verilog_Style_Guide.md ships as a packaged guideline."""
+        """! @brief SRS-835/SRS-836: Verilog, SystemVerilog DV, and Go style guides ship as packaged guidelines.
+        @satisfies SRS-835, SRS-836
+        """
         guide = cli.RESOURCE_ROOT / "guidelines" / self.VERILOG_STYLE_GUIDE_FILENAME
         self.assertTrue(guide.is_file())
         self.assertFalse(guide.name.startswith("."))
         self.assertGreater(guide.stat().st_size, 0)
         head = guide.read_text(encoding="utf-8")[:500]
-        self.assertIn("# Google Verilog & SystemVerilog Style Guide", head)
+        self.assertIn("# lowRISC Verilog & SystemVerilog Coding Style Guide", head)
         self.assertIn("lowRISC Verilog", head)
         self.assertIn("Apache-2.0", head)
 
+        for extra_name in (self.SV_DV_STYLE_GUIDE_FILENAME, self.GO_STYLE_GUIDE_FILENAME):
+            extra_guide = cli.RESOURCE_ROOT / "guidelines" / extra_name
+            self.assertTrue(extra_guide.is_file(), f"Missing {extra_name}")
+            self.assertGreater(extra_guide.stat().st_size, 0)
+
     def test_verilog_style_guide_is_enumerated(self) -> None:
-        """SRS-835/SRS-836: the Verilog guide enters the %%GUIDELINES_FILES%% pipeline."""
-        guide = cli.RESOURCE_ROOT / "guidelines" / self.VERILOG_STYLE_GUIDE_FILENAME
+        """! @brief SRS-835/SRS-836: Verilog, SV DV, and Go guides enter the %%GUIDELINES_FILES%% pipeline.
+        @satisfies SRS-835, SRS-836
+        """
         names = cli.generate_guidelines_file_names()
         file_list = cli.generate_guidelines_file_list()
-        expected_entry = f"`{cli.format_home_relative_path(guide)}`"
-        self.assertIn(self.VERILOG_STYLE_GUIDE_FILENAME, names)
-        self.assertIn(expected_entry, file_list)
+        for fname in (
+            self.VERILOG_STYLE_GUIDE_FILENAME,
+            self.SV_DV_STYLE_GUIDE_FILENAME,
+            self.GO_STYLE_GUIDE_FILENAME,
+        ):
+            guide = cli.RESOURCE_ROOT / "guidelines" / fname
+            expected_entry = f"`{cli.format_home_relative_path(guide)}`"
+            self.assertIn(fname, names)
+            self.assertIn(expected_entry, file_list)
 
     def test_rust_style_guide_is_packaged(self) -> None:
         """SRS-746: Google_Rust_Style_Guide.md ships as a packaged guideline.

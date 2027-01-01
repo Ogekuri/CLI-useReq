@@ -121,22 +121,38 @@ class TestSrsDeterministicTools:
         assert "src_dirs:" not in text_out  # nosec B101
 
     def test_context_maps_verilog_and_systemverilog_guideline(self, tmp_path: Path, capsys) -> None:
-        """! @brief SRS-835/SRS-836: context --json maps both verilog and systemverilog to Google_Verilog_Style_Guide.md."""
-        for ext, expected_lang in ((".v", "verilog"), (".sv", "systemverilog")):
-            proj = tmp_path / f"hdl_{expected_lang}"
+        """! @brief SRS-835/SRS-836: context --json maps verilog, systemverilog, and go to their packaged style guides.
+        @satisfies SRS-835, SRS-836
+        """
+        cases = (
+            (".v", "verilog", "module top; endmodule\n", ("lowRISC_Verilog_Coding_Style_Guide.md",)),
+            (
+                ".sv",
+                "systemverilog",
+                "module top; endmodule\n",
+                (
+                    "lowRISC_Verilog_Coding_Style_Guide.md",
+                    "lowRISC_SystemVerilog_DV_Coding_Style_Guide.md",
+                ),
+            ),
+            (".go", "go", "package main\nfunc main() {}\n", ("Google_Go_Style_Guide.md",)),
+        )
+        for ext, expected_lang, src_text, expected_guides in cases:
+            proj = tmp_path / f"proj_{expected_lang}"
             (proj / "src").mkdir(parents=True)
             (proj / "tests").mkdir(parents=True)
             (proj / "usereq" / "docs").mkdir(parents=True)
             (proj / ".usereq.conf").write_text("{}\n", encoding="utf-8")
-            (proj / "src" / f"top{ext}").write_text("module top; endmodule\n", encoding="utf-8")
+            (proj / "src" / f"top{ext}").write_text(src_text, encoding="utf-8")
             with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}):
                 rc = cli.main(["context", "--prj-base", str(proj), "--json"])
             assert rc == 0  # nosec B101
             payload = json.loads(capsys.readouterr().out)
             assert expected_lang in payload["languages"]  # nosec B101
-            assert any(
-                p.endswith("Google_Verilog_Style_Guide.md") for p in payload["guidelines_files"]
-            )  # nosec B101
+            for expected_guide in expected_guides:
+                assert any(
+                    p.endswith(expected_guide) for p in payload["guidelines_files"]
+                )  # nosec B101
 
     def test_init_project_bootstraps_sparse_config_and_template(self, tmp_path: Path, capsys) -> None:
         """!

@@ -70,16 +70,20 @@ _HTML_COMMENT_INLINE_RE = re.compile(r"<!--.*?-->")
 _PIPE_TABLE_SEP_RE = re.compile(r"^\|(?:\s*:?-{3,}:?\s*\|)+\s*$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 
-_LANG_TO_GUIDELINE_FILE: dict[str, str] = {
-    "c": "Google_C++_Style_Guide.md",
-    "cpp": "Google_C++_Style_Guide.md",
-    "python": "Google_Python_Style_Guide.md",
-    "rust": "Google_Rust_Style_Guide.md",
-    "systemverilog": "Google_Verilog_Style_Guide.md",
-    "typescript": "Google_TypeScript_Style_Guide.md",
-    "javascript": "Google_TypeScript_Style_Guide.md",
-    "verilog": "Google_Verilog_Style_Guide.md",
-    "vhdl": "VHDL_Style_Guide.md",
+_LANG_TO_GUIDELINE_FILE: dict[str, tuple[str, ...]] = {
+    "c": ("Google_C++_Style_Guide.md",),
+    "cpp": ("Google_C++_Style_Guide.md",),
+    "go": ("Google_Go_Style_Guide.md",),
+    "python": ("Google_Python_Style_Guide.md",),
+    "rust": ("Google_Rust_Style_Guide.md",),
+    "systemverilog": (
+        "lowRISC_Verilog_Coding_Style_Guide.md",
+        "lowRISC_SystemVerilog_DV_Coding_Style_Guide.md",
+    ),
+    "typescript": ("Google_TypeScript_Style_Guide.md",),
+    "javascript": ("Google_TypeScript_Style_Guide.md",),
+    "verilog": ("lowRISC_Verilog_Coding_Style_Guide.md",),
+    "vhdl": ("VHDL_Style_Guide.md",),
 }
 """! @brief Map normalized language keys to packaged style-guide filenames (SRS-835, SRS-855).
 @satisfies SRS-835, SRS-855
@@ -1493,8 +1497,7 @@ def build_project_context(
     if rfc_file.is_file():
         relevant_guidelines.append(str(rfc_file))
     for lang in sorted(detected_langs):
-        gname = _LANG_TO_GUIDELINE_FILE.get(lang)
-        if gname:
+        for gname in _LANG_TO_GUIDELINE_FILE.get(lang, ()):
             gpath = guidelines_path / gname
             if gpath.is_file() and str(gpath) not in relevant_guidelines:
                 relevant_guidelines.append(str(gpath))

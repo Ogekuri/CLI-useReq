@@ -300,7 +300,7 @@ class TestVhdlBlocksAndEndToEndPipeline(unittest.TestCase):
                 f"Expected VHDL_Style_Guide.md in {ctx['guidelines_files']}",
             )
             self.assertFalse(
-                any(Path(p).name == "Google_Verilog_Style_Guide.md" for p in ctx["guidelines_files"])
+                any(Path(p).name == "lowRISC_Verilog_Coding_Style_Guide.md" for p in ctx["guidelines_files"])
             )
 
             # Non-VHDL project must NOT receive VHDL_Style_Guide.md

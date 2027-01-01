@@ -461,7 +461,11 @@ class TestPromptsContract(unittest.TestCase):
         )
         self.assertIn("src/usereq/resources/prompts-version.txt", rules_by_pattern)
         self.assertIn(
-            "src/usereq/resources/templates/HDT_Test_Authoring_Guide.md",
+            "src/usereq/resources/templates/*.md",
+            rules_by_pattern,
+        )
+        self.assertIn(
+            "src/usereq/resources/guidelines/*.md",
             rules_by_pattern,
         )
 
@@ -472,10 +476,11 @@ class TestPromptsContract(unittest.TestCase):
         marker_ver_regex = re.compile(
             rules_by_pattern["src/usereq/resources/prompts-version.txt"][0]["regex"]
         )
-        hdt_ver_regex = re.compile(
-            rules_by_pattern[
-                "src/usereq/resources/templates/HDT_Test_Authoring_Guide.md"
-            ][0]["regex"]
+        tpl_ver_regex = re.compile(
+            rules_by_pattern["src/usereq/resources/templates/*.md"][0]["regex"]
+        )
+        guide_ver_regex = re.compile(
+            rules_by_pattern["src/usereq/resources/guidelines/*.md"][0]["regex"]
         )
 
         marker_raw = PROMPTS_VERSION_PATH.read_text(encoding="utf-8")
@@ -489,14 +494,24 @@ class TestPromptsContract(unittest.TestCase):
         if marker_match is not None:
             self.assertEqual(marker_match.group(1), expected_prompts_version)
 
-        hdt_raw = HDT_GUIDE_PATH.read_text(encoding="utf-8")
-        hdt_match = hdt_ver_regex.search(hdt_raw)
-        self.assertIsNotNone(
-            hdt_match,
-            "HDT_Test_Authoring_Guide.md must match .usereq.conf ver_rules regex",
-        )
-        if hdt_match is not None:
-            self.assertEqual(hdt_match.group(1), expected_prompts_version)
+        for tpl_path in sorted(HDT_GUIDE_PATH.parent.glob("*.md")):
+            tpl_match = tpl_ver_regex.search(tpl_path.read_text(encoding="utf-8"))
+            self.assertIsNotNone(
+                tpl_match,
+                f"{tpl_path.name} must match .usereq.conf templates ver_rules regex",
+            )
+            if tpl_match is not None:
+                self.assertEqual(tpl_match.group(1), expected_prompts_version)
+
+        guidelines_dir = REPO_ROOT / "src" / "usereq" / "resources" / "guidelines"
+        for guide_path in sorted(guidelines_dir.glob("*.md")):
+            guide_match = guide_ver_regex.search(guide_path.read_text(encoding="utf-8"))
+            self.assertIsNotNone(
+                guide_match,
+                f"{guide_path.name} must match .usereq.conf guidelines ver_rules regex",
+            )
+            if guide_match is not None:
+                self.assertEqual(guide_match.group(1), expected_prompts_version)
 
         versions: set[str] = set()
 

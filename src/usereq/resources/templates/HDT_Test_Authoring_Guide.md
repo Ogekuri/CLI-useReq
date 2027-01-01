@@ -1,102 +1,92 @@
 # HDT Unit Test Authoring Guide (Agentic File-Editing Standard)
 
-**Version:** 0.86.0  
-**Audience:** LLM coding agents authoring or updating unit tests directly in repository files  
-**Modes:** Generator (new tests) and Refactorer (existing tests)
-
----
+**Version:** 0.86.0
 
 ## 1) Purpose and Non-Negotiables
-Use this guide whenever an authorized workflow creates new unit tests or updates existing unit tests in the repository. Author and edit tests directly in repository test files (do not dump multi-block chat essays or copy-paste prompt cards).
+Authoritative unit-test specification for LLM coding agents creating or updating tests directly in repository files. Do NOT emit standalone chat test essays or prompt cards; apply edits directly to repository test files and report execution evidence in the active workflow's verification output (`verification_delta` / `## **Verification Delta**`).
 
 All HDT unit tests MUST be:
-- **Deterministic**: 100% reproducible across runs, OSes, timezones, and execution order.
-- **Isolated**: no real network, external DB, live services, wall-clock dependence, or unseeded randomness. Ephemeral per-test temporary directories (e.g., pytest `tmp_path`, Rust `tempfile::tempdir`, Go `t.TempDir()`, or isolated RTL build/simulation/waveform output dirs) ARE permitted for filesystem/CLI/HDL unit tests; writing to real user, home, or repository paths is FORBIDDEN.
-- **Dependency-aware (Leveled)**: organize tests by call-graph depth (`Level 0` atomic leaf units -> `Level 1..N` composed units) using framework-native grouping/markers or directories.
-- **Framework-native**: use native fixtures, assertions, parametrization, and markers; never embed custom `if/return` CI-gating logic inside test bodies.
-- **SRS-traceable**: every test module, class, test function, Verilog/SystemVerilog testbench (`module`/`class`), Verilator C++ harness, VHDL testbench (`entity`/`architecture`), VUnit testbench, or `cocotb` test covering SRS requirements MUST include `@satisfies <REQ-ID[, ...]>` (and `TST-XXX` when applicable) in its docstring or comment so `cli-usereq trace` verifies test coverage automatically.
+- **Deterministic:** 100% reproducible across runs, OSes, timezones, and execution order.
+- **Isolated:** Zero real network, external DB, live services, wall-clock dependence, or unseeded randomness. Ephemeral per-test temporary directories (e.g., `/tmp`, pytest `tmp_path`, Rust `tempfile::tempdir`, Go `t.TempDir()`, Node `fs.mkdtempSync`, or isolated RTL build/simulation/waveform output dirs) ARE permitted for filesystem/CLI/git/HDL tests and MUST clean up; writing to real user, `$HOME`, or tracked repository paths is FORBIDDEN.
+- **Dependency-aware (Leveled):** Order tests by call-graph depth (`Level 0` atomic leaf units -> `Level 1..N` composed units) using native grouping/markers or directories.
+- **Framework-native:** Use native fixtures, assertions, parametrization, and markers; NEVER embed custom `if/return` CI-gating logic inside test bodies.
+- **CI-gated (outside tests):** Block higher levels on lower-level failures via CI stages/runner invocations, while supporting signal-rich dev runs that collect multiple failures.
+- **SRS-traceable:** Every test module, class, function, Verilog/SystemVerilog testbench (`module`/`class`), Verilator C++ harness, VHDL testbench (`entity`/`architecture`), VUnit testbench, or `cocotb` test covering active SRS requirements MUST carry `@satisfies <REQ-ID[, ...]>` (and `TST-XXX` when applicable) so automated trace tooling verifies test coverage.
 
 ## 2) Mode Selection: Generator vs Refactorer
-Choose the mode matching the active workflow's test permissions:
-- **Generator (Create New Tests)**: use when adding tests for new features (`req-new`), newly implemented/covered requirements (`req-implement`, `req-cover`), or targeted defect reproducers (`req-fix`).
-- **Refactorer (Update Existing Tests)**: use when updating assertions that intentionally conflict with an applied `Requirement Delta` (`req-change`, mapping each modified test to its changed REQ ID), applying mechanical import/path updates after an internal refactor (`req-refactor`), or repairing flaky/brittle tests when explicitly authorized.
+Select the mode matching active workflow test permissions before editing:
+- **Generator (Create New Tests):** Adding coverage for new features, newly implemented/covered requirements, greenfield modules, or targeted defect reproducers.
+- **Refactorer (Update Existing Tests):** Updating assertions that intentionally conflict with an applied `Requirement Delta` (map each modified test to its changed REQ ID), mechanical import/path updates after behavior-preserving refactoring, or repairing flaky/brittle tests when explicitly authorized. Default to **Refactorer** if ambiguous.
 
-Never weaken passing assertions for unchanged requirements to mask a regression.
+NEVER weaken passing assertions for unchanged requirements to mask a regression.
 
 ## 3) Universal HDT Test Principles
 
 ### 3.1 Determinism
 Tests MUST NOT depend on:
-- Real wall-clock time (freeze/inject clocks).
-- Unseeded randomness (inject deterministic seeds/fakes).
+- Real wall-clock time (freeze or inject clocks).
+- Unseeded randomness (inject fixed seeds or deterministic fakes; for HDL, fix `$urandom`, constrained-random, `ieee.math_real.uniform`, or `cocotb` seeds).
 - Unordered collection iteration (sort or compare as sets).
-- Host locale, timezone, or ambient environment variables (set or isolate explicitly).
-- Shared mutable global state across tests.
+- Ambient locale, timezone, `cwd`, or environment variables (set/isolate explicitly).
+- Shared mutable global state or cross-test execution order.
+- Nondeterministic HDL delta-cycle or wall-clock races (use deterministic clock/reset sequences).
 
 ### 3.2 Isolation
-Isolate all external boundaries:
-- **Network / external APIs / DBs**: mock, stub, or use in-memory fakes.
-- **Filesystem / CLI I/O**: use ephemeral framework-managed temp directories (`tmp_path`, `t.TempDir()`, `tempfile::tempdir()`) or in-memory streams; never mutate real project or `$HOME` files.
-- **Process state**: isolate `cwd`, environment variables, and stdin/stdout captures via framework fixtures.
+- **Network / APIs / DBs:** Mock, stub, or use in-memory fakes; zero live endpoints.
+- **Filesystem / CLI / Git:** Use ephemeral per-test temp directories under `/tmp` or framework temp fixtures; always clean up; never mutate tracked fixtures or `$HOME`.
+- **HDL simulation artifacts:** Isolate build/work/waveform dirs (`obj_dir`, `ghdl --workdir=<tmp>`, `nvc --work=<tmp>/work`) in ephemeral temp dirs; never pollute the repo tree.
+- **Process state:** Isolate env vars, `cwd`, and stdin/stdout captures via framework fixtures.
 
-### 3.3 Behavior Over Implementation & AAA Structure
-- Structure every test with clear **Arrange -> Act -> Assert** sections.
-- Assert observable contracts (return values, outputs, exit codes, explicit exception types) rather than private helper call counts or brittle snapshots.
-- Every test MUST declare an explicit expected outcome (value/state or specific exception type).
+### 3.3 Behavior Over Implementation, AAA & Explicit Outcomes
+- Structure every test as **Arrange -> Act -> Assert** with a clear Act step.
+- Assert observable contracts (return values, outputs, exit codes, explicit exception types); avoid asserting private helper call counts or brittle snapshots unless the snapshot is a stable contract.
+- Every test MUST declare an explicit expected outcome (value/state or specific exception type; assert error message only when stable and intentional).
 
-### 3.4 Mandatory SRS Traceability Annotation
-Annotate every test unit covering active SRS requirements with `@satisfies` in a format parsed by `cli-usereq trace` (NEVER reference tombstoned `[REMOVED]` requirement IDs; use repeatable `--include-file <PATH>` when tracing explicitly authorized files outside `tests/`):
-- Python: docstring `"""! @satisfies REQ-012, TST-004 ... """` or `# @satisfies REQ-012`
-- TypeScript/JS/C++/Java/Go/Rust: doc comment `/// @satisfies REQ-012` or `// @satisfies REQ-012` or `/** @satisfies REQ-012 */`
-- Verilog / SystemVerilog: doc comment `/// @satisfies REQ-012`, `// @satisfies REQ-012`, or `/** @satisfies REQ-012 */` (`cocotb` Python tests use the Python row above)
-- VHDL: doc comment `--! @satisfies REQ-012`, `-- @satisfies REQ-012`, or VHDL-2008 `/** @satisfies REQ-012 */` (`cocotb` Python tests use the Python row above)
-- Framework markers (e.g., `@pytest.mark.satisfies("REQ-012")`) MAY be added alongside the comment/docstring when used by the project.
+### 3.4 Mandatory SRS Traceability (`@satisfies`)
+Annotate every test covering active SRS IDs (NEVER reference tombstoned `[REMOVED]` IDs; use repeatable `--include-file <PATH>` when tracing explicitly authorized files outside `tests/`):
+- Python: `"""! @satisfies REQ-012, TST-004 ... """` or `# @satisfies REQ-012`
+- TypeScript / JS / C++ / Java / Go / Rust: `/// @satisfies REQ-012`, `// @satisfies REQ-012`, or `/** @satisfies REQ-012 */`
+- Verilog / SystemVerilog: doc comment `/// @satisfies REQ-012`, `// @satisfies REQ-012`, or `/** @satisfies REQ-012 */` (`cocotb` Python tests use Python syntax)
+- VHDL: doc comment `--! @satisfies REQ-012`, `-- @satisfies REQ-012`, or VHDL-2008 `/** @satisfies REQ-012 */` (`cocotb` Python tests use Python syntax)
+- Optional framework markers (e.g., `@pytest.mark.satisfies("REQ-012")`) MAY accompany the comment/docstring.
 
 ## 4) Dependency Awareness & Adaptive Repository Layout
 
 ### 4.1 Call-Graph Levels
-Before writing tests, identify (internally or concisely in the workflow's Implementation Delta):
-1. **UUTs** (units under test) and their **Requirement IDs**.
-2. **Level 0 (Atomic)**: leaf functions/types with no internal project dependencies.
-3. **Level 1..N (Composed)**: units calling lower-level internal units or isolated external boundaries.
-4. **External boundaries to isolate** (I/O, clock, subprocess, network).
+Before authoring, identify: (1) UUTs & Requirement IDs, (2) **Level 0 (Atomic)** leaf units with zero internal dependencies, (3) **Level 1..N (Composed)** units calling lower-level units or isolated external boundaries, and (4) external boundaries to isolate.
 
 ### 4.2 Adaptive Directory & Naming Conventions
-Follow the target repository's existing language and test-layout conventions rather than forcing a single directory tree:
-- **Python**: `tests/test_<module>.py` (or existing `tests/unit/` layout if already established).
-- **Rust**: inline `#[cfg(test)] mod tests` for unit tests and `tests/<feature>.rs` for integration tests.
-- **Go**: sibling `<file>_test.go` in the same package.
-- **TypeScript / JavaScript**: existing `<module>.test.ts` / `tests/<module>.test.ts` convention.
-- **C / C++**: existing `tests/` CTest/GoogleTest/Catch2 layout.
-- **Verilog / SystemVerilog (HDL/RTL)**: existing `tb/`, `sim/`, or `tests/` layout with self-checking `tb_<module>.v` / `tb_<module>.sv` testbenches, Verilator C++ harnesses, or `cocotb` `test_<module>.py` tests, respecting `Level 0` -> `Level 1..N`. Every HDL testbench MUST be **self-checking** (deterministic clock/reset sequences, fixed random seed when randomized, and explicit failure via `$fatal`/`$error` or non-zero exit code; never rely solely on manual waveform dumps or inspection).
-- **VHDL (IEEE 1076 HDL/RTL)**: existing `tb/`, `sim/`, or `tests/` layout with self-checking `tb_<entity>.vhd` / `tb_<entity>.vhdl` testbenches, VUnit suites, or `cocotb` `test_<entity>.py` tests, respecting `Level 0` -> `Level 1..N`. Every VHDL testbench MUST be **self-checking** (deterministic clock/reset sequences, fixed seed when randomized, and explicit failure via `assert ... report ... severity failure` or VUnit `check_*` with non-zero exit code; run simulation/work artifacts in ephemeral temp directories, e.g., `ghdl --workdir=<tmp>` or `nvc --work=<tmp>/work`, never polluting the repository tree).
-- If no test layout exists yet, organize cleanly by level (`atomic` / `composed`) or by module using the language's idiomatic layout.
+Preserve the target repository's existing layout under `tests/`; organize greenfield suites cleanly by level (`tests/unit/atomic/`, `tests/unit/composed/`, optional `tests/unit/module/`) or idiomatic language layout:
+- **Python:** `tests/test_<module>.py`
+- **Rust:** inline `#[cfg(test)] mod tests` + `tests/<feature>.rs`
+- **Go:** sibling `<file>_test.go`
+- **TypeScript / JavaScript:** `<module>.test.ts` / `tests/<module>.test.ts`
+- **C / C++:** existing `tests/` CTest / GoogleTest / Catch2 layout
+- **Verilog / SystemVerilog (HDL/RTL):** existing `tb/`, `sim/`, or `tests/` layout with self-checking `tb_<module>.v` / `tb_<module>.sv` testbenches, Verilator C++ harnesses, or `cocotb` `test_<module>.py` tests (`Level 0` -> `Level 1..N`). Every HDL testbench MUST be **self-checking** (deterministic clock/reset sequences, fixed random seed when randomized, explicit failure via `$fatal`/`$error` or non-zero exit code; never rely solely on manual waveform dumps or inspection).
+- **VHDL (IEEE 1076 HDL/RTL):** existing `tb/`, `sim/`, or `tests/` layout with self-checking `tb_<entity>.vhd` / `tb_<entity>.vhdl` testbenches, VUnit suites, or `cocotb` `test_<entity>.py` tests (`Level 0` -> `Level 1..N`). Every VHDL testbench MUST be **self-checking** (deterministic clock/reset sequences, fixed seed when randomized, explicit failure via `assert ... report ... severity failure` or VUnit `check_*` with non-zero exit code; isolate simulation workdirs in ephemeral temp dirs).
 
-Use descriptive names: `test_<unit>_<scenario>_<expected_outcome>` covering **happy path**, **boundary cases** (empty, null/None, limits, encoding, invalid types), and **error cases**.
+Name tests `test_<unit>_<scenario>_<expected_outcome>` covering **happy path**, **boundary cases** (empty, null/None, min/max, overflow, encoding, invalid types), and **error cases**. Avoid test-to-test ordering dependencies (`Test B depends on Test A`).
 
 ## 5) Agentic Execution Workflow
+### Generator Flow
+1. Map UUTs, active REQ IDs, call-graph levels (`Level 0` first), and external boundaries.
+2. Challenge pre-flight assumptions: leaf boundaries, exact exception types, boundary inputs, determinism hazards, implementation coupling.
+3. Author framework-native AAA tests directly in repository test files with `@satisfies <REQ-ID>` and isolated temp dirs.
+4. Execute project test runner (`uv run pytest`, `cargo test`, `go test ./...`, `npm test`, or HDL runners `verilator`, `iverilog` + `vvp`, `ghdl`, `nvc`, `vunit`, `cocotb`) and record command + pass/fail evidence. Record `N/A` ONLY when no relevant test suite exists; if a suite exists/is configured but the runner is missing or crashes on startup, record `FAIL` (`unlaunchable runner = \`FAIL\``).
 
-### Generator Flow (Direct File Edits)
-1. Identify UUTs, Requirement IDs, call-graph levels (Level 0 first), and external boundaries to isolate.
-2. Design minimal, high-signal cases per UUT: happy path + boundary + error.
-3. Write or append framework-native tests directly into the appropriate repository test file(s), adding `@satisfies <REQ-ID>` annotations and using ephemeral temp dirs where filesystem testing is needed.
-4. Execute the test suite using the project's test command (e.g., `uv run pytest`, `cargo test`, `go test ./...`, `npm test`, or HDL runners such as `verilator`, `iverilog` + `vvp`, `ghdl`, `nvc`, `vunit`, or `uv run pytest` with `cocotb`) and record command + pass/fail evidence in `## **Verification Delta**`. Record `N/A` ONLY when no relevant test suite exists; if a suite exists or is configured but the test runner is missing or cannot launch, record `FAIL` (never `N/A`).
-
-### Refactorer Flow (Direct File Edits)
-1. Audit existing failing or targeted tests to classify root cause (flakiness, real I/O, brittle assertion, or legitimate requirement change from `Requirement Delta`).
-2. Update only authorized test files directly in the repository; map every changed behavioral assertion to its corresponding changed REQ ID in `Requirement Delta` (or document mechanical import/path fix for `req-refactor`).
-3. Preserve passing behavioral assertions for all unchanged requirements.
-4. Re-run the affected test suites and record exact command + pass/fail evidence in `## **Verification Delta**`.
+### Refactorer Flow
+1. Audit failing/targeted tests: classify flakiness, real I/O, brittle assertions, missing levels/cases, or `Requirement Delta` conflict.
+2. Edit only authorized test files directly; map every changed behavioral assertion to its changed REQ ID (or mechanical refactor note); remove sleeps/retries hiding flakes; preserve passing assertions for unchanged requirements.
+3. Re-run affected and full relevant suites and record exact command + pass/fail evidence.
 
 ## 6) CI Gating vs Dev Runs
-- **CI gating belongs in CI configuration or runner invocations**, never inside test bodies (e.g., run atomic/unit tests fail-fast before composed/integration tests).
-- **Local/agent verification runs**: run targeted suites without hiding failures so all regressions surface in one pass; run the full relevant suite before commit.
+- **CI:** Enforce strict fail-fast staged gating (`atomic` -> `composed` -> `module`) in CI config/runner commands, never inside test bodies.
+- **Dev / Agent runs:** Run full targeted suites without hiding failures so all regressions surface together; run full relevant suite before commit.
 
 ## 7) Pre-Commit Self-Check
-Before finalizing test changes, verify:
-- [ ] Mode matches workflow test permissions (`change` / `new` / `cover` / `implement` / `fix` / `refactor`).
-- [ ] Every new/updated test carries active `@satisfies <REQ-ID>` traceability (zero tombstoned `[REMOVED]` IDs).
-- [ ] Tests are deterministic and isolated (only ephemeral temp dirs for filesystem I/O; zero real user/project writes).
-- [ ] Atomic (Level 0) and composed cases cover happy, boundary, and error paths with explicit assertions.
-- [ ] Existing passing tests for unchanged requirements were not weakened.
-- [ ] Suite executed cleanly with command and result recorded in `## **Verification Delta**` (`N/A` only when no suite exists; unlaunchable runner = `FAIL`).
+- [ ] Mode matches workflow test permissions (`Generator` vs `Refactorer`).
+- [ ] Every new/updated test carries active `@satisfies <REQ-ID>` (zero `[REMOVED]` IDs).
+- [ ] Deterministic & isolated (ephemeral temp dirs only; zero real user/project/network writes; no sleeps hiding flakes).
+- [ ] Level 0 + composed tests cover happy, boundary, and error paths with explicit behavioral assertions.
+- [ ] Zero weakened assertions on unchanged requirements.
+- [ ] Suite executed cleanly with command and verdict recorded (`N/A` only if absent; unlaunchable runner = `FAIL`).

@@ -758,8 +758,8 @@ No explicit performance optimizations identified.
 - **SRS-832**: MUST default language `SystemVerilog` (`.sv`, `.svh`, `.sva`) to Command `verilator --lint-only -Wall --sv` and Command `verible-verilog-lint --rules_config_search` in `static-check-default-config.json`.
 - **SRS-833**: `source_analyzer` MUST lex Verilog and SystemVerilog with `string_delimiters=("\"",)` so apostrophes in numeric literals and casts never obscure comments or `@satisfies`, preserving the 18 canonical `DOXYGEN_TAGS` in `doxygen_parser.py`.
 - **SRS-834**: `source_analyzer` MUST recognize HDL keyword-delimited blocks (`endmodule`, `endinterface`, `endpackage`, `endclass`, `endfunction`, `endtask`, `endgenerate`, `end`), and `find_constructs.py` MUST expose `verilog` and `systemverilog` tags.
-- **SRS-835**: MUST package `src/usereq/resources/guidelines/Google_Verilog_Style_Guide.md` (derived from lowRISC Verilog Coding Style Guide, Apache-2.0) and map both `verilog` and `systemverilog` keys to it in `context --json`.
-- **SRS-836**: MUST include unit tests covering Verilog/SystemVerilog default checkers, `Google_Verilog_Style_Guide.md` packaging/mapping, HDL block parsing, literal-apostrophe Doxygen/`@satisfies`/compression handling, and `find_constructs` HDL fixtures.
+- **SRS-835**: MUST package LLM-native Doxygen-compatible style guides (`lowRISC_Verilog_Coding_Style_Guide.md`, `lowRISC_SystemVerilog_DV_Coding_Style_Guide.md`, `Google_Go_Style_Guide.md`, plus existing language guides) and map each detected language key accurately in `context --json`.
+- **SRS-836**: MUST include unit tests covering Verilog/SystemVerilog default checkers, `lowRISC_Verilog_Coding_Style_Guide.md`/`lowRISC_SystemVerilog_DV_Coding_Style_Guide.md`/`Google_Go_Style_Guide.md` packaging/mapping, HDL block parsing, literal-apostrophe Doxygen/`@satisfies`/compression handling, and `find_constructs` HDL fixtures.
 
 ### 7.7 Release Management, Versioning, and Configuration Migration
 - **SRS-838**: MUST define project-scoped `.usereq.conf` release keys `master`, `develop`, `work`, `ver_rules`, `build_script`, and `pre_release_check` in canonical order after `static-check` with 100% bidirectional `PI-useReq` schema interoperability.
@@ -781,7 +781,7 @@ No explicit performance optimizations identified.
 - **SRS-852**: MUST default language `VHDL` (`.vhd`, `.vhdl`) to Command `ghdl -s --std=08 -Wall -Werror` and Command `vsg -of syntastic -f` in `static-check-default-config.json`, bringing packaged defaults to 37 checkers across 23 languages.
 - **SRS-853**: `source_analyzer` MUST lex VHDL with `string_delimiters=("\"",)`, `""` quote escapes, `\...\ ` extended identifiers, and `--`/`/* ... */` comments so apostrophes never corrupt parsing, compression, or `@satisfies`.
 - **SRS-854**: `source_analyzer`, `doxygen_parser`, `find_constructs`, and `generate_markdown` MUST support case-insensitive VHDL declarations, keyword-delimited blocks, `--!`/`--`/`--!<`/`/** ... */` Doxygen extraction, `vhdl` tags, and `references`/`trace`/`srs-renumber` traceability.
-- **SRS-855**: MUST package `src/usereq/resources/guidelines/VHDL_Style_Guide.md` verbatim and map the `vhdl` language key to it in `context --json`.
+- **SRS-855**: MUST package the LLM-native, Doxygen-compatible `src/usereq/resources/guidelines/VHDL_Style_Guide.md` and map the `vhdl` language key to it in `context --json`.
 - **SRS-856**: MUST include unit tests covering 23 languages, 37 default checkers, `VHDL_Style_Guide.md` packaging/mapping, VHDL parsing/Doxygen/`@satisfies`/compression/`references`/`srs-renumber`, `find_constructs` VHDL fixtures, and `ghdl` execution without workspace pollution.
 
 ## 8. Bundled Prompt and Template Catalog Requirements
@@ -1265,7 +1265,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-412**: MUST load `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` once at startup as the canonical shared contract for the orchestration run.
 
 ### 8.20 Catalog Versioning Rules (.usereq.conf)
-- **PRM-413**: MUST define `.usereq.conf` `ver_rules` covering `src/usereq/resources/prompts/*.md` (`metadata.version` and `compatibility`), `src/usereq/resources/prompts-version.txt`, and `src/usereq/resources/templates/HDT_Test_Authoring_Guide.md` (`**Version:** <version>`) so releases keep catalog versions synchronized.
+- **PRM-413**: MUST define `.usereq.conf` `ver_rules` covering `src/usereq/resources/prompts/*.md` (`metadata.version` and `compatibility`), `src/usereq/resources/prompts-version.txt`, `src/usereq/resources/templates/*.md`, and `src/usereq/resources/guidelines/*.md` (`**Version:** <version>`) so releases keep catalog versions synchronized.
 - **PRM-414**: MUST keep the `.usereq.conf` `ver_rules` entry for `README.md` as the canonical version source for `CLI-useReq` release version updates.
 
 ### 8.21 Release Prompt (release.md)

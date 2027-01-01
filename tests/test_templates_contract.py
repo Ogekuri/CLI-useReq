@@ -22,6 +22,7 @@ from pathlib import Path
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 TEMPLATES_DIR: Path = REPO_ROOT / "src" / "usereq" / "resources" / "templates"
+GUIDELINES_DIR: Path = REPO_ROOT / "src" / "usereq" / "resources" / "guidelines"
 TESTS_DIR: Path = REPO_ROOT / "tests"
 
 CANONICAL_TEMPLATES: tuple[str, ...] = (
@@ -30,6 +31,18 @@ CANONICAL_TEMPLATES: tuple[str, ...] = (
     "Execution_Protocol_Common.md",
     "HDT_Test_Authoring_Guide.md",
     "Requirements_Template.md",
+)
+
+CANONICAL_GUIDELINES: tuple[str, ...] = (
+    "Google_C++_Style_Guide.md",
+    "Google_Go_Style_Guide.md",
+    "Google_Python_Style_Guide.md",
+    "Google_Rust_Style_Guide.md",
+    "Google_TypeScript_Style_Guide.md",
+    "RFC2119.md",
+    "VHDL_Style_Guide.md",
+    "lowRISC_SystemVerilog_DV_Coding_Style_Guide.md",
+    "lowRISC_Verilog_Coding_Style_Guide.md",
 )
 
 _TOKEN_RE = re.compile(r"%%[^%\r\n]*%%")
@@ -540,16 +553,17 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
 
     def test_hdt_guide_version_matches_canonical_project_version(self) -> None:
         """!
-        @brief Verify `HDT_Test_Authoring_Guide.md` `**Version:**` matches canonical README version via `.usereq.conf` `ver_rules`.
-        @satisfies PRM-164, PRM-413
+        @brief Verify all 5 templates and 9 style guides match canonical README version via `.usereq.conf` `ver_rules` and remain Doxygen-compatible.
+        @satisfies PRM-164, PRM-413, SRS-835, SRS-855
         """
         usereq_conf = json.loads((REPO_ROOT / ".usereq.conf").read_text(encoding="utf-8"))
         ver_rules = usereq_conf.get("ver_rules", [])
         readme_rule = next(r for r in ver_rules if r["pattern"] == "README.md")
-        hdt_rule = next(
-            r
-            for r in ver_rules
-            if r["pattern"] == "src/usereq/resources/templates/HDT_Test_Authoring_Guide.md"
+        tpl_rule = next(
+            r for r in ver_rules if r["pattern"] == "src/usereq/resources/templates/*.md"
+        )
+        guide_rule = next(
+            r for r in ver_rules if r["pattern"] == "src/usereq/resources/guidelines/*.md"
         )
 
         readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
@@ -558,14 +572,33 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
         assert readme_match is not None  # nosec B101
         canonical_version = readme_match.group(1)
 
-        hdt_text = (TEMPLATES_DIR / "HDT_Test_Authoring_Guide.md").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn(f"**Version:** {canonical_version}", hdt_text)
-        hdt_match = re.search(hdt_rule["regex"], hdt_text)
-        self.assertIsNotNone(hdt_match)
-        assert hdt_match is not None  # nosec B101
-        self.assertEqual(hdt_match.group(1), canonical_version)
+        for name in CANONICAL_TEMPLATES:
+            tpl_text = (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+            self.assertFalse(tpl_text.startswith("---\n"), f"{name} must omit YAML frontmatter")
+            self.assertTrue(tpl_text.startswith("# "), f"{name} must start with H1")
+            self.assertIn(f"**Version:** {canonical_version}", tpl_text)
+            tpl_match = re.search(tpl_rule["regex"], tpl_text)
+            self.assertIsNotNone(tpl_match, f"{name} must match templates ver_rules regex")
+            assert tpl_match is not None  # nosec B101
+            self.assertEqual(tpl_match.group(1), canonical_version)
+
+        present_guidelines = sorted(p.name for p in GUIDELINES_DIR.iterdir())
+        self.assertEqual(present_guidelines, list(CANONICAL_GUIDELINES))
+        for name in CANONICAL_GUIDELINES:
+            gpath = GUIDELINES_DIR / name
+            self.assertFalse(gpath.is_symlink(), f"{name} must not be a symlink")
+            gtext = gpath.read_text(encoding="utf-8")
+            self.assertFalse(gtext.startswith("---\n"), f"{name} must omit YAML frontmatter")
+            self.assertTrue(gtext.startswith("# "), f"{name} must start with H1")
+            self.assertIn(f"**Version:** {canonical_version}", gtext)
+            gmatch = re.search(guide_rule["regex"], gtext)
+            self.assertIsNotNone(gmatch, f"{name} must match guidelines ver_rules regex")
+            assert gmatch is not None  # nosec B101
+            self.assertEqual(gmatch.group(1), canonical_version)
+            if name != "RFC2119.md":
+                self.assertIn("Document_Source_Code_in_Doxygen_Style.md", gtext)
+                self.assertIn("@brief", gtext)
+                self.assertIn("@satisfies", gtext)
 
 
 if __name__ == "__main__":
