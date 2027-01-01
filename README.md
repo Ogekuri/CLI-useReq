@@ -22,7 +22,7 @@
 
 <p align="center">
 <strong>The `req` CLI provisions requirements-driven development skills for LLM agents.</strong><br>
-In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as user-level skills for the CLIs and agents you already use — exposed as `/skill:req-<name>`, `/req-<name>`, or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 20 programming languages, plus git-worktree helpers for parallel task execution. Provider and auto-install preferences are stored in `~/.config/cli-usereq/config.json`, while project `static-check` overrides live in `<prj-base>/.usereq.conf` (project directories are hardcoded to `usereq/docs`, `src`, and `tests`). It runs as a Python package (installed as `req` or `cli-usereq`) or directly via `uvx`.
+In more detail: useReq packages a catalog of requirements-engineering prompts (write, create, change, implement, check, and more) and installs them as user-level skills for the CLIs and agents you already use — exposed as `/skill:req-<name>`, `/req-<name>`, or `$req-<name>` depending on the provider. It also ships an embedded source-analysis toolkit (token counting, references, compression, construct extraction, static checks) that operates on your project across 23 programming languages, plus git-worktree helpers for parallel task execution. Provider and auto-install preferences are stored in `~/.config/cli-usereq/config.json`, while project `static-check` overrides live in `<prj-base>/.usereq.conf` (project directories are hardcoded to `usereq/docs`, `src`, and `tests`). It runs as a Python package (installed as `req` or `cli-usereq`) or directly via `uvx`.
 </p>
 
 <p align="center">
@@ -45,7 +45,7 @@ The highlights below are what give the most value day-to-day:
 - **Drives development through requirement changes**, keeping the work under control with an uninterrupted linear progression.
 - **One catalog, many CLIs**: a single skill catalog published to pi.dev, Antigravity, Claude Code, GitHub Copilot, OpenAI Codex, OpenClaw, and OpenCode through a common interface.
 - **LLM-optimized documentation**: creates and maintains a *Software Requirements Specification* (SRS) plus `WORKFLOW.md`, `REFERENCES.md`, and `FLOWCHART.md` for new or existing projects, tuned for LLM-agent reasoning.
-- **Embedded source analysis** for 20 languages (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir): token counting, reference markdown, compression, and construct extraction.
+- **Embedded source analysis** for 23 languages (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir, Verilog, SystemVerilog, VHDL): token counting, reference markdown, compression, and construct extraction.
 - **Configurable static analysis** with Command-Line checkers resolved on your `PATH` — sensible defaults included (`pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit`, and more), with per-checker pre-flight validation that never blocks the run.
 - **Declarative provider configuration**: enable/disable providers in the user-global config and static checkers in the project-local `<prj-base>/.usereq.conf`; `install`/`uninstall`/`show`/`check` lifecycle subcommands report exactly what is deployed where.
 - **Self-maintaining**: optional auto-install re-provisions your providers after every self-upgrade.
@@ -94,7 +94,7 @@ Skills are installed under your HOME (e.g. `~/.pi/agent/skills/` for pi or `~/.v
 - **git** — required by project-scan commands (`summarize`, `compress`, `find`, `static-check`) and by the git-integration commands.
 - **Primary validated environment: Linux** — automatic `--upgrade` and `--uninstall` execution is Linux-only; on other platforms the manual command is printed instead.
 - `uv.lock` is the canonical dependency lockfile for this repository; no root `requirements.txt` is maintained.
-- Optional external binaries for the default static-check configuration, resolved on your `PATH` (no static-analysis tool is bundled with the package): `cppcheck`, `clang-format`, `flawfinder`, and `clang-tidy` (C/C++), `node` (JavaScript), `eslint` and `tsc` (TypeScript), `pyright`, `ruff`, and `bandit` (Python), `cargo` (Rust), `dotnet` (C#), `pmd` (Java), `staticcheck` (Go), `rubocop` (Ruby), `phpstan` (PHP), `swiftlint` (Swift), `detekt` (Kotlin), `scala-cli` (Scala), `luacheck` (Lua), `shellcheck` (Shell), `perlcritic` (Perl), `hlint` (Haskell), `zig` (Zig), and `mix` (Elixir). Missing binaries are skipped per check and never abort the run.
+- Optional external binaries for the default static-check configuration, resolved on your `PATH` (no static-analysis tool is bundled with the package): `cppcheck`, `clang-format`, `flawfinder`, and `clang-tidy` (C/C++), `node` (JavaScript), `eslint` and `tsc` (TypeScript), `pyright`, `ruff`, and `bandit` (Python), `cargo` (Rust), `dotnet` (C#), `pmd` (Java), `staticcheck` (Go), `rubocop` (Ruby), `phpstan` (PHP), `swiftlint` (Swift), `detekt` (Kotlin), `scala-cli` (Scala), `luacheck` (Lua), `shellcheck` (Shell), `perlcritic` (Perl), `hlint` (Haskell), `zig` (Zig), `mix` (Elixir), `verilator` and `verible-verilog-lint` (Verilog/SystemVerilog), and `ghdl` and `vsg` (VHDL). Missing binaries are skipped per check and never abort the run.
 
 # User's Guide
 
@@ -254,12 +254,12 @@ req --prj-base <P> --reset-static-check          # reset all static-check langua
 
 - `SPEC` format: `LANG=MODULE[,CMD[,PARAM...]]`.
 - `MODULE`: `Command` (the only module; case-insensitive); `CMD` is the mandatory binary resolved on `PATH` and the remaining tokens are `params`. Tokens containing commas must be wrapped in single or double quotes.
-- `LANG`: the 20 canonical language names, case-insensitive (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir); aliases like `cpp`, `csharp`, `js`, `ts`, `sh` are accepted.
+- `LANG`: the 23 canonical language names, case-insensitive (Python, C, C++, C#, Rust, JavaScript, TypeScript, Java, Go, Ruby, PHP, Swift, Kotlin, Scala, Lua, Shell, Perl, Haskell, Zig, Elixir, Verilog, SystemVerilog, VHDL); aliases like `cpp`, `csharp`, `js`, `ts`, `sh`, `vlog`, `sv`, `vhd` are accepted.
 - Enabling merges into the configuration without replacing existing entries: pre-existing entries are preserved, identity-duplicates (same language, module, cmd, params) are ignored, and all canonical project defaults are persisted.
 - Disabling: `LANG=MODULE[,CMD[,PARAM...]]` removes the exact matching entry (disabling the language when its checkers list becomes empty); bare `LANG` persists `{"enabled": "disable", "checkers": []}` while preserving all other languages and project keys.
 - `--reset-static-check` takes no language arguments, requires `--prj-base`, replaces the entire `"static-check"` section in `<prj-base>/.usereq.conf` with the packaged defaults for all canonical languages, and preserves pre-existing unknown third-party keys (while rejecting removed directory keys `docs-dir`, `tests-dir`, `src-dir`).
 
-Default static-check configuration (resolved in memory on read-only commands, and persisted for all 20 canonical languages on explicit project-configuration writes or reset via `--reset-static-check`):
+Default static-check configuration (resolved in memory on read-only commands, and persisted for all 23 canonical languages on explicit project-configuration writes or reset via `--reset-static-check`):
 
 | Language | Default checkers |
 | --- | --- |
@@ -282,6 +282,9 @@ Default static-check configuration (resolved in memory on read-only commands, an
 | Haskell | `hlint --no-summary <file>` |
 | Zig | `zig ast-check <file>` |
 | Elixir | `mix credo suggest --strict --format flycheck <file>` |
+| Verilog | `verilator --lint-only -Wall <file>`, `verible-verilog-lint --rules_config_search <file>` |
+| SystemVerilog | `verilator --lint-only -Wall --sv <file>`, `verible-verilog-lint --rules_config_search <file>` |
+| VHDL | `ghdl -s --std=08 -Wall -Werror <file>`, `vsg -of syntastic -f <file>` |
 | Python | `pyright --outputjson`, `ruff check --output-format concise --no-fix`, `bandit -q -r -f custom --msg-template '{abspath}:{line}:{col}: {severity} [{test_id}] (confidence={confidence}) {msg}'` |
 
 Pre-flight: before executing any checker, availability is verified through `shutil.which` on your `PATH` (with the optional `<prj-base>/node_modules/.bin/<cmd>` fallback when `--prj-base` is given). An unavailable checker is skipped without output and without failure contribution, and execution continues with the remaining checks.
@@ -296,7 +299,7 @@ A standalone testbed is available: `req test-static-check command <cmd> [FILES..
 req audit    # audit static-check tool installation; --prj-base is optional
 ```
 
-- `req audit` loads the configured static-check entries from `<prj-base>/.usereq.conf` when `--prj-base` is supplied (applying the default static-check configuration when `--prj-base` or the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 31 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
+- `req audit` loads the configured static-check entries from `<prj-base>/.usereq.conf` when `--prj-base` is supplied (applying the default static-check configuration when `--prj-base` or the `"static-check"` key is absent) and prints exactly one table with the `Language`, `Static-Check`, and `Installed` columns, one row per configured `Command` entry. Every static-check entry is a `Command` entry (an external executable resolved on `PATH`), so every configured checker is audited; with the default configuration the table lists 37 rows, including `pyright --outputjson` and `ruff check --output-format concise --no-fix` under `Python`.
 - Rows are grouped by canonical language in alphabetical order; entries of the same language keep their persisted insertion order. The `Static-Check` cell shows the external binary name (the entry's `cmd` token, for example `cppcheck`); the `Installed` cell shows `yes` or `no` according to a `PATH` lookup of that binary.
 - `--prj-base` is optional: the command runs without it; when provided, it is validated and used as the project-base context of the audit and selects the project-local static-check configuration. The audit never executes any checker, so unavailable tools are reported in the table without changing the exit code (always 0).
 
@@ -376,6 +379,9 @@ Notes:
 - **Haskell**: MODULE, TYPE_ALIAS, STRUCT, CLASS, FUNCTION, IMPORT
 - **Zig**: FUNCTION, STRUCT, ENUM, UNION, CONSTANT, VARIABLE, IMPORT
 - **Elixir**: MODULE, FUNCTION, PROTOCOL, IMPL, STRUCT, IMPORT
+- **Verilog**: MODULE, FUNCTION, TASK, CONSTANT, MACRO, IMPORT
+- **SystemVerilog**: MODULE, INTERFACE, PACKAGE, CLASS, FUNCTION, TASK, TYPEDEF, CONSTANT, MACRO, IMPORT
+- **VHDL**: MODULE, IMPL, NAMESPACE, COMPONENT, FUNCTION, METHOD, STRUCT, ENUM, TYPE_ALIAS, CONSTANT, SIGNAL, IMPORT
 
 ### Workflow, SRS, and catalog subcommands
 
