@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.86.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.85.0..v0.86.0) - 2027-01-01
+### 🐛  Bug Fixes
+- format VHDL activation fixtures for VSG [useReq] *(tests)*
+- format VHDL support imports for Ruff [useReq] *(tests)*
+- align catalog prompt versions to 0.85.0 [useReq] *(prompts)*
+
+### 🚜  Changes
+- add organic VHDL language support [useReq] *(languages)*
+- remove CLIUSEREQVERSION token and align ver_rules [useReq] *(catalog)*
+- add GAlias-compatible release CLI, config, and skill [useReq] *(release)*
+- Integrate prompt catalog requirements and remove external updater [useReq] *(prompts)*
+- Update bundled prompts from v0.43.0 to v0.44.0 [useReq] *(prompts)*
+  Updated bundled prompts and document templates from CLI-Prompts version v0.43.0 to v0.44.0.
+- BREAKING CHANGE: Remove legacy directory tokens and context/init dir keys [useReq] *(cli)*
+- BREAKING CHANGE: hardcode docs/tests/src dirs and remove config keys [useReq] *(config)*
+
+### 📚  Documentation
+- document VHDL and HDL language support [useReq] *(readme)*
+- align catalog tokens and 18-prompt counts [useReq] *(readme)*
+- Document first-party prompt catalog and remove CLI-Prompts references [useReq] *(readme)*
+
 ## [0.85.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.84.0..v0.85.0) - 2026-12-22
 ### 🚜  Changes
 - add Mistral Vibe CLI support [useReq] *(providers)*
@@ -2145,6 +2166,7 @@
 - \[0.83.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.83.0
 - \[0.84.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.84.0
 - \[0.85.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.85.0
+- \[0.86.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.86.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2230,3 +2252,4 @@
 [0.83.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.82.0..v0.83.0
 [0.84.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.83.0..v0.84.0
 [0.85.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.84.0..v0.85.0
+[0.86.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.85.0..v0.86.0

@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Produce a read-only, evidence-backed investigation grounded in SRS, runtime model, symbols, and source code, and route actionable follow-ups. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.85.0"
+compatibility: "cli-usereq 0.86.0"
 metadata:
-  version: "0.85.0"
+  version: "0.86.0"
   usereq-protocol: "1"
   argument-hint: "Description of the analysis or investigation to perform"
 ---

@@ -1,6 +1,6 @@
 # HDT Unit Test Authoring Guide (Agentic File-Editing Standard)
 
-**Version:** 0.85.0  
+**Version:** 0.86.0  
 **Audience:** LLM coding agents authoring or updating unit tests directly in repository files  
 **Modes:** Generator (new tests) and Refactorer (existing tests)
 
