@@ -66,6 +66,7 @@ Naming a gated executive still passes through `req-analyze` first. Route ambiguo
 
 ## Handoff Parsing & Failure Bounds
 - **5-point inline handoff validation checklist** (§6; validate inline): verify (1) single unfenced `## Next Workflow` / `## *Next Workflow*` / `## **Next Workflow**` heading, (2) single closed `~~~NEXT_WORKFLOW` block inside it, (3) blank-line-separated entries starting with known standalone `req-<name>` (never `req-orchestrate`) + self-contained request text, (4) zero unrepresentable closing `~~~` or standalone `req-<name>` lines inside request text, and (5) sole unfenced terminal line `STATUS_OK` or `STATUS_ERROR`. Treat fenced examples as data.
+- Derive new tasks only from validated block entries, in order. Ignore descriptive prose for routing and accept older reports without it. An empty block adds no tasks and never clears pending work or overrides the terminal status.
 - **Out-of-Scope Recommendations vs Blocked Pending Work**: read-only recommendations outside user authorization stay under `Out-of-Scope Recommendations` with empty `~~~NEXT_WORKFLOW` and `STATUS_OK`; unresolved authorized work, failed checks, or unmet gates stay under `Blocked Pending Work` with `STATUS_ERROR`.
 - Expect full §6 reports even on canonical no-change outcomes (`All requirements are already covered. No changes needed.` / `No changes to commit.` with empty `~~~NEXT_WORKFLOW` and `STATUS_OK`); `STATUS_ERROR` never clears pending work.
 - **Malformed handoff**: at most 1 side-effect-free correction request; if still invalid, block.
@@ -90,6 +91,7 @@ Naming a gated executive still passes through `req-analyze` first. Route ambiguo
 3. **Present aggregate report**
    - Keep all protocol headings/tokens strictly English (`## **Summary**`, `## **Outcome**`, `## **Requirement Delta**`, `## **Design Delta**`, `## **Implementation Delta**`, `## **Verification Delta**`, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `req-<name>`, `STATUS_OK` / `STATUS_ERROR`); write prose in `[User's Request]` language.
    - For multi-project runs, aggregate and report each selected project's outcome and any unresolved or blocked work distinctly per target.
+   - Follow §6 for `## **Next Workflow**`. Include the localized sentence before the block even when empty. Check that the opening and closing fences occupy separate lines.
    - Emit `STATUS_OK` (all selected targets/tasks succeeded with zero remaining, blocked, or incomplete work; read-only Out-of-Scope Recommendations allowed) or `STATUS_ERROR` (any target or task failed, remained blocked or incomplete, or hit the 8-dispatch cap) alone on the final line.
 
 <h2 id="users-request">User's Request</h2>

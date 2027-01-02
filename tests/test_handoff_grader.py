@@ -419,6 +419,28 @@ class TestHandoffParserAndTraceGrader(unittest.TestCase):
         self.assertEqual(grade.final_status, "STATUS_OK")
         self.assertEqual(grade.unresolved_entries, ())
 
+    def test_empty_handoff_prose_does_not_control_routing_or_status(self) -> None:
+        """! @brief Preserve empty and blocked reports, rejecting joined fences.
+        @satisfies PRM-119, PRM-120, PRM-123, PRM-124, PRM-127, PRM-128, PRM-171
+        """
+        heading = "## **Next Workflow**\n\n"
+        block = "~~~NEXT_WORKFLOW\n~~~\n\n"
+        for prose, status in (
+            ("", "STATUS_OK"),
+            ("Nessuna attività successiva.\n\n", "STATUS_OK"),
+            ("Work blocked. Do not start req-fix.\n\n", "STATUS_ERROR"),
+        ):
+            parsed = parse_handoff_report(heading + prose + block + status)
+            self.assertTrue(parsed.ok, parsed.errors)
+            self.assertEqual(parsed.entries, ())
+            self.assertEqual(parsed.status, status)
+
+        joined = parse_handoff_report(heading + "~~~NEXT_WORKFLOW~~~\n\nSTATUS_OK")
+        self.assertFalse(joined.ok)
+        self.assertIn("UNCLOSED_FENCE", joined.errors)
+        self.assertIn("STATUS_LINE_FENCED", joined.errors)
+        self.assertIsNone(joined.status)
+
     def test_happy_recorded_chain_analyze_fix_check(self) -> None:
         """!
         @brief Grade a valid recorded chain: `req-analyze` -> `req-fix` -> `req-check`.
