@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Refactor internal source structure or performance while strictly preserving public behavior, interfaces, data formats, and REQUIREMENTS.md. Requires a completed read-only req-analyze receipt. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.87.0"
+compatibility: "cli-usereq 0.88.0"
 metadata:
-  version: "0.87.0"
+  version: "0.88.0"
   usereq-protocol: "1"
   argument-hint: "Description of the behavior-preserving refactor goal"
 ---

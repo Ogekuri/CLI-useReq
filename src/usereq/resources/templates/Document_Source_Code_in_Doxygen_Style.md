@@ -1,6 +1,6 @@
 # Source-Code Documentation Standard (Doxygen-LLM)
 
-**Version:** 0.87.0
+**Version:** 0.88.0
 
 ## 1) Primary Objective
 Authoritative specification for LLM agents generating, updating, and auditing source-code documentation consumed by automated Doxygen parsers, requirement-traceability tools, and downstream LLM agents.

@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Implement focused coverage gaps for uncovered existing SRS requirements without modifying REQUIREMENTS.md, add covering tests, verify, and commit cleanly. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.87.0"
+compatibility: "cli-usereq 0.88.0"
 metadata:
-  version: "0.87.0"
+  version: "0.88.0"
   usereq-protocol: "1"
   argument-hint: "Optional context to focus coverage work (can be empty)"
 ---

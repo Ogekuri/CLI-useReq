@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.88.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.87.0..v0.88.0) - 2027-01-02
+### 🚜  Changes
+- omit empty NEXT_WORKFLOW fence in aggregate reports [useReq] *(prompts)*
+
 ## [0.87.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.87.0) - 2027-01-02
 ### 🐛  Bug Fixes
 - isolate update-check tests from USEREQ_NO_UPDATE_CHECK [useReq] *(TEST)*
@@ -2181,6 +2185,7 @@
 - \[0.85.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.85.0
 - \[0.86.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.86.0
 - \[0.87.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.87.0
+- \[0.88.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.88.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2268,3 +2273,4 @@
 [0.85.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.84.0..v0.85.0
 [0.86.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.85.0..v0.86.0
 [0.87.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.87.0
+[0.88.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.87.0..v0.88.0
