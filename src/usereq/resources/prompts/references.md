@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Generate and commit only REFERENCES.md as a source-derived symbol and reverse SRS traceability index via cli-usereq references. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.86.1"
+compatibility: "cli-usereq 0.87.0"
 metadata:
-  version: "0.86.1"
+  version: "0.87.0"
   usereq-protocol: "1"
   argument-hint: "Optional detail mode guidance (e.g., compact or full; default CLI behavior)"
 ---

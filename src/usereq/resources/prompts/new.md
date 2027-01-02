@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate: Append strictly additive requirements to REQUIREMENTS.md, then implement, test, verify, and commit the new feature. Requires a completed read-only req-analyze receipt. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.86.1"
+compatibility: "cli-usereq 0.87.0"
 metadata:
-  version: "0.86.1"
+  version: "0.87.0"
   usereq-protocol: "1"
   argument-hint: "Description of the new additive requirement or feature to implement"
 ---

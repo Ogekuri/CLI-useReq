@@ -1,8 +1,8 @@
 ---
 description: "Executive skill delegated only by req-orchestrate when explicitly requested: Execute GAlias-compatible version inspection (ver), version updates (chver), releases (release), or release publication recovery (release --resume) directly on the target repository using .usereq.conf. Activate only when the target project contains the cli-usereq configuration file .usereq.conf."
-compatibility: "cli-usereq 0.86.1"
+compatibility: "cli-usereq 0.87.0"
 metadata:
-  version: "0.86.1"
+  version: "0.87.0"
   usereq-protocol: "1"
   argument-hint: "Explicit release or version action (e.g., ver, chver 1.2.3, release patch, release minor --dev, release --resume)"
 ---

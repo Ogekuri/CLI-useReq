@@ -1,6 +1,6 @@
 # Google Python Style Guide (Agentic)
 
-**Version:** 0.86.1
+**Version:** 0.87.0
 
 ## 1. Scope & Precedence
 - **Target audience:** LLM coding and review agents.

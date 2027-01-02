@@ -1,8 +1,17 @@
 # Changelog
 
-## [0.86.1](https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.86.1) - 2027-01-01
+## [0.87.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.87.0) - 2027-01-02
+### 🐛  Bug Fixes
+- isolate update-check tests from USEREQ_NO_UPDATE_CHECK [useReq] *(TEST)*
+- clarify empty Next Workflow reports and fence layout [useReq] *(prompts)*
+
 ### 🚜  Changes
+- enforce mandatory README.md structure and version-gated PRE-HEADER [useReq] *(README)*
+- embed the complete workflow protocol at install time [useReq] *(skills)*
 - revise LLM-native versioned templates and style guides [useReq] *(RESOURCES)*
+
+### 📚  Documentation
+- explain embedded skill protocols and upgrade checks [useReq] *(readme)*
 
 ## [0.86.0](https://github.com/Ogekuri/CLI-useReq/compare/v0.85.0..v0.86.0) - 2027-01-01
 ### 🐛  Bug Fixes
@@ -2171,7 +2180,7 @@
 - \[0.84.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.84.0
 - \[0.85.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.85.0
 - \[0.86.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.86.0
-- \[0.86.1\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.86.1
+- \[0.87.0\]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.87.0
 
 [0.1.0]: https://github.com/Ogekuri/CLI-useReq/releases/tag/v0.1.0
 [0.2.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.1.0..v0.2.0
@@ -2258,4 +2267,4 @@
 [0.84.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.83.0..v0.84.0
 [0.85.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.84.0..v0.85.0
 [0.86.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.85.0..v0.86.0
-[0.86.1]: https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.86.1
+[0.87.0]: https://github.com/Ogekuri/CLI-useReq/compare/v0.86.0..v0.87.0

@@ -1,6 +1,6 @@
 # VHDL Style Guide (Agentic)
 
-**Version:** 0.86.1
+**Version:** 0.87.0
 
 ## 1. Scope & Precedence
 - **Target audience:** LLM coding and review agents authoring IEEE 1076 VHDL (VHDL-93/2008) RTL and testbenches, aligned with `vhdl-style-guide` (VSG) formatting and structural rules.

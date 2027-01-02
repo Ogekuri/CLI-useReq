@@ -1,6 +1,6 @@
 # Google C++ Style Guide (Agentic)
 
-**Version:** 0.86.1
+**Version:** 0.87.0
 
 ## 1. Scope & Precedence
 - **Target audience:** LLM coding and review agents targeting **C++20** (no C++23 features, no nonstandard compiler extensions).
