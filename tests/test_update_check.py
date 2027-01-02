@@ -3,6 +3,7 @@
 import http.client
 import io
 import json
+import os
 import tempfile
 import unittest
 import urllib.error
@@ -14,6 +15,29 @@ from usereq import cli
 
 class TestOnlineUpdateCheck(unittest.TestCase):
     """Verifies that command execution triggers online update checks."""
+
+    def setUp(self) -> None:
+        """!
+        @brief Isolate online update-check tests from caller `USEREQ_NO_UPDATE_CHECK` env var.
+        @satisfies SRS-444, SRS-811
+        """
+        env_patch = patch.dict(os.environ, {}, clear=False)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop("USEREQ_NO_UPDATE_CHECK", None)
+
+    def test_release_check_skips_when_env_suppression_is_set(self) -> None:
+        """!
+        @brief Verify `USEREQ_NO_UPDATE_CHECK=1` skips startup update check without network I/O.
+        @satisfies SRS-811
+        """
+        with patch.dict(os.environ, {"USEREQ_NO_UPDATE_CHECK": "1"}), patch(
+            "usereq.cli.urllib.request.urlopen"
+        ) as urlopen_mock:
+            result = cli.maybe_notify_newer_version(timeout_seconds=2.0)
+
+        self.assertIsNone(result)
+        urlopen_mock.assert_not_called()
 
     def test_files_summarize_triggers_online_update_check(self) -> None:
         """Analysis subcommand files-summarize must invoke release-check once."""
