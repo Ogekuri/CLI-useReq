@@ -4236,7 +4236,7 @@ version, or git error.
 
 ---
 
-# skill_render.py | Python | 336L | 10 symbols | 6 imports | 12 comments
+# skill_render.py | Python | 338L | 10 symbols | 6 imports | 12 comments
 > Path: `src/usereq/skill_render.py`
 
 ## Imports
@@ -4294,24 +4294,24 @@ from usereq import archive_check, srs_tools
 - @throws ValueError On unsafe, incomplete or incompatible protocol input.
 - @satisfies SRS-820, SRS-857, PRM-155, PRM-166
 
-### fn `def _check_prompt_structure(stem: str, body: str) -> int` `priv` (L191-230)
+### fn `def _check_prompt_structure(stem: str, body: str) -> int` `priv` (L191-232)
 - @brief Locate the end of the unique role section before any output contract.
 - @param stem {str} Prompt stem.
 - @param body {str} Prompt Markdown.
 - @return {int} Insertion offset of the embedded protocol.
 - @throws ValueError On ambiguous boundaries or missing input slot.
-- @satisfies SRS-095, SRS-857, PRM-160, PRM-397
+- @satisfies SRS-095, SRS-857, PRM-160, PRM-397, PRM-422
 
-### class `class _PromptLoader(yaml.SafeLoader)` : yaml.SafeLoader `priv` (L233-249)
+### class `class _PromptLoader(yaml.SafeLoader)` : yaml.SafeLoader `priv` (L235-251)
 - @brief Reject ambiguous YAML keys before copying verbatim blocks.
 - @satisfies SRS-857
-- fn `def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict` (L238-249)
+- fn `def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict` (L240-251)
   - @brief Reject ambiguous YAML keys before copying verbatim blocks.
   - @brief Require unique string keys in each mapping.
   - @satisfies SRS-857
   - @satisfies SRS-857
 
-### fn `def render_skill(stem: str, frontmatter: str, body: str, replacements: Mapping[str, str], protocol: str, cli_version: str,) -> str` (L252-336)
+### fn `def render_skill(stem: str, frontmatter: str, body: str, replacements: Mapping[str, str], protocol: str, cli_version: str,) -> str` (L254-338)
 - @brief Compose one provider-independent skill without filesystem access.
 - @param stem {str} Prompt filename stem.
 - @param frontmatter {str} Prompt YAML without delimiters.
@@ -4333,10 +4333,10 @@ from usereq import archive_check, srs_tools
 |`apply_replacements`|fn|pub|80-90|def apply_replacements(text: str, replacements: Mapping[s...|
 |`referenced_templates`|fn|pub|112-119|def referenced_templates(text: str) -> list[str]|
 |`load_protocol`|fn|pub|122-188|def load_protocol(root: Path) -> tuple[bytes, str]|
-|`_check_prompt_structure`|fn|priv|191-230|def _check_prompt_structure(stem: str, body: str) -> int|
-|`_PromptLoader`|class|priv|233-249|class _PromptLoader(yaml.SafeLoader)|
-|`_PromptLoader.construct_mapping`|fn|pub|238-249|def construct_mapping(self, node: yaml.MappingNode, deep:...|
-|`render_skill`|fn|pub|252-336|def render_skill(stem: str, frontmatter: str, body: str, ...|
+|`_check_prompt_structure`|fn|priv|191-232|def _check_prompt_structure(stem: str, body: str) -> int|
+|`_PromptLoader`|class|priv|235-251|class _PromptLoader(yaml.SafeLoader)|
+|`_PromptLoader.construct_mapping`|fn|pub|240-251|def construct_mapping(self, node: yaml.MappingNode, deep:...|
+|`render_skill`|fn|pub|254-338|def render_skill(stem: str, frontmatter: str, body: str, ...|
 
 
 ---
@@ -5896,12 +5896,13 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **PRM-160** | `src/usereq/skill_render.py:_check_prompt_structure (L191)` |
 | **PRM-166** | `src/usereq/skill_render.py:load_protocol (L122)` |
 | **PRM-397** | `src/usereq/skill_render.py:_check_prompt_structure (L191)` |
+| **PRM-422** | `src/usereq/skill_render.py:_check_prompt_structure (L191)` |
 | **SRS-035** | `src/usereq/cli.py:run_install (L4184)`, `src/usereq/cli.py:run (L4467)` |
 | **SRS-036** | `src/usereq/cli.py:_format_install_table (L4665)` |
 | **SRS-049** | `src/usereq/cli.py:_format_install_table (L4665)` |
 | **SRS-056** | `src/usereq/__init__.py:main (L31)`, `src/usereq/__init__.py:__getattr__ (L47)` |
 | **SRS-064** | `src/usereq/cli.py:load_persisted_providers (L2757)`, `src/usereq/cli.py:run_install (L4184)`, `src/usereq/cli.py:run (L4467)` |
-| **SRS-095** | `src/usereq/cli.py:_build_skill_replacements (L3473)`, `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py (file)`, `src/usereq/skill_render.py:_check_prompt_structure (L191)`, `src/usereq/skill_render.py:render_skill (L252)` |
+| **SRS-095** | `src/usereq/cli.py:_build_skill_replacements (L3473)`, `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py (file)`, `src/usereq/skill_render.py:_check_prompt_structure (L191)`, `src/usereq/skill_render.py:render_skill (L254)` |
 | **SRS-131** | `src/usereq/cli.py:SUPPORTED_EXTENSIONS (L4784)`, `src/usereq/compress.py:EXT_LANG_MAP (L19)`, `src/usereq/generate_markdown.py:EXT_LANG_MAP (L28)`, `src/usereq/static_check.py:STATIC_CHECK_EXT_TO_LANG (L162)` |
 | **SRS-177** | `src/usereq/cli.py:run_summarize (L5681)` |
 | **SRS-179** | `src/usereq/cli.py:run_compress_cmd (L5815)` |
@@ -6129,9 +6130,9 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-744** | `src/usereq/cli.py:apply_reset_static_check (L3120)`, `src/usereq/cli.py:run_config_commands (L3179)` |
 | **SRS-748** | `src/usereq/static_check.py:_render_shell_command_line (L312)`, `src/usereq/static_check.py:_execute (L1640)` |
 | **SRS-749** | `src/usereq/static_check.py:_render_shell_command_line (L312)`, `src/usereq/static_check.py:_execute (L1640)` |
-| **SRS-752** | `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_frontmatter_entry (L17)`, `src/usereq/skill_render.py:render_skill (L252)` |
-| **SRS-753** | `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_frontmatter_entry (L17)`, `src/usereq/skill_render.py:render_skill (L252)` |
-| **SRS-754** | `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_frontmatter_entry (L17)`, `src/usereq/skill_render.py:render_skill (L252)` |
+| **SRS-752** | `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_frontmatter_entry (L17)`, `src/usereq/skill_render.py:render_skill (L254)` |
+| **SRS-753** | `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_frontmatter_entry (L17)`, `src/usereq/skill_render.py:render_skill (L254)` |
+| **SRS-754** | `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_frontmatter_entry (L17)`, `src/usereq/skill_render.py:render_skill (L254)` |
 | **SRS-755** | `src/usereq/cli.py:run_check (L4140)` |
 | **SRS-756** | `src/usereq/cli.py:run_check (L4140)` |
 | **SRS-757** | `src/usereq/cli.py:collect_skill_check_anomalies (L4019)`, `src/usereq/cli.py:run_check (L4140)` |
@@ -6175,7 +6176,7 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-806** | `src/usereq/cli.py:_resolve_srs_file_for_cli (L7282)`, `src/usereq/cli.py:run_trace (L7333)`, `src/usereq/generate_markdown.py:_extract_python_comment_spans (L222)`, `src/usereq/generate_markdown.py:_extract_non_python_comment_spans (L312)`, `src/usereq/generate_markdown.py:extract_comment_spans (L518)`, `src/usereq/generate_markdown.py:find_satisfies_value_spans (L555)`, `src/usereq/generate_markdown.py:extract_satisfies_by_owner (L597)`, `src/usereq/srs_tools.py:_resolve_contained_srs_path (L657)`, `src/usereq/srs_tools.py:_extract_satisfies_from_files (L718)`, `src/usereq/srs_tools.py:_resolve_included_files (L782)`, `src/usereq/srs_tools.py:build_traceability_matrix (L845)`, `src/usereq/srs_tools.py:format_trace_text (L1693)` |
 | **SRS-807** | `src/usereq/cli.py:_resolve_srs_file_for_cli (L7282)`, `src/usereq/cli.py:run_srs_diff (L7364)`, `src/usereq/cli.py:run_impact (L7399)`, `src/usereq/srs_tools.py:SrsRequirement (L144)`, `src/usereq/srs_tools.py:full_text (L164)`, `src/usereq/srs_tools.py:parse_srs_text (L269)`, `src/usereq/srs_tools.py:_resolve_contained_srs_path (L657)`, `src/usereq/srs_tools.py:_resolve_included_files (L782)`, `src/usereq/srs_tools.py:compute_impact (L961)`, `src/usereq/srs_tools.py:diff_srs_against_git (L1032)` |
 | **SRS-808** | `src/usereq/cli.py:_resolve_srs_file_for_cli (L7282)`, `src/usereq/cli.py:run_srs_renumber (L7441)`, `src/usereq/generate_markdown.py:_extract_python_comment_spans (L222)`, `src/usereq/generate_markdown.py:_extract_non_python_comment_spans (L312)`, `src/usereq/generate_markdown.py:extract_comment_spans (L518)`, `src/usereq/generate_markdown.py:find_satisfies_value_spans (L555)`, `src/usereq/srs_tools.py:_resolve_contained_srs_path (L657)`, `src/usereq/srs_tools.py:_resolve_included_files (L782)`, `src/usereq/srs_tools.py:_write_bytes_with_mode (L830)`, `src/usereq/srs_tools.py:renumber_srs (L1165)` |
-| **SRS-809** | `src/usereq/cli.py:_build_skill_replacements (L3473)`, `src/usereq/cli.py:_is_managed_skill_dir (L3558)`, `src/usereq/cli.py:read_skill_version_pair (L3649)`, `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_skill_description (L49)`, `src/usereq/skill_render.py:render_skill (L252)` |
+| **SRS-809** | `src/usereq/cli.py:_build_skill_replacements (L3473)`, `src/usereq/cli.py:_is_managed_skill_dir (L3558)`, `src/usereq/cli.py:read_skill_version_pair (L3649)`, `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py:extract_skill_description (L49)`, `src/usereq/skill_render.py:render_skill (L254)` |
 | **SRS-810** | `src/usereq/cli.py:_is_managed_skill_dir (L3558)`, `src/usereq/cli.py:remove_generated_resources (L3820)`, `src/usereq/cli.py:run_uninstall_providers (L4200)` |
 | **SRS-811** | `src/usereq/cli.py:_top_level_flags_before_subcommand (L7522)` |
 | **SRS-812** | `src/usereq/cli.py:run_project_static_check_cmd (L6312)`, `src/usereq/static_check.py:filter_crate_evidence_lines (L354)`, `src/usereq/static_check.py:_execute (L1640)` |
@@ -6187,7 +6188,7 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-818** | `src/usereq/cli.py:run_workflow_state (L7116)`, `src/usereq/workflow_state.py (file)`, `src/usereq/workflow_state.py:_run_git_bytes (L27)`, `src/usereq/workflow_state.py:_compute_content_hash (L232)`, `src/usereq/workflow_state.py:collect_workflow_state (L310)`, `src/usereq/workflow_state.py:format_workflow_state_text (L366)` |
 | **SRS-819** | `src/usereq/cli.py:run_context (L7063)`, `src/usereq/srs_tools.py:load_prompts_version (L115)`, `src/usereq/srs_tools.py:build_project_context (L1401)` |
 | **SRS-820** | `src/usereq/catalog_check.py (file)`, `src/usereq/catalog_check.py:_normalize_version (L54)`, `src/usereq/catalog_check.py:_add_error (L67)`, `src/usereq/catalog_check.py:_validate_directory_entries (L82)`, `src/usereq/catalog_check.py:_validate_prompt_source_and_render (L161)`, `src/usereq/catalog_check.py:validate_catalog (L438)`, `src/usereq/catalog_check.py:format_catalog_check_text (L630)`, `src/usereq/cli.py:run_catalog_check (L7141)`, `src/usereq/skill_render.py:load_protocol (L122)` |
-| **SRS-821** | `src/usereq/catalog_check.py (file)`, `src/usereq/catalog_check.py:_add_error (L67)`, `src/usereq/catalog_check.py:_validate_prompt_source_and_render (L161)`, `src/usereq/catalog_check.py:validate_catalog (L438)`, `src/usereq/catalog_check.py:format_catalog_check_text (L630)`, `src/usereq/cli.py:run_catalog_check (L7141)`, `src/usereq/skill_render.py (file)`, `src/usereq/skill_render.py:render_skill (L252)` |
+| **SRS-821** | `src/usereq/catalog_check.py (file)`, `src/usereq/catalog_check.py:_add_error (L67)`, `src/usereq/catalog_check.py:_validate_prompt_source_and_render (L161)`, `src/usereq/catalog_check.py:validate_catalog (L438)`, `src/usereq/catalog_check.py:format_catalog_check_text (L630)`, `src/usereq/cli.py:run_catalog_check (L7141)`, `src/usereq/skill_render.py (file)`, `src/usereq/skill_render.py:render_skill (L254)` |
 | **SRS-822** | `src/usereq/cli.py:get_installed_skills_manifest_path (L144)`, `src/usereq/cli.py:_write_text_atomic (L3338)`, `src/usereq/cli.py:_read_installed_skills_manifest (L3386)`, `src/usereq/cli.py:_write_installed_skills_manifest (L3446)`, `src/usereq/cli.py:remove_generated_resources (L3820)`, `src/usereq/cli.py:run (L4467)` |
 | **SRS-823** | `src/usereq/cli.py:_is_managed_skill_dir (L3558)`, `src/usereq/cli.py:remove_generated_resources (L3820)`, `src/usereq/cli.py:run (L4467)` |
 | **SRS-824** | `src/usereq/cli.py:_read_packaged_prompt (L3495)`, `src/usereq/cli.py:_packaged_protocol (L3511)`, `src/usereq/cli.py:_render_skill_document (L3531)`, `src/usereq/cli.py:run (L4467)`, `src/usereq/skill_render.py (file)`, `src/usereq/skill_render.py:referenced_templates (L112)` |
@@ -6218,4 +6219,4 @@ from .project_files import ProjectScanError, resolve_contained_path
 | **SRS-853** | `src/usereq/compress.py:EXT_LANG_MAP (L19)`, `src/usereq/compress.py:_strip_vhdl_comments_from_line (L166)`, `src/usereq/generate_markdown.py:EXT_LANG_MAP (L28)`, `src/usereq/source_analyzer.py:_strip_vhdl_line_for_keywords (L1486)`, `src/usereq/source_analyzer.py:_find_vhdl_block_end (L1550)` |
 | **SRS-854** | `src/usereq/doxygen_parser.py:_strip_comment_delimiters (L107)`, `src/usereq/find_constructs.py:LANGUAGE_TAGS (L20)`, `src/usereq/source_analyzer.py:_strip_vhdl_line_for_keywords (L1486)`, `src/usereq/source_analyzer.py:_find_vhdl_block_end (L1550)` |
 | **SRS-855** | `src/usereq/srs_tools.py:_LANG_TO_GUIDELINE_FILE (L73)` |
-| **SRS-857** | `src/usereq/cli.py:_packaged_protocol (L3511)`, `src/usereq/cli.py:_render_skill_document (L3531)`, `src/usereq/skill_render.py (file)`, `src/usereq/skill_render.py:load_protocol (L122)`, `src/usereq/skill_render.py:_check_prompt_structure (L191)`, `src/usereq/skill_render.py:_PromptLoader (L233)`, `src/usereq/skill_render.py:construct_mapping (L238)`, `src/usereq/skill_render.py:render_skill (L252)` |
+| **SRS-857** | `src/usereq/cli.py:_packaged_protocol (L3511)`, `src/usereq/cli.py:_render_skill_document (L3531)`, `src/usereq/skill_render.py (file)`, `src/usereq/skill_render.py:load_protocol (L122)`, `src/usereq/skill_render.py:_check_prompt_structure (L191)`, `src/usereq/skill_render.py:_PromptLoader (L235)`, `src/usereq/skill_render.py:construct_mapping (L240)`, `src/usereq/skill_render.py:render_skill (L254)` |

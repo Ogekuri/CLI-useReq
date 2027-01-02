@@ -195,7 +195,7 @@ def _check_prompt_structure(stem: str, body: str) -> int:
     @param body {str} Prompt Markdown.
     @return {int} Insertion offset of the embedded protocol.
     @throws ValueError On ambiguous boundaries or missing input slot.
-    @satisfies SRS-095, SRS-857, PRM-160, PRM-397
+    @satisfies SRS-095, SRS-857, PRM-160, PRM-397, PRM-422
     """
     headings = list(re.finditer(r"^## .+$", body, re.MULTILINE))
     expected = ["## Activation Gate & Pre-Flight", _ROLE]
@@ -209,6 +209,8 @@ def _check_prompt_structure(stem: str, body: str) -> int:
         ]
     elif stem == "flowchart":
         expected.append("## Domain-Neutral Mermaid Output Contract")
+    elif stem == "readme":
+        expected.append("## README.md Output Contract")
     expected.append("## Steps")
     if [m.group() for m in headings] != expected:
         raise ValueError("Missing, duplicate or out-of-order skill sections")

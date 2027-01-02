@@ -618,6 +618,13 @@ class TestPromptsContract(unittest.TestCase):
                     "## Domain-Neutral Mermaid Output Contract",
                     "## Steps",
                 ]
+            elif name == "readme.md":
+                expected_h2 = [
+                    "## Activation Gate & Pre-Flight",
+                    "## Role Invariants & Policies",
+                    "## README.md Output Contract",
+                    "## Steps",
+                ]
             else:
                 expected_h2 = [
                     "## Activation Gate & Pre-Flight",
@@ -1032,6 +1039,58 @@ class TestPromptsContract(unittest.TestCase):
 
         renumber = (PROMPTS_DIR / "renumber.md").read_text(encoding="utf-8")
         self.assertIn("outside `src/`/`tests/`", renumber)
+
+    def test_readme_prompt_enforces_output_contract_and_version_gated_pre_header(
+        self,
+    ) -> None:
+        """!
+        @brief Verify `readme.md` enforces `## README.md Output Contract`, version-gated `[PRE-HEADER]`, `[HEADER]`, and seven ordered `[MAIN SECTIONS]`.
+        @satisfies PRM-353, PRM-356, PRM-357, PRM-422, PRM-423, PRM-424, PRM-425, PRM-426
+        """
+        readme_prompt = (PROMPTS_DIR / "readme.md").read_text(encoding="utf-8")
+        for clause in (
+            "## README.md Output Contract",
+            "NO other top-level H1 (`#`) sections are allowed",
+            "All versions strictly less than `1.0.0`",
+            "Versions `>= 1.0.0`",
+            "usereq/docs/REQUIREMENTS.md",
+            "> [!CAUTION]",
+            "> ### 🚨 STRICTLY EXPERIMENTAL — PROOF OF CONCEPT (PRE-ALPHA)",
+            "![Status: Proof of Concept](https://img.shields.io/badge/Status-Proof_of_Concept-red?style=flat-square)",
+            "**PLEASE READ CAREFULLY BEFORE USING THIS SOFTWARE:**",
+            "# <program name> / <program short name> (<version>)",
+            '<p align="center"> ... </p>',
+            "<strong>...</strong>",
+            '<a href="#anchor">Text</a>',
+            "Feature Highlights | Quick Start | Requirements | User's Guide | Acknowledgments",
+            "IMPORTANT NOTICE",
+            "Installation -> Configuration -> Execution",
+            "Install/Uninstall",
+        ):
+            self.assertIn(
+                clause,
+                readme_prompt,
+                f"readme.md missing mandatory clause: {clause!r}",
+            )
+
+        ordered_sections = (
+            "- `# Feature Highlights`:",
+            "- `# Quick Start`:",
+            "- `# Requirements`:",
+            "- `# User's Guide`:",
+            "- `# Documentation`:",
+            "- `# License`:",
+            "- `# Acknowledgments`:",
+        )
+        prev_idx = -1
+        for section in ordered_sections:
+            idx = readme_prompt.find(section)
+            self.assertGreater(
+                idx,
+                prev_idx,
+                f"readme.md main section {section!r} missing or out of order",
+            )
+            prev_idx = idx
 
 
 if __name__ == "__main__":
