@@ -146,10 +146,11 @@ req --uninstall     # executes `uv tool uninstall cli-usereq` on Linux and clean
 
 ### Provider artifacts
 
-- `req install` — validates and renders every discovered prompt (and all prompt-referenced templates as regular non-symlink files) strictly in memory before touching disk, then atomically writes `SKILL.md` files for the enabled providers under user-level directories, records managed skills per provider in `~/.config/cli-usereq/installed-skills.json`, prunes only obsolete `cli-usereq`-managed directories (preserving user-owned `req-*` directories such as `req-local`), and prints a Unicode installation summary report (`Provider` / `Skills Installed` columns). Any render, missing-template, symlink, or unmanaged-directory collision error aborts with zero files written; `install` never mutates `config.json` or `.usereq.conf`. Requires at least one enabled provider, otherwise an English error is printed and the exit code is 4. Skills are the only supported artifact type: prompts and agents are no longer installed.
+- `req install` — renders all 18 skills in memory, embedding the [complete workflow protocol](#default-workflow) once in each `SKILL.md`. An incomplete prompt inventory, incompatible metadata, missing or invalid protocol, missing referenced template, unsafe symlink or collision with an unmanaged skill stops installation before any skills or manifest are written.
+  - For each enabled provider, `install` atomically writes each skill, records ownership in `~/.config/cli-usereq/installed-skills.json` and prunes only obsolete managed skills. It preserves user-owned directories such as `req-local`, leaves `config.json` and `.usereq.conf` unchanged and prints a `Provider` / `Skills Installed` summary. Enable at least one provider to avoid exit code `4`.
 - `req uninstall [--all]` — reciprocal of `install`: removes only `cli-usereq`-managed `req-*` skill directories (those recorded in `~/.config/cli-usereq/installed-skills.json` or legacy canonical 18-skill regular non-symlink `SKILL.md` files with matching `name` and `cli-usereq` compatibility) for the configured providers — or across all supported providers with `--all` — preserving user-owned `req-*` directories such as `req-local`, never deleting symbolic links, pruning emptied non-symlink skills roots, and atomically updating `installed-skills.json`.
 - `req show` — prints four tables: `Active Configuration` (hardcoded `docs-dir`, `tests-dir`, `src-dir`, and `auto-install`), `Providers` (every configurable provider in alphabetical order with the `CLI`, `Enabled`, and `Skills Path` columns), a single `Installation Status` table (`Type`, `Name`, `CLI`, `Enabled`, `Installed`) with one row per packaged prompt name and enabled provider pair ordered by prompt name then provider name, reporting `OK` or `MISSING` per skill on disk, and `Static Checks` (configured language, module, command, and parameters); `--prj-base` is optional and resolves `static-check` from `<prj-base>/.usereq.conf` strictly in memory instead of the schema defaults.
-- `req check` — verifies the skills installed for the enabled providers against the packaged prompts, templates, and the running cli-usereq version and prints one `Skills Check` table (`Type`, `Name`, `CLI`, `Status`, `Installed`, `Expected`) listing only anomalies in strict precedence order: `MISSING` (absent, non-regular, or symlinked `SKILL.md`), `VERSION MISMATCH` (front matter `version` or `compatibility.cli-usereq` mismatch), `MISSING TEMPLATE` (prompt-referenced packaged template absent, non-regular, or symlinked), and `CONTENT MISMATCH` (installed `SKILL.md` SHA-256 differs from expected rendered bytes). It prints `(none)` and exits 0 when every skill is present and conforming, exits 1 when at least one anomaly is reported, and requires at least one enabled provider (exit code 4 otherwise). It requires neither `--prj-base` nor `--git-base`.
+- `req check` — [verifies installed skills](#skills-version-and-integrity-check) against the running CLI and a fresh rendering of the packaged prompts with the full protocol. It checks referenced templates and reports only anomalies. It reads no project configuration and requires neither `--prj-base` nor `--git-base`.
 
 Skills are always installed into **user-level CLI configuration directories under your HOME** (`~/.claude/skills`, `~/.codex/skills`, `~/.copilot/skills`, `~/.gemini/config/skills`, `~/.vibe/skills`, `~/.openclaw/workspace/skills`, `~/.config/opencode/skills`, `~/.pi/agent/skills`).
 
@@ -306,16 +307,17 @@ req audit    # audit static-check tool installation; --prj-base is optional
 ### Skills version and integrity check
 
 ```bash
-req check    # verify installed skill versions, templates, and content parity; no base argument
+req check    # verify versions, referenced templates and full skill content, including the protocol
 ```
 
-- Every installed `SKILL.md` carries the prompt `version` and `compatibility` entries verbatim: each bundled prompt declares a literal `compatibility: "cli-usereq <version>"` frontmatter entry (kept synchronized via `ver_rules` in `.usereq.conf`), and `install`, the implicit installation flow, and the post-`--upgrade` auto-install copy both `version` and `compatibility` verbatim without CLI-version token substitution.
-- `req check` loads the enabled providers from `~/.config/cli-usereq/config.json` (read-only) and evaluates every packaged prompt and enabled provider pair, ordered by prompt name then provider name, against `{skills root}/req-<prompt>/SKILL.md`.
+- Each `SKILL.md` preserves the prompt's `metadata.version`, `metadata.usereq-protocol` (`"1"`) and `compatibility` (`"cli-usereq <version>"`). Explicit installation and post-upgrade auto-install use the same rendering rules.
+- `req check` reads the enabled providers from `~/.config/cli-usereq/config.json` and renders the expected skills in memory. A missing, symlinked, duplicate or malformed packaged protocol stops both `install` and `check` with exit code `9`. Repair or reinstall the CLI package before regenerating skills.
+- With a valid package, `req check` compares each expected skill with `{skills root}/req-<prompt>/SKILL.md`, ordered by prompt name then provider name. It leaves skills and configuration unchanged.
 - The single `Skills Check` table lists one row per anomaly with the `Type`, `Name`, `CLI`, `Status`, `Installed`, and `Expected` columns, evaluated in strict precedence order:
   1. `MISSING` — `SKILL.md` (or its skill directory) is absent, non-regular, or a symbolic link (`Installed` renders `-`, `Expected` renders `<version> (cli-usereq <version>)`).
-  2. `VERSION MISMATCH` — installed `version` or `compatibility.cli-usereq` differs from the packaged prompt `version` or running cli-usereq version (`Installed` and `Expected` render `<version> (cli-usereq <version>)`).
+  2. `VERSION MISMATCH` — the installed prompt version or CLI compatibility differs from the packaged prompt version or running CLI version (`Installed` and `Expected` show `<version> (cli-usereq <version>)`).
   3. `MISSING TEMPLATE` — any template referenced by the packaged prompt under the installation's `templates` directory is absent, non-regular, or a symbolic link (`Installed` renders `-`, `Expected` lists the missing template filenames).
-  4. `CONTENT MISMATCH` — installed `SKILL.md` SHA-256 digest differs from the expected rendered bytes (`Installed` and `Expected` render `sha256:<12hex>`).
+  4. `CONTENT MISMATCH` — the installed file's SHA-256 digest differs from the complete rendering, for example when the embedded protocol is missing or edited but versions still match. `Installed` and `Expected` show `sha256:<12hex>` (`-` for an unreadable file).
 - Exit code is 0 when every skill is present and conforming (`(none)` is printed instead of the table) and 1 when at least one anomaly is reported; without an enabled provider an English error is printed and the exit code is 4.
 
 ## Command Reference
@@ -392,7 +394,7 @@ Protocol `"1"` deterministic subcommands provide structured inspection, validati
 | `context --prj-base P [--git-base G] [--json]` | Emit resolved project context (`prj_base`, `git_base`, `templates_dir`, `guidelines_dir`, detected `languages`, `docs_files`, `source_file_count`) plus `cli_version`, normalized `prompts_version`, and `workflow_protocols` (`["1"]`) |
 | `init --prj-base P [--force] [--json]` | Bootstrap a minimal empty `{}` `.usereq.conf`, `usereq/docs`, and `usereq/docs/REQUIREMENTS.md` template; preserves an existing valid `.usereq.conf` when `--force` is omitted |
 | `workflow-state --prj-base P [--json]` | Read-only Git state snapshot (`schema_version: 1`) using NUL-delimited Git porcelain and HEAD probes (`branch`, `head_state`, `head_commit`, `is_clean`), deterministic length/NUL-framed SHA-256 `content_hash` over all non-ignored contained working-tree files under `--prj-base`, and sorted project-relative `staged`, `unstaged`, `untracked`, `deleted`, and `renamed` inventories (fails closed outside Git) |
-| `catalog-check --source DIR [--tag TAG] [--json]` | Validates a prompt/template catalog (`prompts/` and `templates/`) offline and dry-renders it in memory for all supported providers. Runs without `--prj-base` and leaves files untouched. |
+| `catalog-check --source DIR [--tag TAG] [--json]` | Validate a catalog root containing `prompts/`, `templates/` and `protocols/` offline. Dry-render every skill in memory for all supported providers without `--prj-base` or disk writes. |
 | `srs-lint --prj-base P [--max-words N] [--json]` | Deterministically validate `REQUIREMENTS.md` (H1 title, duplicate IDs, RFC 2119 keywords, banned `shall`, parent-attached Markdown tables, unfilled `{{TODO: ...}}` and template placeholders, empty SRS documents with zero active requirements, broken internal cross-references, word-count threshold, ID monotonicity, empty leaf sections) |
 | `trace --prj-base P [--summary] [--include-file PATH]... [--json]` | Build a bidirectional SRS traceability matrix mapping `usereq/docs/REQUIREMENTS.md` IDs to `@satisfies` tags across hardcoded `src`, `tests`, and repeatable `--include-file` paths |
 | `srs-diff --prj-base P [--base REF] [--include-file PATH]... [--json]` | Diff `REQUIREMENTS.md` (including parent-attached Markdown tables) against a git ref (default `HEAD`) and list impacted source, test, and `--include-file` symbols |
@@ -403,7 +405,9 @@ Notes:
 
 - Repeatable `--include-file <PATH>` on `trace`, `srs-diff`, `impact`, and `srs-renumber` accepts project-relative supported files outside hardcoded `src` and `tests` (enforcing strict `--prj-base` containment).
 - `srs-lint`, `srs-diff`, `impact`, and `srs-renumber` treat contiguous Markdown pipe tables immediately attached to a requirement bullet as part of that parent requirement (validating placeholders inside table rows and detecting table edits in diffs).
-- `catalog-check` validates all 18 canonical prompts and 5 canonical templates as non-symlink regular files, checks YAML frontmatter, uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`, the 2 canonical install tokens only (`%%ARGS%%`, `%%TEMPLATE_PATH%%`), and zero `%%...%%` in frontmatter and templates, and dry-renders every prompt across all supported providers verifying `name: req-<stem>`, zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}` placeholders. With `--json`, it emits a `schema_version: 1` report containing a sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0` when valid, `1` on errors).
+- `catalog-check` expects 18 prompts, 4 authoring templates and 1 common protocol as regular UTF-8 files without symlinks. It checks YAML frontmatter, consistent normalized versions (including optional `--tag`) and a single trailing `%%ARGS%%`. Only `%%ARGS%%` and `%%TEMPLATE_PATH%%` are allowed in prompt bodies. Frontmatter, templates and the protocol must contain no install tokens.
+  - Each dry run checks `name: req-<stem>`, one complete embedded protocol, one final `$ARGUMENTS`, preserved `{{...}}` placeholders and no leftover install tokens. A missing or invalid protocol produces `CATALOG_INVALID_PROTOCOL`, as does a leftover copy under `templates/`.
+  - `--json` returns `schema_version: 1`, `prompt_count`, `template_count`, `protocol_count`, a sorted SHA-256 `manifest` including the protocol, `ok`, `errors` and `warnings`. Exit code `0` indicates success and `1` indicates errors.
 
 ### Git and docs subcommands
 
@@ -444,6 +448,7 @@ A startup release check queries the latest PyPI release (idle-gated to at most o
 | `references` | Write a `REFERENCES.md` using the project's source code |
 | `workflow` | Write a `WORKFLOW.md` using the project's source code |
 | `flowchart` | Write a `FLOWCHART.md` using the project's source code |
+| `release` | Inspect or change the version, publish a release or resume publication only on explicit request |
 
 # Documentation
 
@@ -490,13 +495,24 @@ Every enabled provider receives `req-<name>/SKILL.md` skill directories under it
 
 ## Default Workflow
 
+Each installed `SKILL.md` contains the complete workflow protocol under `Role Invariants & Policies`. The agent can read all seven sections without opening a separate protocol file. Installation delivers the instructions deterministically. It cannot guarantee that a model will follow them.
+
+Start with `req-orchestrate`. It coordinates the other 17 skills and leaves project edits, worktrees and commits to authorized roles.
+
+- **Mode A (subagent)** — each child loads its entire installed skill, including the protocol, and checks project context and compatibility independently.
+- **Mode B (inline)** — the coordinator loads the full delegated skill and reuses its verified project context. It skips only the skill's `Activation Gate & Pre-Flight` and final argument slot. The role rules, embedded protocol, output contract and numbered steps still apply.
+
+In both modes, `req-analyze` and `req-check` are read-only. Roles that edit project files use an isolated worktree and respect any steps the host owns. `req-release` acts directly on the original repository only for explicitly authorized version or release operations.
+
 Click to zoom flowchart image.
 
 [![Flowchart](https://raw.githubusercontent.com/Ogekuri/CLI-useReq/refs/heads/master/images/flowchart-bw.svg)](https://raw.githubusercontent.com/Ogekuri/CLI-useReq/refs/heads/master/images/flowchart-bw.svg)
 
 ## Guidelines
 
-`GUIDELINES_DIR` is fixed to the packaged `resources/guidelines` directory of the running installation and is not configurable. Generated prompts and skills reference the packaged resources of the active installation through home-relative paths, including `%%TEMPLATE_PATH%%` for templates; guideline files themselves are never copied, created, or modified in project or user directories. Re-run `req install` after an upgrade so rendered paths follow the active installation.
+`GUIDELINES_DIR` points to the active package's `resources/guidelines` directory and is fixed. Guideline files stay in the package. `%%TEMPLATE_PATH%%` resolves to the home-relative path of the four authoring templates. The protocol is embedded at installation and needs no runtime path.
+
+After upgrading the CLI package, run `req install` to refresh the embedded protocol and template paths, then `req check` to verify the result. If auto-install already regenerated the skills, run `req check` directly.
 
 ## Repository Documentation
 
@@ -511,8 +527,8 @@ Requirements-driven projects keep their normative documentation under hardcoded 
 
 - `scripts/cli-usereq.sh` runs the CLI via `uv run cli-usereq` from the repository root, forwarding all user arguments unchanged.
 - `scripts/test-install.sh` performs an isolated-HOME smoke installation (`--enable pi` + `install`).
-- The 18 bundled workflow prompts and 5 document templates are first-party resources maintained directly under `src/usereq/resources/prompts/` and `src/usereq/resources/templates/` and validated offline via `cli-usereq catalog-check --source src/usereq/resources` and `uv run pytest`.
-- `src/usereq/archive_check.py` is a stdlib-only archive parity verifier with zero relative imports runnable both as `python3 -m usereq.archive_check` and bare `python3 src/usereq/archive_check.py --dist-dir DIR --source-root ROOT [--version VER] [--json]`. It verifies exact versioned wheel (`*.whl`) and sdist (`*.tar.gz`) counts and byte-for-byte SHA-256 parity of all 18 canonical prompts, 5 canonical templates, and `prompts-version.txt` against `src/usereq/resources/`.
+- The first-party catalog under `src/usereq/resources/` contains 18 workflow prompts in `prompts/`, 4 authoring templates in `templates/` and 1 shared protocol in `protocols/Execution_Protocol_Common.md`. Validate it offline with `req catalog-check --source src/usereq/resources` and `uv run pytest`.
+- `src/usereq/archive_check.py` is a stdlib-only archive parity verifier with zero relative imports runnable both as `python3 -m usereq.archive_check` and bare `python3 src/usereq/archive_check.py --dist-dir DIR --source-root ROOT [--version VER] [--json]`. It verifies exact versioned wheel (`*.whl`) and sdist (`*.tar.gz`) counts and byte-for-byte SHA-256 parity of all 18 canonical prompts, 4 authoring templates, the common protocol and `prompts-version.txt` against `src/usereq/resources/`.
 - `scripts/build.sh` performs a clean release build into `dist/`: it verifies `uv` and `git`, removes non-tracked and old-version `dist/` entries, builds the sdist and wheel with the frozen lockfile, prunes build intermediates, verifies archive inventory and bundled-resource parity via `python -m usereq.archive_check`, and prints the artifact and cleanup summary.
 - `scripts/pre-release-check.sh` runs the release gate in order: environment, worktree cleanliness (skippable with `--allow-dirty`), the system-installed `cli-usereq` pre-flight static check, `uv sync --frozen`, a temporary-directory sdist/wheel build verified by `usereq.archive_check`, `static-check`, and `uv run pytest`, cleaning every generated intermediate on exit.
 - `.github/workflows/release-pypi.yml` runs bare `python3 src/usereq/archive_check.py` against pre-built `dist/` artifacts before build-provenance attestation, GitHub Release creation, and master-only PyPI publication via OIDC trusted publishing.
