@@ -123,10 +123,10 @@ Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-del
 - **Mode B inline delegation:** Skip ONLY `## Activation Gate & Pre-Flight` and the final argument slot; MUST observe `## Role Invariants & Policies` (+ output contract) and numbered `## Steps` using bound context; do not terminate parent response on child `STATUS_OK`.
 - **Protocol language lock (CRITICAL):** Keep all protocol headings/tokens strictly English (`## **Summary**`, `## **Outcome**`, `## **Requirement Delta**`, `## **Design Delta**`, `## **Implementation Delta**`, `## **Verification Delta**`, `## **Evidence**`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `req-<name>`, `STATUS_OK` / `STATUS_ERROR`). Write prose in `[User's Request]` language; keep all repository artifacts in English.
 - **5-point inline handoff validation checklist:** Verify (1) single unfenced `## Next Workflow` / `## *Next Workflow*` / `## **Next Workflow**` heading, (2) single closed `~~~NEXT_WORKFLOW` block inside it, (3) blank-line-separated entries starting with standalone known `req-<name>` (never `req-orchestrate`) + self-contained request text, (4) zero closing `~~~` or standalone `req-<name>` lines inside request text (if unrepresentable, preserve verbatim in `## **Outcome**`), and (5) final non-empty unfenced line is solely `STATUS_OK` or `STATUS_ERROR`.
-- **Writing Next Workflow:** In every executive and aggregate report, write one short sentence in the user's language under `## **Next Workflow**` before the block. Summarize the required next steps or state explicitly that none remain. If work is blocked, describe the blocker even when there are no new entries. An empty block alone never indicates success.
-- **Block layout:** Leave a blank line before and after the single block. Put `~~~NEXT_WORKFLOW` and `~~~` on separate unindented lines. With no entries, close on the very next line, without placeholders or prose. Otherwise preserve ordered skill names and exact requests per the checklist. Keep the final status alone outside the block.
+- **Writing Next Workflow:** In every executive and aggregate report, write one short sentence in the user's language under `## **Next Workflow**` before any `~~~NEXT_WORKFLOW` block. Summarize the required next steps or state explicitly that none remain. If work is blocked, describe the blocker even when there are no new entries. Neither an empty block nor an omitted block alone indicates success.
+- **Block layout (executive vs aggregate):** Whenever emitting a `~~~NEXT_WORKFLOW` block, leave a blank line before and after it, put `~~~NEXT_WORKFLOW` and `~~~` on separate unindented lines, and keep the final status alone outside the block. Executive reports MUST always include the single block (closing on the very next line with no placeholders or prose when no entries remain). Final `req-orchestrate` aggregate reports MUST emit the block only when follow-up entries remain, and MUST omit the empty `~~~NEXT_WORKFLOW` fence when no follow-up entries remain.
 
-Successful empty example after the heading (translate the sentence and omit the outer example fence):
+Successful empty executive example after the heading (translate the sentence and omit the outer example fence):
 
 ~~~~markdown
 No further action is required.
@@ -137,8 +137,16 @@ No further action is required.
 STATUS_OK
 ~~~~
 
-- **Canonical no-change reports:** Emit full §6 report with literal `No changes to commit.` or `All requirements are already covered. No changes needed.` in `## **Outcome**`, empty `~~~NEXT_WORKFLOW`, and terminal `STATUS_OK`.
-- **Out-of-Scope Recommendations vs Blocked Pending Work:** Read-only out-of-scope suggestions -> `Out-of-Scope Recommendations` + empty `~~~NEXT_WORKFLOW` + `STATUS_OK`. Unresolved authorized work, failed gates/checks, `INCOMPLETE`, cycles, or cap hits -> `Blocked Pending Work` + `STATUS_ERROR`.
+Successful empty `req-orchestrate` aggregate example after the heading (translate the sentence and omit the outer example fence):
+
+~~~~markdown
+No further action is required.
+
+STATUS_OK
+~~~~
+
+- **Canonical no-change reports:** Emit full §6 report with literal `No changes to commit.` or `All requirements are already covered. No changes needed.` in `## **Outcome**`, empty `~~~NEXT_WORKFLOW` in executive reports (omitted in final `req-orchestrate` aggregate reports), and terminal `STATUS_OK`.
+- **Out-of-Scope Recommendations vs Blocked Pending Work:** Read-only out-of-scope suggestions -> `Out-of-Scope Recommendations` + empty `~~~NEXT_WORKFLOW` in executive reports (omitted in final `req-orchestrate` aggregate reports) + `STATUS_OK`. Unresolved authorized work, failed gates/checks, `INCOMPLETE`, cycles, or cap hits -> `Blocked Pending Work` + `STATUS_ERROR`.
 - **Inline per-ID cardinality & uniqueness checklist:** Enumerate exact active ID set (excluding `[REMOVED]`); verify every required ID appears `>= 1` time with concrete evidence (`file + symbol + line range` or textual/contract proof) and `OK`/`FAIL` verdict, and `<= 1` time (zero duplicates, invented, dangling, or `[REMOVED]` IDs counted `OK`).
 - **5-state `static-check --json` rules:**
   - `PASS` (`0`): proceed.

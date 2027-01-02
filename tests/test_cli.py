@@ -308,22 +308,26 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
                     self.assertTrue(saved.replace("$ARGUMENTS", payload).endswith(payload + "\n"))
 
     def test_installed_skills_explain_empty_handoffs(self) -> None:
-        """! @brief Check the literal empty report example in every installed role.
-        @satisfies PRM-115, PRM-119, PRM-120, PRM-123, PRM-124, PRM-127, PRM-137
+        """! @brief Check executive and aggregate empty report examples in every installed role.
+        @satisfies PRM-106, PRM-115, PRM-119, PRM-120, PRM-123, PRM-124, PRM-127, PRM-137, PRM-403
         """
-        example = (
+        executive_example = (
             "~~~~markdown\nNo further action is required.\n\n"
             "~~~NEXT_WORKFLOW\n~~~\n\nSTATUS_OK\n~~~~"
+        )
+        aggregate_example = (
+            "~~~~markdown\nNo further action is required.\n\nSTATUS_OK\n~~~~"
         )
         for parts in EXPECTED_SKILL_ROOTS.values():
             for prompt in EXPECTED_PROMPTS:
                 path = self.HOME.joinpath(*parts, f"req-{prompt}", "SKILL.md")
                 saved = path.read_text(encoding="utf-8")
-                self.assertEqual(saved.count(example), 1, str(path))
+                self.assertEqual(saved.count(executive_example), 1, str(path))
+                self.assertEqual(saved.count(aggregate_example), 1, str(path))
                 if prompt == "orchestrate":
                     report = saved.split("**Present aggregate report**")[-1]
                     self.assertIn("§6", report)
-                    self.assertIn("before the block", report)
+                    self.assertIn("omit the `~~~NEXT_WORKFLOW` block", report)
 
     def test_skill_front_matter_structure(self) -> None:
         """SRS-368/SRS-389: SKILL.md has name and description, never model/tools."""

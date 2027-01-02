@@ -173,15 +173,22 @@ def _parse_next_workflow_entries(
     return tuple(entries)
 
 
-def parse_handoff_report(report_text: str) -> ParsedReport:
+def parse_handoff_report(
+    report_text: str, *, aggregate: bool = False
+) -> ParsedReport:
     """!
-    @brief Parse an executive report's unfenced `Next Workflow` block and final status.
+    @brief Parse a report's unfenced `Next Workflow` section and final status.
     @details Scans line-by-line tracking Markdown fence state (both backtick and tilde
       fences) so examples embedded inside fenced code blocks cannot spoof headings,
       `~~~NEXT_WORKFLOW` blocks, or terminal `STATUS_OK`/`STATUS_ERROR` lines.
+      Executive reports (`aggregate=False`) require exactly one `~~~NEXT_WORKFLOW`
+      block (empty when no follow-ups remain). Final `req-orchestrate` aggregate
+      reports (`aggregate=True`) MUST omit empty `~~~NEXT_WORKFLOW` blocks and emit
+      the block only when unresolved or blocked follow-up entries remain.
     @param report_text {str} Complete recorded report text.
+    @param aggregate {bool} Validate final `req-orchestrate` aggregate-report rules.
     @return {ParsedReport} Structured parse result with status, entries, and errors.
-    @satisfies PRM-124, PRM-125, PRM-127, PRM-128, PRM-171
+    @satisfies PRM-119, PRM-120, PRM-124, PRM-125, PRM-127, PRM-128, PRM-171, PRM-403
     """
     lines = report_text.splitlines()
     errors: list[str] = []
@@ -253,13 +260,19 @@ def parse_handoff_report(report_text: str) -> ParsedReport:
         errors.append("DUPLICATE_NEXT_WORKFLOW_HEADING")
 
     if len(handoff_blocks) == 0:
-        errors.append("MISSING_NEXT_WORKFLOW_BLOCK")
+        if not aggregate:
+            errors.append("MISSING_NEXT_WORKFLOW_BLOCK")
     elif len(handoff_blocks) > 1:
         errors.append("DUPLICATE_NEXT_WORKFLOW_BLOCK")
 
     entries: tuple[HandoffEntry, ...] = ()
     if len(handoff_blocks) == 1:
         entries = _parse_next_workflow_entries(handoff_blocks[0], errors)
+        if aggregate and not entries and not any(
+            err.startswith(("MALFORMED_ENTRY_START:", "UNKNOWN_SKILL:"))
+            for err in errors
+        ):
+            errors.append("EMPTY_AGGREGATE_NEXT_WORKFLOW_BLOCK")
 
     status: str | None = None
     non_empty_all = [(i, ln.strip()) for i, ln in enumerate(lines) if ln.strip()]
@@ -440,6 +453,60 @@ class TestHandoffParserAndTraceGrader(unittest.TestCase):
         self.assertIn("UNCLOSED_FENCE", joined.errors)
         self.assertIn("STATUS_LINE_FENCED", joined.errors)
         self.assertIsNone(joined.status)
+
+    def test_aggregate_report_omits_empty_next_workflow_block(self) -> None:
+        """! @brief Aggregate reports omit empty fences and keep non-empty blocks.
+        @satisfies PRM-105, PRM-106, PRM-119, PRM-120, PRM-124, PRM-127, PRM-128,
+          PRM-171, PRM-403
+        """
+        heading = "## **Next Workflow**\n\n"
+        ok_agg = parse_handoff_report(
+            heading + "Nessuna ulteriore azione e richiesta.\n\nSTATUS_OK\n",
+            aggregate=True,
+        )
+        self.assertTrue(ok_agg.ok, ok_agg.errors)
+        self.assertEqual(ok_agg.entries, ())
+        self.assertEqual(ok_agg.status, "STATUS_OK")
+
+        blocked_no_entries = parse_handoff_report(
+            heading + "Work blocked on missing prerequisite docs.\n\nSTATUS_ERROR\n",
+            aggregate=True,
+        )
+        self.assertTrue(blocked_no_entries.ok, blocked_no_entries.errors)
+        self.assertEqual(blocked_no_entries.entries, ())
+        self.assertEqual(blocked_no_entries.status, "STATUS_ERROR")
+
+        blocked_with_entries = parse_handoff_report(
+            heading
+            + "Unresolved tasks remain after budget cap:\n\n"
+            + "~~~NEXT_WORKFLOW\n"
+            + "req-check\n"
+            + "Run full compliance audit.\n"
+            + "~~~\n\n"
+            + "STATUS_ERROR\n",
+            aggregate=True,
+        )
+        self.assertTrue(blocked_with_entries.ok, blocked_with_entries.errors)
+        self.assertEqual(len(blocked_with_entries.entries), 1)
+        self.assertEqual(blocked_with_entries.entries[0].skill, "req-check")
+        self.assertEqual(blocked_with_entries.status, "STATUS_ERROR")
+
+        empty_fence_agg = parse_handoff_report(
+            heading
+            + "No further action is required.\n\n"
+            + "~~~NEXT_WORKFLOW\n~~~\n\n"
+            + "STATUS_OK\n",
+            aggregate=True,
+        )
+        self.assertFalse(empty_fence_agg.ok)
+        self.assertIn("EMPTY_AGGREGATE_NEXT_WORKFLOW_BLOCK", empty_fence_agg.errors)
+
+        missing_fence_exec = parse_handoff_report(
+            heading + "No further action is required.\n\nSTATUS_OK\n",
+            aggregate=False,
+        )
+        self.assertFalse(missing_fence_exec.ok)
+        self.assertIn("MISSING_NEXT_WORKFLOW_BLOCK", missing_fence_exec.errors)
 
     def test_happy_recorded_chain_analyze_fix_check(self) -> None:
         """!

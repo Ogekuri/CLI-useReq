@@ -739,6 +739,7 @@ class TestPromptsContract(unittest.TestCase):
             "commit_owned_by_host",
             "merge_owned_by_host",
             "8-dispatch cap",
+            "omit the `~~~NEXT_WORKFLOW` block",
         ):
             self.assertIn(term, orch, f"orchestrate.md missing {term!r}")
 
