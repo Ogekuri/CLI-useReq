@@ -11,11 +11,12 @@ metadata:
 
 ## Activation Gate & Pre-Flight
 - **Orchestration gate**: run ONLY on delegation from `req-orchestrate`. Redirect direct user calls unchanged to `req-orchestrate` (emit `ERROR: Executive skill requires orchestration!` only if `req-orchestrate` is unavailable).
-- **Mode B inline rule**: under Mode B inline delegation, skip ONLY this section and `$ARGUMENTS`; MUST always observe `## Role Invariants & Policies` and `## Steps`.
-- **Pre-Flight**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` §1 by resolving `{{ORIG_PRJ_BASE}}`, running `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`, enforcing the §1 Protocol `"1"` compatibility gate, and binding `{{ORIG_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}`.
+- **Mode B inline rule**: under Mode B inline delegation, skip ONLY this section and the final argument slot; MUST always observe `## Role Invariants & Policies` and `## Steps`.
+- **Pre-Flight**: follow the embedded execution protocol §1 by resolving `{{ORIG_PRJ_BASE}}`, running `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`, enforcing the §1 Protocol `"1"` compatibility gate, and binding `{{ORIG_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}`.
 
 ## Role Invariants & Policies
-- **Shared rules**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§2 linear single-command bullets, removed global `--base` vs valid `srs-diff --base <REF>`, repeatable `--include-file <PATH>`, search order; §3 progressive loading & Markdown-only rules; §6 5-point inline handoff checklist & English protocol lock). Prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
+- Read and apply the complete embedded execution protocol below before acting. Use `%%TEMPLATE_PATH%%` as the fallback authoring template directory only.
+- **Shared rules**: follow the embedded execution protocol (§2 linear single-command bullets, removed global `--base` vs valid `srs-diff --base <REF>`, repeatable `--include-file <PATH>`, search order; §3 progressive loading & Markdown-only rules; §6 5-point inline handoff checklist & English protocol lock). Prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
 - **Doc contract**: Required inputs: `REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`. Creatable targets: none.
 - **Strictly read-only**: zero file/test edits, zero worktrees, zero staging/commits, zero changes to `~/.config/cli-usereq` or `.usereq.conf`. Allowed git commands: `git -C {{ORIG_GIT_BASE}}` `status`, `diff`, `ls-files`, `grep --`, `rev-parse`, `branch --show-current`, `log`.
 - **Single-directory layout**: ALL source code resides ONLY inside single directory `src/` (organized optimally or as user-requested in subfolders of `src/`; no other top-level or multi-folder source directories); canonical docs live in `usereq/docs/` and tests in `tests/`.
@@ -47,7 +48,7 @@ metadata:
      - Explicitly requested doc-only work -> `req-readme`, `req-workflow`, `req-references`, `req-flowchart`, `req-write`, `req-create`, `req-recreate`, `req-renumber`
    - Each follow-up requiring input gets a self-contained request (objective, REQ IDs, file/line evidence, constraints, acceptance criteria, unknowns).
 4. **Present read-only report**
-   - Follow `Execution_Protocol_Common.md` §6 (5-point inline handoff checklist, English headings/tokens `## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**` including `content_hash`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `req-<name>`, `STATUS_OK` / `STATUS_ERROR`; prose in `[User's Request]` language).
+   - Follow the embedded execution protocol §6 (5-point inline handoff checklist, English headings/tokens `## **Summary**`, `## **Outcome**`, Deltas, `## **Evidence**` including `content_hash`, `## **Assumptions**`, `## **Next Workflow**`, `~~~NEXT_WORKFLOW`, `req-<name>`, `STATUS_OK` / `STATUS_ERROR`; prose in `[User's Request]` language).
    - Emit `STATUS_OK` on the final line when read-only analysis completes normally (including zero repo changes and Out-of-Scope Recommendations); emit `STATUS_ERROR` only on failure or Blocked Pending Work.
 
 <h2 id="users-request">User's Request</h2>

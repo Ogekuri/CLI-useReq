@@ -3,7 +3,7 @@
 @brief Stdlib-only distribution archive inventory and bundled-resource parity verifier.
 @details Verifies that a distribution directory contains exactly one wheel (`*.whl`) and
   one source distribution (`*.tar.gz`) matching the expected project version, and that
-  both archives contain the exact canonical inventory of 18 prompts, 5 templates, and
+  both archives contain the exact canonical inventory of 18 prompts, 4 templates, 1 protocol, and
   `prompts-version.txt` with byte-for-byte SHA-256 parity against
   `<source-root>/src/usereq/resources/`. Uses Python standard library modules only with
   zero relative imports so it executes cleanly both as `python3 -m usereq.archive_check`
@@ -54,11 +54,13 @@ CANONICAL_PROMPT_FILES: tuple[str, ...] = (
 CANONICAL_TEMPLATE_FILES: tuple[str, ...] = (
     "Agentic_Text_Authoring_Guidance.md",
     "Document_Source_Code_in_Doxygen_Style.md",
-    "Execution_Protocol_Common.md",
     "HDT_Test_Authoring_Guide.md",
     "Requirements_Template.md",
 )
-"""! @brief Canonical set of 5 template Markdown files required under `resources/templates/`."""
+"""! @brief Canonical set of 4 template Markdown files required under `resources/templates/`."""
+
+CANONICAL_PROTOCOL_FILES: tuple[str, ...] = ("Execution_Protocol_Common.md",)
+"""! @brief Single embedded contract under `resources/protocols/`. @satisfies SRS-828, SRS-829"""
 
 CANONICAL_SKILL_NAMES: frozenset[str] = frozenset(
     f"req-{filename[:-3]}" for filename in CANONICAL_PROMPT_FILES
@@ -159,7 +161,7 @@ def _collect_source_resources(
     """!
     @brief Collect expected SHA-256 digests for all canonical resources in the source tree.
     @details Validates exact non-symlink regular file inventory for the 18 canonical
-      prompts, 5 canonical templates, and `prompts-version.txt` under
+      prompts, 4 canonical templates, one protocol, and `prompts-version.txt` under
       `<source_root>/src/usereq/resources/`. Complexity: O(R) over resource bytes.
       Side effects: read-only filesystem reads.
     @param source_root {Path} Repository root directory.
@@ -189,6 +191,7 @@ def _collect_source_resources(
     dir_specs = (
         ("prompts", CANONICAL_PROMPT_FILES),
         ("templates", CANONICAL_TEMPLATE_FILES),
+        ("protocols", CANONICAL_PROTOCOL_FILES),
     )
     for subdir_name, expected_names in dir_specs:
         subdir = resources_root / subdir_name
@@ -345,14 +348,14 @@ def _verify_archive_resource_map(
 
 def _is_tracked_resource_subpath(rel_resource: str) -> bool:
     """!
-    @brief Check whether a resource-relative path falls under prompts/, templates/, or prompts-version.txt.
+    @brief Check whether a resource-relative path falls under prompts/, templates/, protocols/, or prompts-version.txt.
     @param rel_resource {str} Path relative to `usereq/resources/`.
     @return {bool} True if the path belongs to the verified resource inventory.
     @satisfies SRS-829
     """
     if rel_resource == PROMPTS_VERSION_FILENAME:
         return True
-    if rel_resource.startswith(("prompts/", "templates/")):
+    if rel_resource.startswith(("prompts/", "templates/", "protocols/")):
         basename = rel_resource.rsplit("/", 1)[-1]
         return not (basename in ("__init__.py", "") or "/__pycache__/" in rel_resource)
     return False
@@ -498,7 +501,7 @@ def verify_distribution_archives(
       matching `expected_version` (explicit `--version` or `[project].version` from
       `<source_root>/pyproject.toml`), rejects stale, duplicate, missing, or wrong-version
       archives, and verifies exact inventory and SHA-256 parity of all 18 canonical prompts,
-      5 canonical templates, and `prompts-version.txt` inside both archives against
+      4 canonical templates, one protocol, and `prompts-version.txt` inside both archives against
       `<source_root>/src/usereq/resources/`. Complexity: O(M) over archive and resource bytes.
       Side effects: strictly read-only filesystem reads.
     @param dist_dir {Path} Directory containing the built distribution archives.
@@ -670,7 +673,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         prog="archive_check",
         description=(
             "Verify exact wheel/sdist archive inventory, version match, and SHA-256 "
-            "parity of bundled prompts, templates, and prompts-version.txt."
+            "parity of bundled prompts, templates, protocols, and prompts-version.txt."
         ),
     )
     parser.add_argument(

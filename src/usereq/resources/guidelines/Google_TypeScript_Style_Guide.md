@@ -1,6 +1,6 @@
 # TypeScript Style Guide (LLM-Native)
 
-**Version:** 0.86.0
+**Version:** 0.86.1
 
 ## 1. Scope & Precedence
 - Authoritative TypeScript/JavaScript coding standard for LLM coding agents (distilled from Google TypeScript Style Guide). Uses RFC 2119 semantics (`MUST`/`SHOULD`/`MAY`).

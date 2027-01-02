@@ -45,6 +45,7 @@ packages = [
   "usereq.resources",
   "usereq.resources.guidelines",
   "usereq.resources.prompts",
+  "usereq.resources.protocols",
   "usereq.resources.templates",
 ]
 package-dir = {"" = "src"}
@@ -54,6 +55,7 @@ include-package-data = true
 usereq = [
   "resources/guidelines/*",
   "resources/prompts/*",
+  "resources/protocols/*",
   "resources/templates/*",
   "resources/prompts-version.txt",
   "resources/static-check-default-config.json",

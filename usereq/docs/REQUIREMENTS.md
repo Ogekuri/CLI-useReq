@@ -28,7 +28,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 
 ### 1.2 Project Scope
 - Primary interface: CLI (`req`, `usereq`, `cli-usereq`).
-- Functional domains: user-level CLI resource generation, first-party bundled prompt and template catalog maintenance (`src/usereq/resources/prompts/` with 18 prompts and `src/usereq/resources/templates/` with 5 templates, maintained directly inside `CLI-useReq` without external update dependencies), user-global and project-local configuration persistence, GAlias-compatible release management and versioning (`ver`, `chver`, `release`), source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
+- Functional domains: user-level CLI resource generation, first-party bundled prompt, protocol and template catalog maintenance (`src/usereq/resources/prompts/` with 18 prompts, `src/usereq/resources/templates/` with 4 authoring templates and `src/usereq/resources/protocols/` with one execution protocol, maintained directly inside `CLI-useReq` without external update dependencies), user-global and project-local configuration persistence, GAlias-compatible release management and versioning (`ver`, `chver`, `release`), source analysis, token counting, compression, construct extraction, Doxygen field extraction, and git worktree management.
 - Out-of-scope for this SRS rewrite: source-code modification.
 
 ### 1.3 Components and Dependencies
@@ -68,6 +68,7 @@ useReq is a text-based CLI that initializes and updates repository resources for
 │   └── resources/
 │       ├── guidelines/
 │       ├── prompts/
+│       ├── protocols/
 │       ├── templates/
 │       ├── prompts-version.txt
 │       └── static-check-default-config.json
@@ -285,12 +286,12 @@ No explicit performance optimizations identified.
 - **SRS-384**: MUST install provider `antigravity` skills to `~/.gemini/config/skills`.
 - **SRS-385**: MUST install provider `opencode` skills to `~/.config/opencode/skills`.
 - **SRS-386**: MUST install provider `pi` skills to `~/.pi/agent/skills`.
-- **SRS-095**: MUST generate `SKILL.md` for each enabled provider skill subdirectory using prompt body substituted with only `%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, and `%%ARGS%%` tokens and provider-resolved YAML front matter.
+- **SRS-095**: MUST generate each enabled provider’s `SKILL.md` with provider-resolved YAML, the prompt body and the complete shared protocol exactly once inside `## Role Invariants & Policies` before `## Steps`.
 - **SRS-368**: MUST set `SKILL.md` YAML `name` to `req-<prompt_name>` and `description` to the YAML-escaped output of `extract_skill_description(prompt_frontmatter)`.
 - **SRS-389**: MUST NOT emit `model`, `tools`, or `allowed-tools` fields in generated skill artifacts.
 - **SRS-402**: MUST render the `%%GUIDELINES_PATH%%` substitution as the home-relative `~/`-prefixed GUIDELINES_DIR path ending with `/`.
 - **SRS-403**: MUST render the `%%GUIDELINES_FILES%%` substitution as a comma-separated list of home-relative `~/`-prefixed guideline file paths.
-- **SRS-498**: MUST render the `%%TEMPLATE_PATH%%` substitution as the home-relative `~/`-prefixed packaged `resources/templates` directory path of the running installation, ending with `/`.
+- **SRS-498**: MUST substitute `%%TEMPLATE_PATH%%` with the lexical home-relative packaged `resources/templates` path without a trailing slash so joining a filename yields one separator.
 - **SRS-500**: MUST treat `%%DOC_PATH%%` substitution as a removed legacy behavior and keep it unsupported without substituting `%%DOC_PATH%%` tokens.
 - **SRS-501**: MUST treat `%%SRC_PATHS%%` substitution as a removed legacy behavior and keep it unsupported without substituting `%%SRC_PATHS%%` tokens.
 - **SRS-502**: MUST treat `%%TEST_PATH%%` substitution as a removed legacy behavior and keep it unsupported without substituting `%%TEST_PATH%%` tokens.
@@ -338,7 +339,7 @@ No explicit performance optimizations identified.
 - **SRS-572**: The release workflow MUST consume release assets exclusively from tagged commit `dist/`, verify archive parity via stdlib-only `src/usereq/archive_check.py` when artifacts exist, and MUST NOT run `uv`, build, or pytest.
 
 ### 3.5.1 Package Distribution and Resource Inclusion
-- **SRS-272**: MUST implement the following behavior: The `[tool.setuptools.package-data]` section in `pyproject.toml` MUST enumerate only `resources/guidelines/*`, `resources/prompts/*`, `resources/templates/*`, `resources/prompts-version.txt`, and `resources/static-check-default-config.json`.
+- **SRS-272**: The `[tool.setuptools.package-data]` section MUST enumerate only `resources/guidelines/*`, `resources/prompts/*`, `resources/protocols/*`, `resources/templates/*`, `resources/prompts-version.txt`, and `resources/static-check-default-config.json`.
 - **SRS-273**: MUST implement the following behavior: The `[tool.setuptools.package-data]` section in `pyproject.toml` MUST NOT list glob patterns that reference non-existent directories under `src/usereq/resources/`.
 - **SRS-274**: MUST implement the following behavior: The built distribution (sdist and wheel) MUST include every file under `src/usereq/resources/`, ensuring congruent behavior between local development execution, `uv`-installed package execution, and `uvx` live execution.
 - **SRS-435**: MUST implement the following behavior: `pyproject.toml` `[project].name` MUST be `cli-usereq`, matching the registered PyPI trusted-publisher project name for repository `Ogekuri/CLI-useReq` and workflow `release-pypi.yml`.
@@ -739,18 +740,18 @@ No explicit performance optimizations identified.
 - **SRS-817**: `workflow-state --prj-base PRJ_BASE [--json]` MUST run read-only using NUL-delimited Git porcelain and HEAD probes, reporting `schema_version` `1`, `prj_base`, `git_base`, `rel_prj_path`, `branch`, `head_commit`, `is_clean`, `content_hash`, and sorted project-relative `staged`, `unstaged`, `untracked`, `deleted`, `renamed`.
 - **SRS-818**: `workflow-state` MUST compute `content_hash` as deterministic length/NUL-framed SHA-256 over sorted project-relative paths and working-tree bytes of all non-ignored contained files under `--prj-base`, including Markdown docs and dirty edits.
 - **SRS-819**: `context --json` MUST include `cli_version`, normalized `prompts_version` from bundled `prompts-version.txt` (fallback `"unknown"`), and `workflow_protocols` (`["1"]`) without mutating disk or bundled resources.
-- **SRS-820**: Offline zero-write `catalog-check --source DIR [--tag TAG] [--json]` (no `--prj-base`) MUST validate 18 canonical prompts and 5 templates as non-symlink files, valid YAML frontmatter, uniform version matching `--tag`, single trailing `%%ARGS%%`, and canonical tokens.
-- **SRS-821**: `catalog-check` MUST dry-render every prompt in memory across all supported providers, verify `name` `req-<stem>`, zero `%%...%%`, and preserved `$ARGUMENTS`/`{{...}}`, and emit `schema_version` `1` JSON with sorted SHA-256 `manifest`, `ok`, `errors`, and `warnings` (exit `0`/`1`).
+- **SRS-820**: Offline zero-write `catalog-check --source DIR [--tag TAG] [--json]` MUST validate 18 canonical prompts, four authoring templates and one protocol as regular non-symlink UTF-8 files, checking prompt YAML, tokens and uniform version against any supplied tag.
+- **SRS-821**: `catalog-check` MUST use the installation renderer for every provider, checking `req-<stem>`, intact placeholders, resolved tokens and one trailing `$ARGUMENTS`, emitting schema_version 1 JSON with sorted SHA-256 manifest, ok, errors, warnings (exit 0/1).
 
 ### 7.5 Hardened Skill Installer and Distribution Archive Verification
 - **SRS-822**: `install` and `uninstall` MUST track managed skills per provider in sibling `installed-skills.json` using atomic temp-fsync-replace writes, refusing symlink destinations and never mutating `config.json` or `.usereq.conf`.
 - **SRS-823**: Skill pruning and `uninstall` MUST treat a directory as managed only when recorded in `installed-skills.json` or matching a canonical 18-skill regular non-symlink `SKILL.md` with matching `name` and `cli-usereq` compatibility.
-- **SRS-824**: `install` MUST validate and render every discovered prompt in memory before touching disk, aborting with zero files written on any render, template, symlink, or unmanaged-directory collision failure.
-- **SRS-825**: `check` MUST apply precedence `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE` (verifying prompt-referenced templates as regular non-symlink files), then `CONTENT MISMATCH` (comparing installed `SKILL.md` SHA-256 against rendered expected bytes).
+- **SRS-824**: `install` MUST validate and render every discovered prompt before any write, rejecting malformed composition, incompatible protocol or prompt versions, missing static or runtime template references, symlinks and unmanaged directory collisions.
+- **SRS-825**: `check` MUST reject invalid protocol composition and compare installed bytes against the installation renderer with precedence `MISSING`, `VERSION MISMATCH`, `MISSING TEMPLATE` (static or runtime non-symlink regular files), then `CONTENT MISMATCH` (SHA-256).
 - **SRS-826**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
 - **SRS-827**: [REMOVED] External prompt updater `scripts/prompts-update.sh` removed.
-- **SRS-828**: `src/usereq/archive_check.py` MUST use Python standard library only without relative imports, execute via both `python3 -m usereq.archive_check` and bare `python3 src/usereq/archive_check.py`, and export shared canonical prompt and template file lists.
-- **SRS-829**: `archive_check` MUST accept `--dist-dir DIR --source-root ROOT [--version VER] [--json]`, enforce exactly one matching wheel and sdist, and verify exact inventory and SHA-256 parity for all 18 prompts, 5 templates, and `prompts-version.txt`.
+- **SRS-828**: `src/usereq/archive_check.py` MUST use only the standard library, run as both module and standalone script, and export the shared canonical prompt, template and protocol inventories.
+- **SRS-829**: `archive_check --dist-dir DIR --source-root ROOT [--version VER] [--json]` MUST verify exact inventory and SHA-256 parity for 18 prompts, four templates, one protocol and `prompts-version.txt` in exactly one matching wheel and sdist.
 - **SRS-830**: MUST include unit tests covering hardened skill installation/manifest/unmanaged preservation and `archive_check` parity and wiring across `pre-release-check.sh`, `build.sh`, and `release-pypi.yml`.
 
 ### 7.6 Verilog and SystemVerilog Language Support
@@ -784,10 +785,13 @@ No explicit performance optimizations identified.
 - **SRS-855**: MUST package the LLM-native, Doxygen-compatible `src/usereq/resources/guidelines/VHDL_Style_Guide.md` and map the `vhdl` language key to it in `context --json`.
 - **SRS-856**: MUST include unit tests covering 23 languages, 37 default checkers, `VHDL_Style_Guide.md` packaging/mapping, VHDL parsing/Doxygen/`@satisfies`/compression/`references`/`srs-renumber`, `find_constructs` VHDL fixtures, and `ghdl` execution without workspace pollution.
 
+### 7.9 Skill Composition
+- **SRS-857**: `install`, `check` and `catalog-check` MUST reject incomplete prompt inventories, duplicate YAML keys, malformed workflows, missing, duplicate, truncated or incompatible protocols, external protocol dependencies, illegal tokens and duplicate argument slots before any skill write.
+
 ## 8. Bundled Prompt and Template Catalog Requirements
 
 ### 8.1 Catalog Scope, Inventory, and Authoring Constraints
-The seventeen workflow prompts below under `src/usereq/resources/prompts/` are executive skills; `orchestrate.md` is their parent skill, and the five templates under `src/usereq/resources/templates/` provide shared authoring and execution contracts.
+The seventeen workflow prompts below under `src/usereq/resources/prompts/` are executive skills. `orchestrate.md` is their parent skill. The four templates provide authoring guidance and the protocol supplies the shared execution rules embedded into each installed skill. References below to `Execution_Protocol_Common.md` identify embedded sections. Agents apply those sections directly without reading a separate file.
 
 | Category | Path | Intended Function |
 | --- | --- | --- |
@@ -811,7 +815,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 | Prompt | `src/usereq/resources/prompts/write.md` | Draft SRS from user-request text. |
 | Template | `src/usereq/resources/templates/Agentic_Text_Authoring_Guidance.md` | Agentic instruction generation, review, and update guidance. |
 | Template | `src/usereq/resources/templates/Document_Source_Code_in_Doxygen_Style.md` | Mandatory source-code documentation guideline. |
-| Template | `src/usereq/resources/templates/Execution_Protocol_Common.md` | Canonical shared execution protocol for pre-flight, CLI contracts, stateless worktree lifecycle, WORKFLOW.md schema, and English protocol lock. |
+| Protocol | `src/usereq/resources/protocols/Execution_Protocol_Common.md` | Canonical shared execution protocol for pre-flight, CLI contracts, stateless worktree lifecycle, WORKFLOW.md schema, and English protocol lock. |
 | Template | `src/usereq/resources/templates/HDT_Test_Authoring_Guide.md` | Mandatory unit-test authoring guideline. |
 | Template | `src/usereq/resources/templates/Requirements_Template.md` | Mandatory SRS authoring guideline. |
 
@@ -820,7 +824,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-003**: MUST maintain template artifacts in `src/usereq/resources/templates/` as mandatory authoring guides and keep template taxonomy aligned with prompt-level Doxygen coverage directives.
 - **PRM-004**: MUST define each prompt with a single primary workflow intent and deterministic output objective.
 - **PRM-005**: MUST preserve the process order Requirements -> Design -> Implementation -> Verification when editing prompt instructions.
-- **PRM-006**: MUST organize artifacts into dedicated prompt and template with explicit responsibilities.
+- **PRM-006**: MUST separate the prompt, execution protocol and authoring template resources by responsibility.
 - **PRM-007**: MUST standardize repeated operational instructions, including Git-state checks and completion or error messages, using identical wording across prompts and forbidding bell-control output suffixes, except prompt-name specialization.
 - **PRM-008**: MUST implement text-first interaction semantics and MUST NOT require GUI-specific behavior.
 - **PRM-009**: MUST preserve installation tokens (`%%ARGS%%`, `%%TEMPLATE_PATH%%`) with zero frontmatter tokens, use literal `usereq/docs`, `src`, and `tests` under `{{ORIG_PRJ_BASE}}`/`{{WT_PRJ_BASE}}`, and bind runtime keywords (`{{ORIG_GIT_BASE}}`, `{{WT_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, `{{SOURCE_FILE_COUNT}}`, `{{WORKTREE_NAME}}`) without directory placeholders.
@@ -846,9 +850,9 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-027**: MUST NOT contain typo and grammar errors, except fenced code blocks, inline-code spans, literal error strings, placeholders, and command snippets.
 - **PRM-028**: MUST enforce stateless CLI and worktree rules in `Execution_Protocol_Common.md`: prefix runnable `cli-usereq` calls with `USEREQ_NO_UPDATE_CHECK=1`, emit single-command bullets, bind `wt_git_base`/`wt_prj_base` from `git-wt-create --json`, check `workflow-state --json` pre-staging and pre-merge, and delete worktrees only when locally created and not host-owned.
 - **PRM-029**: MUST require prompt instructions that generate shell commands to emit only linear commands compatible with restrictive filtering systems.
-- **PRM-030**: MUST factor shared operational protocol into `src/usereq/resources/templates/Execution_Protocol_Common.md` and treat token budgets (`<= 2500` for `orchestrate.md`, `800–1850` per executive) as indicative guidance rather than hard compression caps hurting limited-reasoning 1M-context LLMs.
+- **PRM-030**: MUST prioritize deterministic workflow execution for large-context models and preserve every applicable rule, guard and failure path regardless of token budget.
 - **PRM-031**: MUST optimize prompts and templates for LLM-agent execution and MUST omit ornamental `## Professional Personas` sections across all prompts while aligning LLM-instruction authoring with `src/usereq/resources/templates/Agentic_Text_Authoring_Guidance.md`.
-- **PRM-032**: MUST use consistent canonical instruction phrasing and shared references to `Execution_Protocol_Common.md` across prompts, explicitly permitting concise local repetition of decisive pre-write guards inside `## Steps` and workflow-specific literals.
+- **PRM-032**: MUST refer to the embedded protocol by section inside each prompt, retaining decisive local guards and workflow-specific literals without external protocol references.
 - **PRM-033**: MUST avoid unnecessary verbosity while retaining canonical executable literals, linear single-command bullets without jammed `+` or compound `;` CLI sequences, local pre-write guard recaps, and compact `PASS`/`STOP` decision examples.
 - **PRM-034**: MUST reject unauthorized chain interrupts, delete worktrees via `git-wt-delete` only when `created_worktree_here == true` and `cleanup_owned_by_host == false` (never `git restore .`, `git checkout .`, or `git clean -fd`), and run `merge --abort` on conflicts before `STATUS_ERROR`.
 - **PRM-035**: MUST reject new hallucination-risk instructions, requiring evidence-backed claims, explicit candidate marking for uncertain links, and pausing to ask on material product/behavioral ambiguity instead of fabricating normative SRS rules.
@@ -869,7 +873,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-050**: MUST retain current, project-bound canonical document context throughout the workflow, retrieving only the information required by the active analysis.
 - **PRM-051**: MUST classify `[User's Request]` before running `trace --summary --json` or `srs-lint --json`, exempting source-free `req-write` from both even when `REQUIREMENTS.md` exists, and forbidding `WORKFLOW.md`/`REFERENCES.md` preloads in `references` and `renumber`.
 - **PRM-052**: MUST reuse injected canonical documents as loaded only when their repository, worktree, project-area, path, and revision provenance match the active binding.
-- **PRM-053**: MUST define shared iteration and context economy rules canonically in `src/usereq/resources/templates/Execution_Protocol_Common.md` and reference them from every prompt under `src/usereq/resources/prompts/`.
+- **PRM-053**: MUST define shared iteration and context economy rules once in `src/usereq/resources/protocols/Execution_Protocol_Common.md` and embed them into every skill.
 - **PRM-054**: MUST require planning every Step for minimum iterations, batching independent operations into one response, and dispatching parallel tool calls when no dependency forces sequencing.
 - **PRM-055**: MUST reuse previously loaded file evidence only for matching repository, worktree, project-area, path, and revision identity, refreshing stale or unverified evidence before use.
 - **PRM-056**: MUST forbid restating requirement text, prior tool output, or unchanged file contents, requiring citation by file path, symbol, and line range with minimal changed snippets.
@@ -925,7 +929,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-106**: MUST emit full §6 reports for completions, canonical no-change outcomes (`No changes to commit.` or `All requirements are already covered. No changes needed.` with empty `~~~NEXT_WORKFLOW` and `STATUS_OK`), and failures while preserving pending tasks.
 - **PRM-107**: MUST require `change.md`, `fix.md`, `new.md`, and `refactor.md` to verify a completed, current read-only `req-analyze` receipt bound to `workflow-state --json` `content_hash` before performing mutations.
 - **PRM-108**: MUST define `%%TEMPLATE_PATH%%` (no trailing slash) as the installation-supplied template-directory fallback token alongside dynamic `templates_dir` from `context --json`.
-- **PRM-109**: MUST reference `Execution_Protocol_Common.md`, `Agentic_Text_Authoring_Guidance.md`, `Document_Source_Code_in_Doxygen_Style.md`, `HDT_Test_Authoring_Guide.md`, and `Requirements_Template.md` with single-slash paths (`%%TEMPLATE_PATH%%/<filename>` or `{{TEMPLATE_PATH}}/<filename>`).
+- **PRM-109**: MUST reference authoring templates with single-slash paths (`%%TEMPLATE_PATH%%/<filename>` or `{{TEMPLATE_PATH}}/<filename>`) and MUST NOT reference an external execution protocol from installed skills.
 - **PRM-110**: MUST instruct the LLM agent to use `{{TEMPLATE_PATH}}/HDT_Test_Authoring_Guide.md` for unit-test authoring exclusively in code-mutating prompts (`change`, `new`, `fix`, `cover`, `implement`, `refactor`) and MUST NOT require test authoring in read-only prompts (`analyze`, `check`).
 - **PRM-111**: MUST maintain `src/usereq/resources/templates/Agentic_Text_Authoring_Guidance.md` as the authoring reference for LLM-consumed instructions including Agent Skills frontmatter portability (`compatibility` string `<= 500` chars, custom keys under `metadata:`).
 - **PRM-112**: MUST keep `src/usereq/resources/prompts/*.md` free of ornamental `## Professional Personas` blocks while preserving observable task rules and acceptance criteria.
@@ -971,21 +975,21 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-152**: MUST require PRM-150 to explicitly prohibit altering configuration to make `static-check` pass, including disabling checkers or excluding files/directories.
 - **PRM-153**: MUST require every prompt `description` to gate project workflow activation on detecting `.usereq.conf` in the selected project directory, independently for each target of parent-folder coordination.
 - **PRM-154**: MUST require pre-flight `{{ORIG_PRJ_BASE}}` resolution to detect `.usereq.conf` inside the resolved directory and treat its absence as an unresolved binding under PRM-048.
-- **PRM-155**: MUST provide `src/usereq/resources/templates/Execution_Protocol_Common.md` as the single canonical shared contract for Pre-Flight, CLI rules, linear single-command bullets, progressive loading, stateless worktree lifecycle, Markdown-only / zero-source handling, `WORKFLOW.md` schema, Mode B separation, and English protocol lock.
+- **PRM-155**: MUST maintain `src/usereq/resources/protocols/Execution_Protocol_Common.md` as the sole source of pre-flight, CLI, progressive loading, worktree lifecycle, Markdown-only, workflow schema, delegation, reporting and compatibility rules, subordinate to stricter role restrictions.
 - **PRM-156**: MUST load guidelines selectively from `{{GUIDELINES_DIR}}` (`RFC2119.md` for SRS edits plus style guides matching `{{LANGUAGES}}` from `context --json`) and MUST NOT dump `%%GUIDELINES_FILES%%` indiscriminately.
 - **PRM-157**: MUST enforce per-workflow unit-test permissions (`change` updates Delta-conflicting tests; `new`/`cover`/`implement` add tests; `fix` MAY add reproducers; `refactor` allows mechanical path edits only; `check`/`analyze` are read-only) and record `N/A` when `source_file_count == 0` without tests.
 - **PRM-158**: MUST explicitly include `REFERENCES.md` (when created or modified) in targeted `git add` instructions across all six code-mutating prompts (`change`, `new`, `fix`, `cover`, `implement`, `refactor`).
 - **PRM-159**: MUST run `static-check --changed --json` in fix-loop iterations (running full `static-check --json` on `EMPTY_SELECTION` and blocking on `INCOMPLETE`) and full `static-check --json` cleanly once before commit.
-- **PRM-160**: MUST place exactly one `%%ARGS%%` under `<h2 id="users-request">User's Request</h2>` at the end of every prompt and instruct hosts that append or delegate user input to consume that text and ignore literal `$ARGUMENTS`.
+- **PRM-160**: MUST place one final `%%ARGS%%` under `<h2 id="users-request">User's Request</h2>`, reserve literal `$ARGUMENTS` exclusively for its rendered value and accept appended or delegated input when substitution is unavailable.
 - **PRM-161**: MUST standardize Python execution guidance on Astral `uv` (`uv run ...`) with `.venv/bin/python` fallback across all prompts executing Python tools.
 - **PRM-162**: MUST maintain `Requirements_Template.md` with `{{TODO: ...}}` placeholders, NFRs, lifecycle tags immediately after IDs (`[UNIMPLEMENTED]` stays active; no unapproved `[REMOVED]` moves), a parent-attached table example, and `trace` guidance.
 - **PRM-163**: MUST maintain `src/usereq/resources/templates/Document_Source_Code_in_Doxygen_Style.md` with mandatory `@satisfies` on public/exportable symbols, 18 canonical `doxygen_parser.py` tags only, C++, Python, TypeScript, Rust, Go, Verilog, SystemVerilog, and VHDL examples, and Scope Exclusion.
 - **PRM-164**: MUST maintain `src/usereq/resources/templates/HDT_Test_Authoring_Guide.md` with `@satisfies` traceability, ephemeral temp directories, adaptive layouts, and Verilog/SystemVerilog/VHDL self-checking testbenches using deterministic simulation (`verilator`, `iverilog`/`vvp`, `ghdl`, `nvc`, `vunit`, `cocotb`).
 - **PRM-165**: Prompt YAML frontmatter MUST declare string `usereq-protocol: "1"` under `metadata:` while preserving `description`, `compatibility`, `metadata.version`, and `metadata.argument-hint`.
-- **PRM-166**: `src/usereq/resources/templates/Execution_Protocol_Common.md` MUST document Protocol `"1"` (including the §1 compatibility gate, `context --json`, `catalog-check`, `workflow-state --json`, `git-wt-create --json`, 5-state `static-check --json`) without referencing non-existent commands.
+- **PRM-166**: `src/usereq/resources/protocols/Execution_Protocol_Common.md` MUST document Protocol "1", including §1 compatibility, `context --json`, `catalog-check`, `workflow-state --json`, `git-wt-create --json` and five-state `static-check --json` using real CLI capabilities.
 - **PRM-167**: MUST provide an offline, zero-network, standard-library Python `unittest` contract suite under `tests/` (executable via `uv run pytest` and stdlib `unittest`) annotated with Doxygen `@satisfies` tags while keeping `src/usereq/resources/prompts/` and `src/usereq/resources/templates/` free of Doxygen tags.
-- **PRM-168**: Deterministic tests MUST verify all 18 prompts and 5 templates are non-symlink regular files with valid YAML frontmatter, uniform `metadata.version`, `metadata.usereq-protocol: "1"`, and single trailing `%%ARGS%%`.
-- **PRM-169**: Deterministic tests MUST verify the 2-token whitelist (`%%ARGS%%`, `%%TEMPLATE_PATH%%`), zero frontmatter/template tokens, and ephemeral multi-provider synthetic rendering across all supported providers (SRS-364) with zero leftover `%%...%%` and preserved `{{...}}` and `$ARGUMENTS`.
+- **PRM-168**: Deterministic tests MUST verify 18 regular non-symlink prompts, four authoring templates, one protocol and valid prompt YAML declaring uniform `metadata.version`, `metadata.usereq-protocol: "1"` and one trailing body `%%ARGS%%`.
+- **PRM-169**: Tests MUST exercise real installed artifacts on all eight providers, verifying only `%%ARGS%%` and `%%TEMPLATE_PATH%%` in prompt bodies, token-free frontmatter/templates/protocol, intact runtime placeholders, no residual tokens, one protocol and one trailing `$ARGUMENTS`.
 - **PRM-170**: Deterministic tests MUST verify Mode B header order, local `Guard:` rules, linear single-command shell safety, `USEREQ_NO_UPDATE_CHECK=1` prefixes, 17 executive redirects, and `Verification Delta` plus `STATUS_ERROR` on code-mutating prompts.
 - **PRM-171**: Deterministic tests MUST verify a pure `~~~NEXT_WORKFLOW`, `STATUS_OK`, and `STATUS_ERROR` handoff parser and recorded-trace grader without simulating LLM execution in Python.
 - **PRM-172**: `tests/orchestration.md` and `tests/context_keyword_resolution.md` MUST stay synchronized with `CLI-useReq` paths, all supported providers (SRS-364), `PRM-*` requirement IDs, and the 18-prompt Protocol `"1"` contract while keeping unexecuted live-model evaluation cases separated and marked `NOT RUN`.
@@ -1247,7 +1251,7 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 ### 8.19 Orchestration Skill (orchestrate.md)
 - **PRM-395**: MUST describe orchestration activation across all investigation, compliance, implementation, defect, refactoring, requirements-authoring, documentation, and explicit release intents handled by the seventeen executive skills.
 - **PRM-396**: MUST route requests using each executive skill's purpose, mutation scope, evidence source, and exclusions via installed `req-<name>` skills or sibling files.
-- **PRM-397**: MUST support Mode A subagent delegation (passing 5-flag `host_lifecycle` and `content_hash`-bound `analysis_receipt`) and Mode B inline delegation skipping ONLY `## Activation Gate & Pre-Flight` and `$ARGUMENTS`.
+- **PRM-397**: Mode A MUST pass `host_lifecycle` and applicable `analysis_receipt` bound to `content_hash` to an independently executable skill, and Mode B MUST retain embedded rules while skipping only activation/pre-flight and the final argument slot.
 - **PRM-398**: MUST process every executive output's authorized `Next Workflow` tasks sequentially until the pending queue is empty or the 8-dispatch budget is reached.
 - **PRM-399**: MUST recognize plain/italic/bold unfenced `Next Workflow` headings and apply the 5-point inline handoff validation checklist without non-existent external validator commands.
 - **PRM-400**: MUST complete read-only `req-analyze` before every `req-change`, `req-fix`, `req-new`, or `req-refactor` dispatch (including chains), allowing a 1-retry transient exception only when `content_hash` is unchanged with zero partial effects.
@@ -1262,10 +1266,10 @@ The seventeen workflow prompts below under `src/usereq/resources/prompts/` are e
 - **PRM-409**: MUST report each selected project's outcome and unresolved work separately, with aggregate failure whenever any target remains blocked, failed, or incomplete.
 - **PRM-410**: MUST enforce a finite cap of at most 8 executive dispatches counting every invocation (including `req-analyze`, bootstraps, and retries), suspending with `ERROR: Orchestration blocked with pending work!` and `STATUS_ERROR` when exceeded.
 - **PRM-411**: MUST order missing-doc bootstrap strictly as `req-references` -> refresh `context --json` -> `req-workflow` when mutation is authorized, routing missing `REQUIREMENTS.md` to `req-write`/`req-create` or a blocker and creating zero docs on read-only audits.
-- **PRM-412**: MUST load `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` once at startup as the canonical shared contract for the orchestration run.
+- **PRM-412**: MUST apply the embedded protocol at orchestration startup, preserving the coordinator’s delegation-only authority, read-only roles, host ownership and explicit release exception without requiring an external protocol file.
 
 ### 8.20 Catalog Versioning Rules (.usereq.conf)
-- **PRM-413**: MUST define `.usereq.conf` `ver_rules` covering `src/usereq/resources/prompts/*.md` (`metadata.version` and `compatibility`), `src/usereq/resources/prompts-version.txt`, `src/usereq/resources/templates/*.md`, and `src/usereq/resources/guidelines/*.md` (`**Version:** <version>`) so releases keep catalog versions synchronized.
+- **PRM-413**: MUST synchronize prompt metadata and compatibility, `prompts-version.txt`, template and guideline version headings through `.usereq.conf` `ver_rules`, with the embedded protocol inheriting the prompt release version and declaring only its independent protocol schema.
 - **PRM-414**: MUST keep the `.usereq.conf` `ver_rules` entry for `README.md` as the canonical version source for `CLI-useReq` release version updates.
 
 ### 8.21 Release Prompt (release.md)

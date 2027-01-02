@@ -90,6 +90,7 @@ def _copy_bundled_catalog(tmp_path: Path) -> Path:
     """! @brief Copy bundled prompts/ and templates/ into an isolated temporary directory."""
     dest = tmp_path / "catalog"
     shutil.copytree(_BUNDLED_RESOURCES / "prompts", dest / "prompts")
+    shutil.copytree(_BUNDLED_RESOURCES / "protocols", dest / "protocols")
     shutil.copytree(_BUNDLED_RESOURCES / "templates", dest / "templates")
     return dest
 
@@ -686,13 +687,15 @@ def test_catalog_check_bundled_resources_pass_and_manifest_shape(
     assert payload["catalog_version"] == expected_ver  # nosec B101
     assert payload["normalized_tag"] == expected_ver  # nosec B101
     assert payload["prompt_count"] == len(CANONICAL_PROMPT_FILES) == 18  # nosec B101
-    assert payload["template_count"] == len(CANONICAL_TEMPLATE_FILES) == 5  # nosec B101
+    assert payload["template_count"] == len(CANONICAL_TEMPLATE_FILES) == 4  # nosec B101
+    assert payload["protocol_count"] == 1  # nosec B101
     assert payload["providers_checked"] == list(SUPPORTED_CATALOG_PROVIDERS)  # nosec B101
     assert len(payload["providers_checked"]) == 8  # nosec B101
     assert "mistral-vibe" in payload["providers_checked"]  # nosec B101
     assert payload["errors"] == []  # nosec B101
     assert payload["warnings"] == []  # nosec B101
     manifest: dict[str, Any] = payload["manifest"]
+    assert "protocols/Execution_Protocol_Common.md" in manifest  # nosec B101
     assert len(manifest) == 23  # nosec B101
     assert list(manifest.keys()) == sorted(manifest.keys())  # nosec B101
     assert all(isinstance(v, str) and len(v) == 64 for v in manifest.values())  # nosec B101
@@ -713,13 +716,13 @@ def test_catalog_check_negative_cases_and_valid_protocol_field(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """!
-    @brief Verify all catalog-check failure conditions plus valid optional `metadata.usereq-protocol: "1"`.
+    @brief Verify all catalog-check failure conditions plus valid mandatory `metadata.usereq-protocol: "1"`.
     @satisfies SRS-820, SRS-821
     """
     expected_ver = load_prompts_version()
     expected_tag = f"v{expected_ver}"
 
-    # 1. Valid optional `metadata.usereq-protocol: "1"` and `name: req-new` passes
+    # 1. Valid mandatory `metadata.usereq-protocol: "1"` and `name: req-new` passes
     good = _copy_bundled_catalog(tmp_path / "c_good_proto")
     new_md = good / "prompts" / "new.md"
     txt = new_md.read_text(encoding="utf-8")
@@ -733,6 +736,14 @@ def test_catalog_check_negative_cases_and_valid_protocol_field(
     new_md.write_text(txt, encoding="utf-8")
     rep_good = validate_catalog(good, tag=expected_tag)
     assert rep_good["ok"] is True  # nosec B101
+
+    skew = good / "templates" / "Requirements_Template.md"
+    skew.write_text(
+        skew.read_text(encoding="utf-8").replace(expected_ver, "0.0.0"), encoding="utf-8",
+    )
+    rep_skew = validate_catalog(good)
+    assert not rep_skew["ok"]  # nosec B101
+    assert any(e["file"] == "templates/Requirements_Template.md" for e in rep_skew["errors"])  # nosec B101
 
     # 2. Missing canonical prompt + extra prompt
     c_miss = _copy_bundled_catalog(tmp_path / "c_miss")
@@ -821,7 +832,7 @@ def test_catalog_check_negative_cases_and_valid_protocol_field(
         ),
         encoding="utf-8",
     )
-    tpl_md = c_tok / "templates" / "Execution_Protocol_Common.md"
+    tpl_md = c_tok / "templates" / "Requirements_Template.md"
     tpl_md.write_text(
         tpl_md.read_text(encoding="utf-8") + "\n%%TEMPLATE_PATH%%\n", encoding="utf-8"
     )

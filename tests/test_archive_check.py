@@ -53,6 +53,12 @@ def _write_synthetic_source_tree(source_root: Path, version: str = "0.82.0") -> 
         (resources / "templates" / fname).write_bytes(content)
         payloads[f"templates/{fname}"] = content
 
+    (resources / "protocols").mkdir()
+    for fname in archive_check.CANONICAL_PROTOCOL_FILES:
+        content = b"# Embedded protocol\n"
+        (resources / "protocols" / fname).write_bytes(content)
+        payloads[f"protocols/{fname}"] = content
+
     marker = b"v0.41.1\n"
     (resources / "prompts-version.txt").write_bytes(marker)
     payloads["prompts-version.txt"] = marker
@@ -133,9 +139,11 @@ def test_archive_check_shares_canonical_catalog_constants() -> None:
     @satisfies SRS-828
     """
     assert catalog_check.CANONICAL_PROMPT_FILES is archive_check.CANONICAL_PROMPT_FILES  # nosec B101
+    assert catalog_check.CANONICAL_PROTOCOL_FILES == ("Execution_Protocol_Common.md",)  # nosec B101
+    assert catalog_check.CANONICAL_PROTOCOL_FILES is archive_check.CANONICAL_PROTOCOL_FILES  # nosec B101
     assert catalog_check.CANONICAL_TEMPLATE_FILES is archive_check.CANONICAL_TEMPLATE_FILES  # nosec B101
     assert len(archive_check.CANONICAL_PROMPT_FILES) == 18  # nosec B101
-    assert len(archive_check.CANONICAL_TEMPLATE_FILES) == 5  # nosec B101
+    assert len(archive_check.CANONICAL_TEMPLATE_FILES) == 4  # nosec B101
 
 
 def test_archive_check_passes_for_valid_wheel_and_sdist(tmp_path: Path) -> None:
@@ -270,10 +278,13 @@ def test_archive_check_rejects_prompt_template_and_version_byte_tampering(
 
     # Tamper prompt in wheel and template + prompts-version.txt in sdist
     tampered_wheel = dict(payloads)
+    protocol = "protocols/Execution_Protocol_Common.md"
+    tampered_wheel[protocol] = b"incomplete\n"
     tampered_wheel["prompts/analyze.md"] = b"tampered prompt bytes\n"
     _build_wheel(dist_dir / "cli_usereq-0.82.0-py3-none-any.whl", tampered_wheel)
 
     tampered_sdist = dict(payloads)
+    tampered_sdist[protocol] = b"modified\n"
     tampered_sdist["templates/Requirements_Template.md"] = b"tampered template\n"
     tampered_sdist["prompts-version.txt"] = b"v9.9.9\n"
     _build_sdist(dist_dir / "cli_usereq-0.82.0.tar.gz", "0.82.0", tampered_sdist)
@@ -285,6 +296,8 @@ def test_archive_check_rejects_prompt_template_and_version_byte_tampering(
         for err in report["errors"]
         if err["code"] == "ARCHIVE_CONTENT_MISMATCH"
     }
+    assert f"cli_usereq-0.82.0-py3-none-any.whl:{protocol}" in mismatches  # nosec B101
+    assert f"cli_usereq-0.82.0.tar.gz:{protocol}" in mismatches  # nosec B101
     assert "cli_usereq-0.82.0-py3-none-any.whl:prompts/analyze.md" in mismatches  # nosec B101
     assert "cli_usereq-0.82.0.tar.gz:templates/Requirements_Template.md" in mismatches  # nosec B101
     assert "cli_usereq-0.82.0.tar.gz:prompts-version.txt" in mismatches  # nosec B101

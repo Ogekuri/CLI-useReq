@@ -36,7 +36,7 @@ from typing import Any
 
 import yaml
 
-from . import config_cli
+from . import config_cli, skill_render
 from .archive_check import CANONICAL_SKILL_NAMES
 from .config_schema import (
     CONFIG_KEYS,
@@ -70,6 +70,12 @@ from .table_style import (
     row_separator,
     top_border,
 )
+
+# Keep the public CLI helpers available to existing callers.
+apply_replacements = skill_render.apply_replacements
+extract_frontmatter_entry = skill_render.extract_frontmatter_entry
+extract_skill_description = skill_render.extract_skill_description
+yaml_double_quote_escape = skill_render.yaml_double_quote_escape
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 """! @brief The absolute path to the repository root."""
@@ -106,10 +112,6 @@ INSTALLED_SKILLS_MANIFEST_FILENAME = "installed-skills.json"
 
 INSTALLED_SKILLS_MANIFEST_SCHEMA_VERSION = 1
 """! @brief Schema version stored inside `installed-skills.json` (SRS-822)."""
-
-_TEMPLATE_REF_RE = re.compile(r"%%TEMPLATE_PATH%%/([A-Za-z0-9_.\-]+\.md)")
-"""! @brief Pattern matching packaged template filenames referenced by prompt documents (SRS-825)."""
-
 
 def home_dir() -> Path:
     """!
@@ -1210,7 +1212,7 @@ def build_parser() -> argparse.ArgumentParser:
         "catalog-check",
         usage="req catalog-check --source DIR [--tag TAG] [--json]",
         help=(
-            "Validate a prompt and template catalog directory offline without writing "
+            "Validate a prompt, protocol and template catalog offline without writing "
             "to disk or requiring --prj-base."
         ),
     )
@@ -1218,7 +1220,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--source",
         required=True,
         metavar="DIR",
-        help="Catalog root directory containing prompts/ and templates/.",
+        help="Catalog root directory containing prompts/, protocols/ and templates/.",
     )
     sub.add_argument(
         "--tag",
@@ -3321,19 +3323,6 @@ def ensure_relative(value: str, name: str, code: int) -> None:
         )
 
 
-def apply_replacements(text: str, replacements: Mapping[str, str]) -> str:
-    """!
-    @brief Returns text with token replacements applied.
-    @details Implements the apply_replacements function behavior with deterministic control flow.
-    @param text Input parameter `text`.
-    @param replacements Input parameter `replacements`.
-    @return {str} Function return value.
-    """
-    for token, replacement in replacements.items():
-        text = text.replace(token, replacement)
-    return text
-
-
 def write_text_file(dst: Path, text: str) -> None:
     """!
     @brief Writes text to disk, ensuring the destination folder exists.
@@ -3481,19 +3470,6 @@ def _write_installed_skills_manifest(
     _write_text_atomic(manifest_path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
-def _extract_referenced_templates(prompt_text: str) -> list[str]:
-    """!
-    @brief Extract sorted unique packaged template filenames referenced by a prompt.
-    @details Scans raw prompt text for `%%TEMPLATE_PATH%%/<name>.md` references used
-    by pre-install validation and `check` `MISSING TEMPLATE` verification (SRS-824,
-    SRS-825). Complexity: O(N) in prompt length. Side effects: none.
-    @param prompt_text {str} Raw UTF-8 prompt file text.
-    @return {list[str]} Sorted unique template filenames referenced by the prompt.
-    @satisfies SRS-824, SRS-825
-    """
-    return sorted(set(_TEMPLATE_REF_RE.findall(prompt_text)))
-
-
 def _build_skill_replacements() -> dict[str, str]:
     """!
     @brief Build the deterministic install-time token substitution map for skill rendering.
@@ -3516,55 +3492,67 @@ def _build_skill_replacements() -> dict[str, str]:
     }
 
 
+def _read_packaged_prompt(path: Path) -> str:
+    """!
+    @brief Refuse prompt symlinks, non-files and unreadable content.
+    @param path {Path} Packaged prompt location.
+    @return {str} Decoded prompt.
+    @throws ReqError If the prompt is unsafe or unreadable.
+    @satisfies SRS-824, SRS-825
+    """
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        raise ReqError(f"Error: unsafe prompt '{path}'", 9)
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ReqError(f"Error: failed to read prompt '{path}': {exc}", 9) from exc
+
+
+def _packaged_protocol() -> str:
+    """!
+    @brief Load and validate the shared protocol once per installation or check.
+    @return {str} Protocol with headings nested for embedding.
+    @throws ReqError On unreadable or invalid protocol resources.
+    @satisfies SRS-824, SRS-825, SRS-857
+    """
+    prompts = RESOURCE_ROOT / "prompts"
+    if (
+        prompts.is_symlink()
+        or not prompts.is_dir()
+        or {f"req-{p.stem}" for p in prompts.glob("*.md")} != CANONICAL_SKILL_NAMES
+    ):
+        raise ReqError("Error: expected the complete canonical prompt inventory", 9)
+    try:
+        return skill_render.load_protocol(RESOURCE_ROOT)[1]
+    except (OSError, ValueError) as exc:
+        raise ReqError(f"Error: invalid execution protocol: {exc}", 9) from exc
+
+
 def _render_skill_document(
     prompt_name: str,
     raw_prompt_text: str,
     replacements: Mapping[str, str],
+    protocol: str,
+    cli_version: str,
 ) -> str:
     """!
-    @brief Render one packaged prompt into its canonical `SKILL.md` UTF-8 text in memory.
-    @details Validates that leading YAML frontmatter parses to a mapping, emits
-    `name: req-<stem>` and escaped single-line `description` (preferring `description`
-    over `usage`, SRS-809), copies `version`, `compatibility`, and `metadata` entries
-    verbatim (SRS-752..SRS-754), and applies `replacements` to the body without
-    substituting removed legacy tokens. Shared by `run()` and `check` content parity
-    verification (SRS-464, SRS-824, SRS-825). Complexity: O(N) in prompt bytes. Side
-    effects: none (pure in-memory rendering).
-    @param prompt_name {str} Prompt stem name (e.g. `analyze`).
-    @param raw_prompt_text {str} Raw UTF-8 prompt file contents.
-    @param replacements {Mapping[str, str]} Body token substitution mapping.
-    @return {str} Rendered `SKILL.md` document ending with a newline.
-    @throws {ReqError} Raised when frontmatter delimiters are missing or YAML is invalid.
-    @satisfies SRS-464, SRS-752, SRS-753, SRS-754, SRS-809, SRS-824, SRS-825
+    @brief Apply the shared renderer against the running CLI version.
+    @param prompt_name {str} Packaged prompt stem.
+    @param raw_prompt_text {str} UTF-8 prompt content.
+    @param replacements {Mapping[str, str]} Lexical install substitutions.
+    @param protocol {str} Validated nested contract.
+    @param cli_version {str} Running package version.
+    @return {str} Expected installed document.
+    @throws ReqError On invalid composition or metadata.
+    @satisfies SRS-464, SRS-824, SRS-825, SRS-857
     """
-    frontmatter, prompt_body = extract_frontmatter(raw_prompt_text)
+    frontmatter, body = extract_frontmatter(raw_prompt_text)
     try:
-        parsed_fm = yaml.safe_load(frontmatter)
-    except yaml.YAMLError as exc:
-        raise ReqError(
-            f"Error: invalid YAML frontmatter in prompt '{prompt_name}.md': {exc}", 7
-        ) from exc
-    if not isinstance(parsed_fm, dict):
-        raise ReqError(
-            f"Error: frontmatter in prompt '{prompt_name}.md' must be a YAML mapping",
-            7,
+        return skill_render.render_skill(
+            prompt_name, frontmatter, body, replacements, protocol, cli_version,
         )
-    prompt_body = prompt_body if prompt_body.endswith("\n") else prompt_body + "\n"
-    skill_desc_yaml = yaml_double_quote_escape(extract_skill_description(frontmatter))
-    skill_body = apply_replacements(prompt_body, replacements)
-    if not skill_body.endswith("\n"):
-        skill_body += "\n"
-    skill_frontmatter_lines = [
-        "---",
-        f"name: req-{prompt_name}",
-        f'description: "{skill_desc_yaml}"',
-    ]
-    for entry_key in ("version", "compatibility", "metadata"):
-        entry_block = extract_frontmatter_entry(frontmatter, entry_key)
-        if entry_block:
-            skill_frontmatter_lines.extend(entry_block.splitlines())
-    skill_frontmatter_lines.append("---")
-    return "\n".join(skill_frontmatter_lines) + "\n\n" + skill_body
+    except (TypeError, ValueError, yaml.YAMLError) as exc:
+        raise ReqError(f"Error: invalid prompt '{prompt_name}.md': {exc}", 7) from exc
 
 
 def _is_managed_skill_dir(
@@ -3645,38 +3633,6 @@ def extract_frontmatter(content: str) -> tuple[str, str]:
         raise ReqError("No leading '---' block found at start of Markdown file.", 4)
     # Explicitly return two strings to satisfy type annotation.
     return match.group(1), match.group(2)
-
-
-def extract_frontmatter_entry(frontmatter: str, key: str) -> str:
-    """!
-    @brief Extract the verbatim text block of one top-level front matter entry.
-    @details Scans `frontmatter` line by line for the first line whose leading token equals
-    `key` at column zero (`^<key>\\s*:`), so a key nested inside another mapping never matches.
-    The block spans the matched line plus every following line that is blank or
-    indentation-prefixed (the nested mapping body); trailing blank lines are dropped, so a
-    `version: "0.39.0"` scalar and a `compatibility:` mapping block both return as written in
-    the prompt (SRS-752, SRS-753). Complexity: O(L) over L front matter lines.
-    Side effects: none (pure text extraction).
-    @param frontmatter {str} YAML front matter text without the `---` delimiters.
-    @param key {str} Top-level entry key such as `version` or `compatibility`.
-    @return {str} Verbatim entry block without a trailing newline; empty string when the
-    top-level key is absent (SRS-754).
-    @satisfies SRS-752, SRS-753, SRS-754
-    """
-    lines = frontmatter.splitlines()
-    key_pattern = re.compile(rf"^{re.escape(key)}\s*:")
-    for index, line in enumerate(lines):
-        if not key_pattern.match(line):
-            continue
-        block = [line]
-        for nested in lines[index + 1 :]:
-            if nested.strip() and not nested[0].isspace():
-                break
-            block.append(nested)
-        while block and not block[-1].strip():
-            block.pop()
-        return "\n".join(block)
-    return ""
 
 
 def _version_text(value: object) -> str:
@@ -3786,37 +3742,6 @@ def _extract_section_text(body: str, section_name: str) -> str:
         if stripped:
             parts.append(" ".join(stripped.split()))
     return " ".join(parts)
-
-
-def extract_skill_description(frontmatter: str) -> str:
-    """! @brief Extracts the skill description from YAML front matter as a single YAML-safe line.
-    @details Parses the YAML front matter and prefers the `description` field (which carries
-    the `.usereq.conf` activation guard), falling back to `usage` when `description` is absent.
-    All whitespace is normalized to a single line. Returns an empty string if neither is present.
-    @param[in] frontmatter str -- YAML front matter text (without the leading/trailing `---` delimiters).
-    @return str -- Single-line description text; empty string if absent.
-    @satisfies SRS-809
-    """
-    try:
-        data = yaml.safe_load(frontmatter)
-    except yaml.YAMLError:
-        return ""
-    if not isinstance(data, dict):
-        return ""
-    desc = data.get("description") or data.get("usage") or ""
-    if not desc:
-        return ""
-    return " ".join(str(desc).split())
-
-
-def yaml_double_quote_escape(value: str) -> str:
-    """!
-    @brief Minimal escape for a double-quoted string in YAML.
-    @details Implements the yaml_double_quote_escape function behavior with deterministic control flow.
-    @param value Input parameter `value`.
-    @return {str} Function return value.
-    """
-    return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def list_docs_templates() -> list[Path]:
@@ -4120,32 +4045,24 @@ def collect_skill_check_anomalies(
     @satisfies SRS-381, SRS-757, SRS-758, SRS-759, SRS-761, SRS-825
     """
     skill_replacements = _build_skill_replacements()
+    protocol = _packaged_protocol()
     expected_versions: dict[str, str] = {}
     expected_templates: dict[str, list[str]] = {}
-    expected_hashes: dict[str, str | None] = {}
+    expected_hashes: dict[str, str] = {}
+    package_version = load_package_version()
 
     for prompt_name in prompt_names:
         prompt_file = RESOURCE_ROOT / "prompts" / f"{prompt_name}.md"
-        try:
-            raw_text = prompt_file.read_text(encoding="utf-8")
-            frontmatter, _ = extract_frontmatter(raw_text)
-        except (OSError, UnicodeDecodeError, ReqError):
-            raw_text = ""
-            frontmatter = ""
+        raw_text = _read_packaged_prompt(prompt_file)
+        frontmatter, _ = extract_frontmatter(raw_text)
         expected_versions[prompt_name] = read_skill_version_pair(frontmatter)[0]
-        expected_templates[prompt_name] = _extract_referenced_templates(raw_text)
-        if raw_text:
-            try:
-                rendered_text = _render_skill_document(
-                    prompt_name, raw_text, skill_replacements
-                )
-                expected_hashes[prompt_name] = hashlib.sha256(
-                    rendered_text.encode("utf-8")
-                ).hexdigest()
-            except ReqError:
-                expected_hashes[prompt_name] = None
-        else:
-            expected_hashes[prompt_name] = None
+        expected_templates[prompt_name] = skill_render.referenced_templates(raw_text)
+        rendered_text = _render_skill_document(
+            prompt_name, raw_text, skill_replacements, protocol, package_version,
+        )
+        expected_hashes[prompt_name] = hashlib.sha256(
+            rendered_text.encode("utf-8")
+        ).hexdigest()
 
     tpl_root = templates_dir()
     rows: list[list[str]] = []
@@ -4155,7 +4072,7 @@ def collect_skill_check_anomalies(
         missing_templates = [
             tpl_name
             for tpl_name in expected_templates[prompt_name]
-            if (tpl_root / tpl_name).is_symlink() or not (tpl_root / tpl_name).is_file()
+            if tpl_root.is_symlink() or (tpl_root / tpl_name).is_symlink() or not (tpl_root / tpl_name).is_file()
         ]
         expected_sha = expected_hashes[prompt_name]
 
@@ -4623,25 +4540,22 @@ def run(args: Namespace) -> None:
     # Phase 1: pre-render and validate ALL discovered prompts strictly in memory before
     # creating or modifying any skill directory or file on disk (SRS-464, SRS-824).
     tpl_root = templates_dir()
+    protocol = _packaged_protocol()
+    cli_version = load_package_version()
     rendered_skills: list[tuple[str, str]] = []
     for prompt_path in sorted(prompts_dir.glob("*.md")):
         prompt_name = prompt_path.stem
-        try:
-            raw_prompt_text = prompt_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            raise ReqError(
-                f"Error: failed to read prompt '{prompt_path}': {exc}", 9
-            ) from exc
-        for tpl_name in _extract_referenced_templates(raw_prompt_text):
+        raw_prompt_text = _read_packaged_prompt(prompt_path)
+        for tpl_name in skill_render.referenced_templates(raw_prompt_text):
             tpl_path = tpl_root / tpl_name
-            if tpl_path.is_symlink() or not tpl_path.is_file():
+            if tpl_root.is_symlink() or tpl_path.is_symlink() or not tpl_path.is_file():
                 raise ReqError(
                     f"Error: required template '{tpl_name}' referenced by '{prompt_path.name}' "
                     f"is missing or a symbolic link at {tpl_path}",
                     9,
                 )
         skill_text = _render_skill_document(
-            prompt_name, raw_prompt_text, skill_replacements
+            prompt_name, raw_prompt_text, skill_replacements, protocol, cli_version,
         )
         rendered_skills.append((prompt_name, skill_text))
 

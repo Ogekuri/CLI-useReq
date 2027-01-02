@@ -3,7 +3,7 @@
 @brief Offline, zero-write structural validator and multi-provider dry-renderer for prompt catalogs.
 @details Implements `catalog-check --source DIR [--tag TAG] [--json]` without requiring
   `--prj-base`, network access, or disk writes. Validates the 18 canonical prompts and
-  5 canonical templates as non-symlink regular files, checks YAML frontmatter fields,
+  4 canonical templates plus one protocol as non-symlink regular files, checks YAML frontmatter fields,
   uniform normalized versions matching optional `--tag`, single trailing `%%ARGS%%`,
   canonical install tokens only, zero `%%...%%` in templates, and dry-renders every
   prompt in memory across all supported providers verifying `name == req-<stem>`,
@@ -21,7 +21,13 @@ from typing import Any
 
 import yaml
 
-from .archive_check import CANONICAL_PROMPT_FILES, CANONICAL_TEMPLATE_FILES
+from usereq import skill_render
+
+from .archive_check import (
+    CANONICAL_PROMPT_FILES,
+    CANONICAL_PROTOCOL_FILES,
+    CANONICAL_TEMPLATE_FILES,
+)
 from .config_schema import VALID_PROVIDER_NAMES
 from .srs_tools import SUPPORTED_WORKFLOW_PROTOCOLS
 
@@ -56,93 +62,6 @@ def _normalize_version(raw: str) -> str:
     if value.lower().startswith("v") and len(value) > 1:
         value = value[1:].strip()
     return value
-
-
-def _extract_frontmatter_entry(frontmatter: str, key: str) -> str:
-    """!
-    @brief Extract verbatim top-level YAML entry block from frontmatter text.
-    @param frontmatter {str} YAML frontmatter text without `---` delimiters.
-    @param key {str} Top-level YAML key name.
-    @return {str} Verbatim entry block, or empty string when absent.
-    @satisfies SRS-821
-    """
-    lines = frontmatter.splitlines()
-    pattern = re.compile(rf"^{re.escape(key)}\s*:")
-    for idx, line in enumerate(lines):
-        if not pattern.match(line):
-            continue
-        block = [line]
-        for nested in lines[idx + 1 :]:
-            if nested.strip() and not nested[0].isspace():
-                break
-            block.append(nested)
-        while block and not block[-1].strip():
-            block.pop()
-        return "\n".join(block)
-    return ""
-
-
-def _yaml_double_quote_escape(value: str) -> str:
-    """!
-    @brief Escape backslashes and double quotes for YAML double-quoted scalar emission.
-    @param value {str} Raw string value.
-    @return {str} Escaped YAML scalar content.
-    @satisfies SRS-821
-    """
-    return value.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def _dry_render_skill_for_provider(
-    prompt_stem: str,
-    raw_content: str,
-    *,
-    provider: str,
-) -> str:
-    """!
-    @brief Dry-render one source prompt into a provider `SKILL.md` document strictly in memory.
-    @details Mirrors the `cli-usereq install` rendering pipeline: validates YAML
-      frontmatter verbatim, emits `name: req-<stem>` and single-line escaped
-      `description`, preserves verbatim `version`, `compatibility`, and `metadata`
-      blocks, and substitutes `%%TEMPLATE_PATH%%` and `%%ARGS%%` (`$ARGUMENTS`)
-      without touching disk. Complexity: O(N) over content size. Side effects: none.
-    @param prompt_stem {str} Prompt filename stem (e.g. `orchestrate`, `new`).
-    @param raw_content {str} Raw UTF-8 prompt file text.
-    @param provider {str} Provider name from `SUPPORTED_CATALOG_PROVIDERS`.
-    @return {str} Dry-rendered `SKILL.md` UTF-8 text.
-    @throws {ValueError} When leading frontmatter delimiters are missing.
-    @throws {TypeError} When YAML frontmatter does not parse to a mapping.
-    @satisfies SRS-821
-    """
-    del provider  # Rendered SKILL.md format is uniform across providers.
-    match = _FRONTMATTER_RE.match(raw_content)
-    if not match:
-        raise ValueError("Missing leading YAML frontmatter block.")
-    frontmatter, body = match.group(1), match.group(2)
-    parsed = yaml.safe_load(frontmatter)
-    if not isinstance(parsed, dict):
-        raise TypeError("Frontmatter does not parse to a YAML mapping.")
-
-    desc_raw = parsed.get("description") or parsed.get("usage") or ""
-    desc_single_line = " ".join(str(desc_raw).split())
-    desc_escaped = _yaml_double_quote_escape(desc_single_line)
-
-    rendered_body = body.replace(
-        "%%TEMPLATE_PATH%%", "~/.local/share/cli-usereq/templates"
-    ).replace("%%ARGS%%", "$ARGUMENTS")
-    if not rendered_body.endswith("\n"):
-        rendered_body += "\n"
-
-    fm_lines = [
-        "---",
-        f"name: req-{prompt_stem}",
-        f'description: "{desc_escaped}"',
-    ]
-    for entry_key in ("version", "compatibility", "metadata"):
-        entry_block = _extract_frontmatter_entry(frontmatter, entry_key)
-        if entry_block:
-            fm_lines.extend(entry_block.splitlines())
-    fm_lines.append("---")
-    return "\n".join(fm_lines) + "\n\n" + rendered_body
 
 
 def _add_error(
@@ -243,6 +162,7 @@ def _validate_prompt_source_and_render(
     rel_posix: str,
     prompt_path: Path,
     raw_text: str,
+    protocol: str | None,
     *,
     errors: list[dict[str, str]],
 ) -> str | None:
@@ -251,6 +171,7 @@ def _validate_prompt_source_and_render(
     @param rel_posix {str} Catalog-relative POSIX path (`prompts/<name>.md`).
     @param prompt_path {Path} Prompt file path.
     @param raw_text {str} UTF-8 prompt file text.
+    @param protocol {str | None} Validated nested rules, absent after a protocol error.
     @param errors {list[dict[str, str]]} Accumulator for validation errors.
     @return {str | None} Normalized `metadata.version` when valid, else None.
     @satisfies SRS-820, SRS-821
@@ -367,7 +288,7 @@ def _validate_prompt_source_and_render(
             f"Prompt '{rel_posix}' requires a valid 'compatibility' field in frontmatter.",
         )
 
-    # Required `metadata` mapping with `version`, `argument-hint`, and optional `usereq-protocol`.
+    # Required `metadata` mapping with `version`, `argument-hint`, and `usereq-protocol`.
     metadata = fm_data.get("metadata")
     normalized_version: str | None = None
     if not isinstance(metadata, dict):
@@ -405,32 +326,33 @@ def _validate_prompt_source_and_render(
                 f"Prompt '{rel_posix}' requires a non-empty string 'metadata.argument-hint'.",
             )
 
-        if "usereq-protocol" in metadata:
-            proto = metadata.get("usereq-protocol")
-            if (
-                not isinstance(proto, str)
-                or proto.strip() not in SUPPORTED_WORKFLOW_PROTOCOLS
-            ):
-                _add_error(
-                    errors,
-                    "CATALOG_INVALID_PROTOCOL",
-                    rel_posix,
-                    (
-                        f"Prompt '{rel_posix}' has invalid 'metadata.usereq-protocol': "
-                        f"{proto!r} (supported: {', '.join(SUPPORTED_WORKFLOW_PROTOCOLS)})."
-                    ),
-                )
+        proto = metadata.get("usereq-protocol")
+        if proto not in SUPPORTED_WORKFLOW_PROTOCOLS:
+            _add_error(
+                errors, "CATALOG_INVALID_PROTOCOL", rel_posix,
+                f"Missing or invalid metadata.usereq-protocol: {proto!r}.",
+            )
 
-    # 4. Dry-render in memory across all supported providers and verify invariants.
+    for name in skill_render.referenced_templates(raw_text):
+        if name not in CANONICAL_TEMPLATE_FILES:
+            _add_error(
+                errors, "CATALOG_MISSING_TEMPLATE", rel_posix,
+                f"Unknown template reference: {name}",
+            )
+    if protocol is None or not normalized_version:
+        return normalized_version
+
+    # 4. Exercise the installation renderer with a deterministic lexical path.
     source_runtime_tokens = Counter(_RUNTIME_PLACEHOLDER_RE.findall(raw_text))
-    source_arguments_count = body_text.count("$ARGUMENTS")
-
+    source_runtime_tokens.update(_RUNTIME_PLACEHOLDER_RE.findall(protocol))
+    replacements = {
+        "%%TEMPLATE_PATH%%": "~/.local/share/cli-usereq/templates",
+        "%%ARGS%%": "$ARGUMENTS",
+    }
     for provider in SUPPORTED_CATALOG_PROVIDERS:
         try:
-            rendered = _dry_render_skill_for_provider(
-                stem,
-                raw_text,
-                provider=provider,
+            rendered = skill_render.render_skill(
+                stem, fm_text, body_text, replacements, protocol, normalized_version,
             )
         except (TypeError, ValueError, yaml.YAMLError) as exc:
             _add_error(
@@ -485,7 +407,7 @@ def _validate_prompt_source_and_render(
                 ),
             )
 
-        expected_arguments_count = source_arguments_count + args_count
+        expected_arguments_count = 1
         if rendered_body.count("$ARGUMENTS") != expected_arguments_count:
             _add_error(
                 errors,
@@ -520,7 +442,7 @@ def validate_catalog(
 ) -> dict[str, Any]:
     """!
     @brief Validate a prompt and template catalog directory offline without writing to disk.
-    @details Verifies exact presence of the 18 canonical prompts and 5 canonical templates
+    @details Verifies exact presence of the 18 canonical prompts and 4 canonical templates plus one protocol
       as non-symlink regular UTF-8 files, validates YAML frontmatter, uniform normalized
       version matching optional `--tag`, single trailing `%%ARGS%%`, canonical install
       tokens only, zero `%%...%%` tokens in templates, and in-memory dry-rendering across
@@ -528,7 +450,7 @@ def validate_catalog(
       preserved `$ARGUMENTS` and `{{...}}`. Builds a sorted SHA-256 `manifest` over all
       validated catalog files. Complexity: O(P * V * L) over P prompts, V providers, and
       content size L. Side effects: none (strictly read-only).
-    @param source_dir {Path} Catalog root directory containing `prompts/` and `templates/`.
+    @param source_dir {Path} Catalog root directory containing `prompts/`, `protocols/` and `templates/`.
     @param tag {str | None} Optional expected release tag (normalized before comparison).
     @return {dict[str, Any]} Schema-v1 catalog-check report dictionary (`ok`, `manifest`,
       `errors`, `warnings`, version metadata, and counts).
@@ -581,6 +503,15 @@ def validate_catalog(
             errors,
         )
 
+        protocol = None
+        protocol_ref = f"protocols/{CANONICAL_PROTOCOL_FILES[0]}"
+        try:
+            protocol_bytes, protocol = skill_render.load_protocol(raw_source)
+        except (OSError, ValueError) as exc:
+            _add_error(errors, "CATALOG_INVALID_PROTOCOL", protocol_ref, str(exc))
+        else:
+            manifest_unsorted[protocol_ref] = hashlib.sha256(protocol_bytes).hexdigest()
+
         for rel_posix, ppath in prompt_files:
             try:
                 raw_bytes = ppath.read_bytes()
@@ -598,6 +529,7 @@ def validate_catalog(
                 rel_posix,
                 ppath,
                 raw_text,
+                protocol,
                 errors=errors,
             )
             if ver is not None:
@@ -622,6 +554,15 @@ def validate_catalog(
                     "CATALOG_EMPTY_TEMPLATE",
                     rel_posix,
                     f"Template '{rel_posix}' must not be empty.",
+                )
+            versions = re.findall(
+                r"^\*\*Version:\*\* +([0-9]+\.[0-9]+\.[0-9]+)$",
+                raw_text, re.MULTILINE,
+            )
+            if len(versions) != 1 or set(versions) != set(prompt_versions.values()):
+                _add_error(
+                    errors, "CATALOG_VERSION_MISMATCH", rel_posix,
+                    "Expected one template version matching the prompt catalog.",
                 )
             tpl_tokens = _LEFTOVER_TOKEN_RE.findall(raw_text)
             if tpl_tokens:
@@ -677,6 +618,7 @@ def validate_catalog(
         "catalog_version": catalog_version,
         "providers_checked": list(SUPPORTED_CATALOG_PROVIDERS),
         "prompt_count": sum(1 for k in sorted_manifest if k.startswith("prompts/")),
+        "protocol_count": sum(1 for k in sorted_manifest if k.startswith("protocols/")),
         "template_count": sum(1 for k in sorted_manifest if k.startswith("templates/")),
         "ok": len(sorted_errors) == 0,
         "manifest": sorted_manifest,
@@ -700,7 +642,7 @@ def format_catalog_check_text(report: dict[str, Any]) -> str:
         (
             f"Status: {status} "
             f"(prompts={report['prompt_count']}, templates={report['template_count']}, "
-            f"version={report['catalog_version'] or 'mixed'}, "
+            f"protocols={report['protocol_count']}, version={report['catalog_version'] or 'mixed'}, "
             f"errors={len(report['errors'])}, warnings={len(report['warnings'])})"
         ),
         f"Providers checked ({len(report['providers_checked'])}): {', '.join(report['providers_checked'])}",

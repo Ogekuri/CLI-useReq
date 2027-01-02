@@ -1,6 +1,6 @@
 # lowRISC Verilog & SystemVerilog Coding Style Guide (LLM-Native)
 
-**Version:** 0.86.0
+**Version:** 0.86.1
 
 ## 1. Scope & Precedence
 - Authoritative Verilog-2001 (IEEE 1364) and SystemVerilog-2017 (IEEE 1800-2017) RTL and testbench style standard for LLM coding agents (derived from lowRISC Verilog Coding Style Guide, Apache-2.0). Prefer SystemVerilog-2017 unless Verilog-2001 compatibility is required.

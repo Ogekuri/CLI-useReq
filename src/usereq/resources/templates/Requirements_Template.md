@@ -1,6 +1,6 @@
 # {{project name}} Requirements
 
-**Version:** 0.86.0
+**Version:** 0.86.1
 <!-- Drafting note: replace `{{project name}}` with the target project name and omit this Version/comment block when instantiating a project's `usereq/docs/REQUIREMENTS.md`. -->
 
 ## 1. Introduction

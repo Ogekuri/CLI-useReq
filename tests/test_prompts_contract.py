@@ -22,9 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
@@ -343,70 +341,6 @@ def _extract_inline_code_spans(text: str) -> list[str]:
             in_fence = False
 
     return spans
-
-
-def _extract_frontmatter_block(fm_text: str, key: str) -> str:
-    """!
-    @brief Extract one top-level frontmatter key and its indented block verbatim.
-    @param fm_text {str} Frontmatter text without `---` delimiters.
-    @param key {str} Top-level YAML key name.
-    @return {str} Extracted entry block or empty string.
-    @satisfies PRM-169
-    """
-    lines = fm_text.splitlines()
-    pattern = re.compile(rf"^{re.escape(key)}\s*:")
-    for idx, line in enumerate(lines):
-        if not pattern.match(line):
-            continue
-        block = [line]
-        for nested in lines[idx + 1 :]:
-            if nested.strip() and not nested[0].isspace():
-                break
-            block.append(nested)
-        while block and not block[-1].strip():
-            block.pop()
-        return "\n".join(block)
-    return ""
-
-
-def _synthetic_render_skill(
-    prompt_stem: str,
-    raw_content: str,
-    *,
-    template_path: str,
-    args_replacement: str,
-) -> str:
-    """!
-    @brief Synthetically render one source prompt into an installed `SKILL.md`.
-    @param prompt_stem {str} Prompt filename stem.
-    @param raw_content {str} Raw UTF-8 prompt file content.
-    @param template_path {str} Synthetic template path string.
-    @param args_replacement {str} Replacement value for `%%ARGS%%`.
-    @return {str} Rendered `SKILL.md` document.
-    @satisfies PRM-026, PRM-094, PRM-169
-    """
-    parsed, fm_text, body = _parse_frontmatter(raw_content)
-    desc_raw = parsed.get("description")
-    desc_text = " ".join(str(desc_raw or "").split())
-    desc_escaped = desc_text.replace("\\", "\\\\").replace('"', '\\"')
-
-    rendered_body = body.replace("%%TEMPLATE_PATH%%", template_path).replace(
-        "%%ARGS%%", args_replacement
-    )
-    if not rendered_body.endswith("\n"):
-        rendered_body += "\n"
-
-    fm_lines = [
-        "---",
-        f"name: req-{prompt_stem}",
-        f'description: "{desc_escaped}"',
-    ]
-    for key in ("version", "compatibility", "metadata"):
-        block = _extract_frontmatter_block(fm_text, key)
-        if block:
-            fm_lines.extend(block.splitlines())
-    fm_lines.append("---")
-    return "\n".join(fm_lines) + "\n\n" + rendered_body
 
 
 class TestPromptsContract(unittest.TestCase):
@@ -935,73 +869,25 @@ class TestPromptsContract(unittest.TestCase):
         ):
             self.assertIn(term, orch_text, f"orchestrate.md missing {term!r}")
 
-    def test_ephemeral_all_provider_synthetic_rendering(self) -> None:
+    def test_prompt_sources_reserve_composition_boundaries(self) -> None:
         """!
-        @brief Render all 18 prompts across all supported providers in an ephemeral temp directory.
-        @satisfies PRM-026, PRM-093, PRM-094, PRM-165, PRM-169, SRS-364
+        @brief Ensure every role reserves one protocol and argument insertion point.
+        @details Real provider installations are verified by TestUserLevelInstall.
+        @satisfies PRM-026, PRM-032, PRM-093, PRM-094, PRM-160, PRM-165, PRM-169, SRS-364
         """
-        self.assertGreaterEqual(len(PROVIDERS), 8)
+        self.assertEqual(len(PROVIDERS), 8)
         self.assertIn("mistral-vibe", PROVIDERS)
-
-        tricky_args = (
-            "",
-            "simple request with spaces",
-            'quoted "arg" $(whoami); rm -rf / && echo pwned {{NOT_A_VAR}}',
-        )
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_root = Path(tmp_dir)
-            for provider in PROVIDERS:
-                for name in CANONICAL_PROMPTS:
-                    stem = Path(name).stem
-                    raw_text = (PROMPTS_DIR / name).read_text(encoding="utf-8")
-                    _, _, raw_body = _parse_frontmatter(raw_text)
-                    src_placeholders = Counter(_RUNTIME_PLACEHOLDER_RE.findall(raw_text))
-                    src_arg_count = raw_body.count("$ARGUMENTS")
-
-                    rendered = _synthetic_render_skill(
-                        stem,
-                        raw_text,
-                        template_path="/synthetic/templates dir",
-                        args_replacement="$ARGUMENTS",
-                    )
-                    out_file = tmp_root / provider / f"req-{stem}" / "SKILL.md"
-                    out_file.parent.mkdir(parents=True, exist_ok=True)
-                    out_file.write_text(rendered, encoding="utf-8")
-
-                    saved_text = out_file.read_text(encoding="utf-8")
-                    rendered_fm, _, rendered_body = _parse_frontmatter(saved_text)
-                    self.assertEqual(rendered_fm.get("name"), f"req-{stem}")
-                    metadata = rendered_fm.get("metadata")
-                    self.assertIsInstance(metadata, dict)
-                    if isinstance(metadata, dict):
-                        self.assertEqual(metadata.get("usereq-protocol"), "1")
-                    self.assertEqual(
-                        _LEFTOVER_TOKEN_RE.findall(saved_text),
-                        [],
-                        f"Leftover token in {provider}/{name}",
-                    )
-                    self.assertEqual(
-                        Counter(_RUNTIME_PLACEHOLDER_RE.findall(saved_text)),
-                        src_placeholders,
-                        f"Runtime placeholders drifted in {provider}/{name}",
-                    )
-                    self.assertEqual(
-                        rendered_body.count("$ARGUMENTS"),
-                        src_arg_count + 1,
-                        f"$ARGUMENTS count drifted in {provider}/{name}",
-                    )
-
-            sample_raw = (PROMPTS_DIR / "analyze.md").read_text(encoding="utf-8")
-            for arg_payload in tricky_args:
-                rendered_payload = _synthetic_render_skill(
-                    "analyze",
-                    sample_raw,
-                    template_path="/synthetic/templates",
-                    args_replacement=arg_payload,
-                )
-                self.assertEqual(_LEFTOVER_TOKEN_RE.findall(rendered_payload), [])
-                self.assertIn(arg_payload, rendered_payload)
+        for name in CANONICAL_PROMPTS:
+            with self.subTest(prompt=name):
+                source = (PROMPTS_DIR / name).read_text(encoding="utf-8")
+                headings = _H2_RE.findall(source)
+                role = "## Role Invariants & Policies"
+                self.assertEqual(headings.count(role), 1)
+                self.assertLess(headings.index(role), headings.index("## Steps"))
+                self.assertNotIn("$ARGUMENTS", source)
+                self.assertNotIn("Execution_Protocol_Common.md", source)
+                self.assertIn("embedded execution protocol", source)
+                self.assertNotIn("# Execution Protocol Common Contract", source)
 
     def test_hardcoded_single_src_layout_and_no_legacy_dir_tokens(self) -> None:
         """!

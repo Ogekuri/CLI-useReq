@@ -28,6 +28,7 @@ SRS-752..SRS-767 (skill version metadata propagation and `check` subcommand).
 """
 
 import argparse
+import collections
 import io
 import json
 import os
@@ -267,6 +268,44 @@ class TestUserLevelInstall(HomeIsolatedTestCase):
             for prompt in EXPECTED_PROMPTS:
                 skill = root / f"req-{prompt}" / "SKILL.md"
                 self.assertTrue(skill.exists(), f"Missing {provider} skill {skill}")
+
+    def test_all_installed_skills_embed_complete_protocol(self) -> None:
+        """! @brief Inspect all 144 installed artifacts independently of the renderer.
+        @satisfies SRS-095, SRS-498, SRS-821, PRM-006, PRM-030, PRM-032, PRM-053, PRM-109, PRM-155, PRM-160, PRM-166, PRM-169, PRM-397, PRM-412
+        """
+        common = cli.RESOURCE_ROOT / "protocols" / "Execution_Protocol_Common.md"
+        text = common.read_text(encoding="utf-8")
+        nested = re.sub(r"^(#+) ", r"##\1 ", text, flags=re.MULTILINE)
+        self.assertEqual(len(EXPECTED_PROMPTS), 18)
+        self.assertEqual(len(EXPECTED_SKILL_ROOTS), 8)
+        pattern = re.compile(r"\{\{[^{}\r\n]+\}\}")
+        for prompt in EXPECTED_PROMPTS:
+            source = self.prompts_snapshot_before[f"{prompt}.md"]
+            expected = collections.Counter(pattern.findall(source + text))
+            for provider, parts in EXPECTED_SKILL_ROOTS.items():
+                with self.subTest(provider=provider, prompt=prompt):
+                    skill = self.HOME.joinpath(*parts, f"req-{prompt}", "SKILL.md")
+                    saved = skill.read_text(encoding="utf-8")
+                    self.assertIn(f"name: req-{prompt}\n", saved)
+                    self.assertIn('  usereq-protocol: "1"', saved)
+                    self.assertEqual(saved.count(nested), 1)
+                    self.assertNotIn(common.name, saved)
+                    self.assertNotIn("%%", saved)
+                    self.assertEqual(collections.Counter(pattern.findall(saved)), expected)
+                    self.assertEqual(saved.count("$ARGUMENTS"), 1)
+                    self.assertTrue(saved.endswith("\n$ARGUMENTS\n"))
+                    self.assertEqual(
+                        re.findall("^## .+$", saved, re.MULTILINE),
+                        re.findall("^## .+$", source, re.MULTILINE),
+                    )
+                    role = saved.split("\n## Role Invariants & Policies\n", 1)[1]
+                    self.assertIn(nested, role.split("\n## ", 1)[0])
+                    self.assertIn("without repeating pre-flight", role)
+                    self.assertIn("Read-only roles", role)
+                    self.assertIn("without a worktree", role)
+                    self.assertIn("coordinates only", role)
+                    payload = 'quoted "arg" $(whoami) {{NOT_A_VAR}}'
+                    self.assertTrue(saved.replace("$ARGUMENTS", payload).endswith(payload + "\n"))
 
     def test_skill_front_matter_structure(self) -> None:
         """SRS-368/SRS-389: SKILL.md has name and description, never model/tools."""
@@ -609,6 +648,7 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
         self.assertEqual(cli.guidelines_dir(), self.guidelines)
         project = Path(tempfile.mkdtemp(prefix="usereq-guidelines-"))
         self.addCleanup(shutil.rmtree, project, ignore_errors=True)
+        self._copy_catalog(self.resource_root)
         rc = self.run_cli(["--prj-base", str(project), "--enable", "codex", "install"])
         self.assertEqual(rc, 0)
         self.assertNotIn(
@@ -692,22 +732,31 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
         self.assertEqual(rendered_guidelines, "~/resources/guidelines")
         self.assertEqual(rendered_templates, "~/resources/templates")
 
+    def _copy_catalog(self, root: Path) -> None:
+        """! @brief Supply all mandatory resources independently of guidelines.
+        @satisfies SRS-824, SRS-857
+        """
+        for folder in ("prompts", "templates", "protocols"):
+            shutil.copytree(
+                self.original_resource_root / folder, root / folder, dirs_exist_ok=True,
+            )
+
     def test_install_reports_guidelines_and_templates_compactly(self) -> None:
         """SRS-513/SRS-514/SRS-516/SRS-517: compact bare file-name resource report."""
         # Arrange
         self.guidelines.mkdir(parents=True, exist_ok=True)
         (self.guidelines / "RFC2119.md").write_text("rfc\n", encoding="utf-8")
         (self.guidelines / "Linked.md").symlink_to(self.guidelines / "RFC2119.md")
-        self.templates.mkdir(parents=True, exist_ok=True)
-        (self.templates / "Requirements_Template.md").write_text(
-            "tpl\n", encoding="utf-8"
-        )
+        self._copy_catalog(self.resource_root)
         expected_output = [
             "Installation completed successfully in ~",
             "Guidelines: ~/resources/guidelines/",
             "RFC2119.md",
             "Templates: ~/resources/templates/",
-            "Requirements_Template.md",
+            (
+                "Agentic_Text_Authoring_Guidance.md, Document_Source_Code_in_Doxygen_Style.md, "
+                "HDT_Test_Authoring_Guide.md, Requirements_Template.md"
+            ),
         ]
         # Act
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
@@ -726,7 +775,7 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
         real_root = self.HOME / "real-resources"
         (real_root / "guidelines").mkdir(parents=True)
         (real_root / "templates").mkdir(parents=True)
-        (real_root / "prompts").mkdir(parents=True)
+        self._copy_catalog(real_root)
         shutil.rmtree(self.resource_root)
         self.resource_root.symlink_to(real_root)
         expected_output = [
@@ -749,6 +798,7 @@ class TestGuidelinesDirectory(HomeIsolatedTestCase):
         self.addCleanup(shutil.rmtree, project, ignore_errors=True)
         self.guidelines.mkdir(parents=True, exist_ok=True)
         (self.guidelines / "RFC2119.md").write_text("rfc\n", encoding="utf-8")
+        self._copy_catalog(self.resource_root)
         rc = self.run_cli(["--prj-base", str(project), "--enable", "codex", "install"])
         self.assertEqual(rc, 0)
         self.assertFalse((project / "guidelines").exists())
@@ -775,10 +825,8 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         """Build an isolated RESOURCE_ROOT containing a prompt using all directory/resource tokens."""
         root = Path(tempfile.mkdtemp(prefix="usereq-res-tokens-"))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        shutil.copytree(cli.RESOURCE_ROOT / "guidelines", root / "guidelines")
-        shutil.copytree(cli.RESOURCE_ROOT / "templates", root / "templates")
+        shutil.copytree(cli.RESOURCE_ROOT, root, dirs_exist_ok=True)
         prompts = root / "prompts"
-        prompts.mkdir()
         (prompts / "analyze.md").write_text(
             "---\n"
             'description: "Synthetic token test prompt."\n'
@@ -787,7 +835,7 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
             '  version: "0.41.0"\n'
             "---\n"
             "Guidelines: %%GUIDELINES_PATH%% (%%GUIDELINES_FILES%%)\n"
-            "Templates: %%TEMPLATE_PATH%%/Execution_Protocol_Common.md\n"
+            "Templates: %%TEMPLATE_PATH%%/Requirements_Template.md\n"
             "Docs: %%DOC_PATH%%/REQUIREMENTS.md\n"
             "Src: {{PRJ_BASE}}/%%SRC_PATHS%%\n"
             "Tests: {{PRJ_BASE}}/%%TEST_PATH%%\n"
@@ -817,10 +865,13 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
             patch.object(cli, "RESOURCE_ROOT", synthetic_root),
             patch("sys.stderr", stderr_buf),
         ):
-            rc = self.run_cli(["--debug", "--enable", "claude", "install"])
-        self.assertEqual(rc, 0)
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
-        content = skill.read_text(encoding="utf-8")
+            self.assertNotEqual(self.run_cli(["--debug", "--enable", "claude", "install"]), 0)
+            content = cli.apply_replacements(
+                (synthetic_root / "prompts" / "analyze.md").read_text(encoding="utf-8"),
+                cli._build_skill_replacements(),
+            )
+        skill = cli.provider_skills_root("claude") / "req-analyze" / "SKILL.md"
+        self.assertFalse(skill.exists())
         self.assertNotIn("%%GUIDELINES_PATH%%", content)
         self.assertNotIn("%%GUIDELINES_FILES%%", content)
         self.assertNotIn("%%TEMPLATE_PATH%%", content)
@@ -848,9 +899,11 @@ class TestDirectoryTokenSubstitution(HomeIsolatedTestCase):
         synthetic_root = self._make_synthetic_resource_root()
         # Act
         with patch.object(cli, "RESOURCE_ROOT", synthetic_root):
-            self.run_cli(["--enable", "claude", "install"])
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
-        content = skill.read_text(encoding="utf-8")
+            self.assertNotEqual(self.run_cli(["--enable", "claude", "install"]), 0)
+            content = cli.apply_replacements(
+                (synthetic_root / "prompts" / "analyze.md").read_text(encoding="utf-8"),
+                cli._build_skill_replacements(),
+            )
         # Assert
         self.assertIn("Docs: %%DOC_PATH%%/REQUIREMENTS.md", content)
         self.assertNotIn("real-docs", content)
@@ -2715,10 +2768,8 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
         """
         synthetic_root = Path(tempfile.mkdtemp(prefix="usereq-res-local-"))
         self.addCleanup(shutil.rmtree, synthetic_root, ignore_errors=True)
-        shutil.copytree(cli.RESOURCE_ROOT / "guidelines", synthetic_root / "guidelines")
-        shutil.copytree(cli.RESOURCE_ROOT / "templates", synthetic_root / "templates")
+        shutil.copytree(cli.RESOURCE_ROOT, synthetic_root, dirs_exist_ok=True)
         prompts = synthetic_root / "prompts"
-        prompts.mkdir()
         (prompts / "analyze.md").write_text(
             "---\n"
             'description: "Synthetic token test prompt."\n'
@@ -2737,9 +2788,13 @@ class TestProjectLocalConfigStorage(HomeIsolatedTestCase):
             patch.object(cli, "RESOURCE_ROOT", synthetic_root),
             patch("sys.stderr", stderr_buf),
         ):
-            self.assertEqual(self.run_cli(["--debug", "install"]), 0)
-        skill = self.HOME / ".claude" / "skills" / "req-analyze" / "SKILL.md"
-        content = skill.read_text(encoding="utf-8")
+            self.assertNotEqual(self.run_cli(["--debug", "install"]), 0)
+            content = cli.apply_replacements(
+                (synthetic_root / "prompts" / "analyze.md").read_text(encoding="utf-8"),
+                cli._build_skill_replacements(),
+            )
+        skill = cli.provider_skills_root("claude") / "req-analyze" / "SKILL.md"
+        self.assertFalse(skill.exists())
         self.assertIn("Docs: %%DOC_PATH%%/REQUIREMENTS.md", content)
         self.assertIn("Src: {{PRJ_BASE}}/%%SRC_PATHS%%", content)
         self.assertIn("Tests: {{PRJ_BASE}}/%%TEST_PATH%%", content)
@@ -4354,10 +4409,8 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
         """
         synthetic_root = Path(tempfile.mkdtemp(prefix="usereq-res-no-cliver-"))
         self.addCleanup(shutil.rmtree, synthetic_root, ignore_errors=True)
-        shutil.copytree(cli.RESOURCE_ROOT / "guidelines", synthetic_root / "guidelines")
-        shutil.copytree(cli.RESOURCE_ROOT / "templates", synthetic_root / "templates")
+        shutil.copytree(cli.RESOURCE_ROOT, synthetic_root, dirs_exist_ok=True)
         prompts = synthetic_root / "prompts"
-        prompts.mkdir()
         (prompts / "analyze.md").write_text(
             "---\n"
             'description: "Synthetic legacy token check."\n'
@@ -4375,9 +4428,13 @@ class TestSkillVersionMetadata(HomeIsolatedTestCase):
             patch.object(cli, "RESOURCE_ROOT", synthetic_root),
             patch("sys.stderr", stderr_buf),
         ):
-            self.assertEqual(self.run_cli(["--debug", "install"]), 0)
-        skill = self.HOME / ".pi" / "agent" / "skills" / "req-analyze" / "SKILL.md"
-        content = skill.read_text(encoding="utf-8")
+            self.assertNotEqual(self.run_cli(["--debug", "install"]), 0)
+            content = cli.apply_replacements(
+                (synthetic_root / "prompts" / "analyze.md").read_text(encoding="utf-8"),
+                cli._build_skill_replacements(),
+            )
+        skill = cli.provider_skills_root("pi") / "req-analyze" / "SKILL.md"
+        self.assertFalse(skill.exists())
         self.assertIn('compatibility: "cli-usereq %%CLIUSEREQVERSION%%"', content)
         self.assertIn("Body token: %%CLIUSEREQVERSION%%", content)
         self.assertNotIn("CLIUSEREQVERSION=", stderr_buf.getvalue())
@@ -4730,20 +4787,106 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
     @satisfies SRS-418, SRS-419, SRS-464, SRS-759, SRS-760, SRS-761, SRS-763, SRS-767, SRS-809, SRS-810, SRS-822, SRS-823, SRS-824, SRS-825, SRS-830
     """
 
-    def _make_synthetic_resources(self, prompts: dict[str, str], *, include_templates: bool = True) -> Path:
+    def _copy_resources(self) -> Path:
+        """! @brief Use a complete isolated installation catalog.
+        @satisfies SRS-824, SRS-825, SRS-857
+        """
         root = Path(tempfile.mkdtemp(prefix="usereq-uc7-res-"))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        (root / "guidelines").mkdir(parents=True)
-        (root / "guidelines" / "RFC2119.md").write_text("rfc\n", encoding="utf-8")
-        (root / "templates").mkdir(parents=True)
-        if include_templates:
-            (root / "templates" / "Execution_Protocol_Common.md").write_text(
-                "# Common\n", encoding="utf-8"
+        return shutil.copytree(cli.RESOURCE_ROOT, root, dirs_exist_ok=True)
+
+    def _assert_invalid_composition(self, root: Path) -> None:
+        """! @brief All three commands must reject corruption before writing skills.
+        @satisfies SRS-820, SRS-821, SRS-824, SRS-825, SRS-857
+        """
+        with (
+            patch.object(cli, "RESOURCE_ROOT", root),
+            patch("sys.stderr", new_callable=io.StringIO),
+            patch("sys.stdout", new_callable=io.StringIO),
+        ):
+            self.assertNotEqual(self.run_cli(["install"]), 0)
+            self.assertNotEqual(self.run_cli(["check"]), 0)
+            self.assertEqual(self.run_cli(["catalog-check", "--source", str(root)]), 1)
+            self.assertFalse(cli.provider_skills_root("pi").exists())
+            self.assertFalse(cli.get_installed_skills_manifest_path().exists())
+
+    def test_invalid_protocols_and_prompts_fail_without_writes(self) -> None:
+        """! @brief Detect invalid rules, malformed composition and stale metadata.
+        @satisfies SRS-820, SRS-821, SRS-824, SRS-825, SRS-857, PRM-160, PRM-397
+        """
+        self.assertEqual(self.run_cli(["--enable", "pi"]), 0)
+        root = self._copy_resources()
+        common = root / "protocols" / "Execution_Protocol_Common.md"
+        text = common.read_text(encoding="utf-8")
+        common.unlink()
+        self._assert_invalid_composition(root)
+        common.symlink_to(cli.RESOURCE_ROOT / "protocols" / common.name)
+        self._assert_invalid_composition(root)
+        common.unlink()
+        for case, bad in {
+            "empty": "",
+            "truncated": text[:-40],
+            "duplicate": text + text,
+            "token": text.replace("§1–§7", "%%ARGS%%"),
+            "version": text.replace('Protocol:** "1"', 'Protocol:** "2"'),
+            "section": text.replace("## 2.", "## 1."),
+            "guards": text[:text.index("### Four Elementary")] + text[text.index("### Golden Cleanup"):],
+        }.items():
+            with self.subTest(case=case):
+                self.assertNotEqual(bad, text)
+                common.write_text(bad, encoding="utf-8")
+                self._assert_invalid_composition(root)
+        common.write_bytes(b"\xff")
+        self._assert_invalid_composition(root)
+        common.write_text(text, encoding="utf-8")
+        extra = common.with_name("duplicate.md")
+        extra.write_text(text, encoding="utf-8")
+        self._assert_invalid_composition(root)
+        extra.unlink()
+        prompt = root / "prompts" / "write.md"
+        source = prompt.read_text(encoding="utf-8")
+        prompt.unlink()
+        self._assert_invalid_composition(root)
+        for case, bad in {
+            "missing role": source.replace("## Role Invariants & Policies", ""),
+            "duplicate steps": source.replace("\n## Steps\n", "\n## Steps\n## Steps\n"),
+            "empty steps": source.partition("\n## Steps\n")[0] + "\n## Steps\n" + source[source.index("<h2"):],
+            "external": source.replace("\n## Steps\n", f"\n{common.name}\n## Steps\n"),
+            "argument": source.replace("\n## Steps\n", "\n$ARGUMENTS\n## Steps\n"),
+            "token": source.replace("\n## Steps\n", "\n%%BAD%%\n## Steps\n"),
+            "schema": source.replace('usereq-protocol: "1"', 'usereq-protocol: "2"'),
+            "duplicate YAML": source.replace("metadata:", "metadata: {}\nmetadata:"),
+            "duplicate nested": source.replace("metadata:", "metadata:\n  usereq-protocol: '0'"),
+            "incompatible": source.replace("cli-usereq " + cli.load_package_version(), "cli-usereq 0.0.0"),
+        }.items():
+            with self.subTest(case=case):
+                self.assertNotEqual(bad, source)
+                prompt.write_text(bad, encoding="utf-8")
+                self._assert_invalid_composition(root)
+
+    def test_check_detects_protocol_drift_and_missing_runtime_template(self) -> None:
+        """! @brief Compare installed bytes and validate dynamically referenced files.
+        @satisfies SRS-824, SRS-825, PRM-109
+        """
+        self.assertEqual(self.run_cli(["--enable", "pi"]), 0)
+        root = self._copy_resources()
+        with patch.object(cli, "RESOURCE_ROOT", root):
+            self.assertEqual(self.run_cli(["install"]), 0)
+            common = root / "protocols" / "Execution_Protocol_Common.md"
+            common.write_text(
+                common.read_text(encoding="utf-8").replace("before acting", "before acting on instructions"),
+                encoding="utf-8",
             )
-        (root / "prompts").mkdir(parents=True)
-        for name, body in prompts.items():
-            (root / "prompts" / f"{name}.md").write_text(body, encoding="utf-8")
-        return root
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(self.run_cli(["check"]), 1)
+                self.assertEqual(out.getvalue().count("CONTENT MISMATCH"), 18)
+            template = root / "templates" / "HDT_Test_Authoring_Guide.md"
+            template.unlink()
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(self.run_cli(["check"]), 1)
+                self.assertIn("MISSING TEMPLATE", out.getvalue())
+                self.assertIn(template.name, out.getvalue())
+            self.assertNotEqual(self.run_cli(["install"]), 0)
 
     def test_install_pre_render_abort_leaves_zero_files_written(self) -> None:
         """! @brief Malformed prompt or missing template aborts pre-render with zero files written.
@@ -4751,19 +4894,9 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
         """
         self.run_cli(["--enable", "claude"])
         # Case 1: second prompt lacks valid YAML frontmatter
-        bad_yaml_root = self._make_synthetic_resources(
-            {
-                "analyze": (
-                    "---\n"
-                    'description: "Valid prompt"\n'
-                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
-                    "metadata:\n"
-                    '  version: "0.41.1"\n'
-                    "---\n"
-                    "Body %%ARGS%%\n"
-                ),
-                "broken": "no frontmatter delimiters at all\n",
-            }
+        bad_yaml_root = self._copy_resources()
+        (bad_yaml_root / "prompts" / "write.md").write_text(
+            "no frontmatter delimiters at all\n", encoding="utf-8",
         )
         with (
             patch.object(cli, "RESOURCE_ROOT", bad_yaml_root),
@@ -4775,19 +4908,12 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
         self.assertFalse(cli.get_installed_skills_manifest_path().exists())
 
         # Case 2: prompt references a missing template under %%TEMPLATE_PATH%%
-        missing_tpl_root = self._make_synthetic_resources(
-            {
-                "analyze": (
-                    "---\n"
-                    'description: "Missing template prompt"\n'
-                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
-                    "metadata:\n"
-                    '  version: "0.41.1"\n'
-                    "---\n"
-                    "See %%TEMPLATE_PATH%%/Does_Not_Exist.md\n"
-                    "%%ARGS%%\n"
-                ),
-            }
+        missing_tpl_root = self._copy_resources()
+        prompt = missing_tpl_root / "prompts" / "analyze.md"
+        prompt.write_text(
+            prompt.read_text(encoding="utf-8").replace(
+                "\n## Steps\n", "\nSee %%TEMPLATE_PATH%%/Does_Not_Exist.md\n\n## Steps\n",
+            ), encoding="utf-8",
         )
         with (
             patch.object(cli, "RESOURCE_ROOT", missing_tpl_root),
@@ -4803,28 +4929,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
         @satisfies SRS-464, SRS-822, SRS-823, SRS-824, SRS-830
         """
         self.run_cli(["--enable", "claude"])
-        valid_root = self._make_synthetic_resources(
-            {
-                "analyze": (
-                    "---\n"
-                    'description: "Valid analyze"\n'
-                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
-                    "metadata:\n"
-                    '  version: "0.41.1"\n'
-                    "---\n"
-                    "Analyze %%ARGS%%\n"
-                ),
-                "fix": (
-                    "---\n"
-                    'description: "Valid fix"\n'
-                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
-                    "metadata:\n"
-                    '  version: "0.41.1"\n'
-                    "---\n"
-                    "Fix %%ARGS%%\n"
-                ),
-            }
-        )
+        valid_root = self._copy_resources()
 
         # 1. Symlinked skill_dir
         skills_root = self.HOME / ".claude" / "skills"
@@ -4952,7 +5057,7 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
             encoding="utf-8",
         )
 
-        # Simulate obsolete manifest-tracked skill under claude and re-install a 1-prompt catalog
+        # Simulate obsolete manifest-tracked skill under claude and attempt a partial catalog
         obsolete_dir = claude_root / "req-obsolete"
         obsolete_dir.mkdir(parents=True, exist_ok=True)
         (obsolete_dir / "SKILL.md").write_text("obsolete\n", encoding="utf-8")
@@ -4961,26 +5066,18 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
         manifest["providers"]["claude"].append("req-obsolete")
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
-        single_root = self._make_synthetic_resources(
-            {
-                "analyze": (
-                    "---\n"
-                    'description: "Only analyze"\n'
-                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
-                    "metadata:\n"
-                    '  version: "0.41.1"\n'
-                    "---\n"
-                    "Only analyze %%ARGS%%\n"
-                )
-            }
-        )
+        single_root = self._copy_resources()
+        (single_root / "prompts" / "write.md").unlink()
         with patch.object(cli, "RESOURCE_ROOT", single_root):
-            self.assertEqual(self.run_cli(["install"]), 0)
+            self.assertNotEqual(self.run_cli(["install"]), 0)
+            self.assertTrue(obsolete_dir.exists())
+            self.assertTrue((claude_root / "req-write").exists())
+        self.assertEqual(self.run_cli(["install"]), 0)
 
         # Obsolete managed skills pruned; req-local preserved!
         self.assertTrue((claude_root / "req-analyze" / "SKILL.md").is_file())
         self.assertFalse(obsolete_dir.exists())
-        self.assertFalse((claude_root / "req-write").exists())
+        self.assertTrue((claude_root / "req-write").exists())
         self.assertTrue((claude_root / "req-local" / "SKILL.md").is_file())
         self.assertTrue((pi_root / "req-local" / "SKILL.md").is_file())
         self.assertTrue(legacy_codex.is_dir())
@@ -5006,28 +5103,12 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
         @satisfies SRS-759, SRS-760, SRS-761, SRS-763, SRS-767, SRS-825, SRS-830
         """
         self.run_cli(["--enable", "pi"])
-        synth_root = self._make_synthetic_resources(
-            {
-                "analyze": (
-                    "---\n"
-                    'description: "Analyze skill"\n'
-                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
-                    "metadata:\n"
-                    '  version: "0.41.1"\n'
-                    "---\n"
-                    "Use %%TEMPLATE_PATH%%/Execution_Protocol_Common.md\n"
-                    "%%ARGS%%\n"
-                ),
-                "fix": (
-                    "---\n"
-                    'description: "Fix skill"\n'
-                    f'compatibility: "cli-usereq {cli.load_package_version()}"\n'
-                    "metadata:\n"
-                    '  version: "0.41.1"\n'
-                    "---\n"
-                    "Fix body %%ARGS%%\n"
-                ),
-            }
+        synth_root = self._copy_resources()
+        prompt = synth_root / "prompts" / "analyze.md"
+        prompt.write_text(
+            prompt.read_text(encoding="utf-8").replace(
+                "\n## Steps\n", "\nSee %%TEMPLATE_PATH%%/Requirements_Template.md\n\n## Steps\n",
+            ), encoding="utf-8",
         )
         with patch.object(cli, "RESOURCE_ROOT", synth_root):
             self.assertEqual(self.run_cli(["install"]), 0)
@@ -5043,21 +5124,21 @@ class TestHardenedSkillInstallerAndCheck(HomeIsolatedTestCase):
                 encoding="utf-8",
             )
             # Remove referenced template -> MISSING TEMPLATE on req-analyze
-            (synth_root / "templates" / "Execution_Protocol_Common.md").unlink()
+            (synth_root / "templates" / "Requirements_Template.md").unlink()
 
             with patch("sys.stdout", new_callable=io.StringIO) as out_fail:
                 rc = self.run_cli(["check"])
             self.assertEqual(rc, 1)
             output = out_fail.getvalue()
             self.assertIn("MISSING TEMPLATE", output)
-            self.assertIn("Execution_Protocol_Common.md", output)
+            self.assertIn("Requirements_Template.md", output)
             self.assertIn("CONTENT MISMATCH", output)
             self.assertIn("sha256:", output)
 
             # Precedence check: if req-analyze also has VERSION MISMATCH, VERSION MISMATCH wins over MISSING TEMPLATE
             analyze_skill = self.HOME / ".pi" / "agent" / "skills" / "req-analyze" / "SKILL.md"
             analyze_skill.write_text(
-                analyze_skill.read_text(encoding="utf-8").replace('version: "0.41.1"', 'version: "0.0.1"', 1),
+                analyze_skill.read_text(encoding="utf-8").replace(f'version: "{cli.load_package_version()}"', 'version: "0.0.1"', 1),
                 encoding="utf-8",
             )
             rows = cli.collect_skill_check_anomalies(

@@ -11,12 +11,13 @@ metadata:
 
 ## Activation Gate & Pre-Flight
 - **Orchestration gate**: run ONLY on delegation from `req-orchestrate`. Redirect direct user calls unchanged to `req-orchestrate` (emit `ERROR: Executive skill requires orchestration!` only if `req-orchestrate` is unavailable).
-- **Mode B inline rule**: under Mode B inline delegation, skip ONLY this section and `$ARGUMENTS`; MUST always observe `## Role Invariants & Policies` and `## Steps`.
-- **Pre-Flight**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` §1 by resolving `{{ORIG_PRJ_BASE}}`, running `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`, enforcing the §1 Protocol `"1"` compatibility gate, and binding `{{ORIG_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}`.
+- **Mode B inline rule**: under Mode B inline delegation, skip ONLY this section and the final argument slot; MUST always observe `## Role Invariants & Policies` and `## Steps`.
+- **Pre-Flight**: follow the embedded execution protocol §1 by resolving `{{ORIG_PRJ_BASE}}`, running `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} context --json`, enforcing the §1 Protocol `"1"` compatibility gate, and binding `{{ORIG_GIT_BASE}}`, `{{TEMPLATE_PATH}}`, `{{GUIDELINES_DIR}}`, `{{LANGUAGES}}`, `{{DOCS_FILES}}`, and `{{SOURCE_FILE_COUNT}}`.
 
 ## Role Invariants & Policies
-- **Shared rules**: follow `%%TEMPLATE_PATH%%/Execution_Protocol_Common.md` (§2 linear single-command bullets, repeatable `--include-file <PATH>`, search order; §3 Markdown-only rules; §4 5-flag `host_lifecycle`, 4 elementary pre-write checks, `git-wt-create --json`, Golden Cleanup Rule; §5 `WORKFLOW.md` schema; §6 5-state `static-check --json`, inline per-ID cardinality/uniqueness checklist, 5-point inline handoff checklist, English protocol lock). Prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
-- **Doc contract**: Required inputs: `REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`. Creatable targets: none. Treat `[User's Request]` as optional focus scope; ignore empty text or literal `$ARGUMENTS`.
+- Read and apply the complete embedded execution protocol below before acting. Use `%%TEMPLATE_PATH%%` as the fallback authoring template directory only.
+- **Shared rules**: follow the embedded execution protocol (§2 linear single-command bullets, repeatable `--include-file <PATH>`, search order; §3 Markdown-only rules; §4 5-flag `host_lifecycle`, 4 elementary pre-write checks, `git-wt-create --json`, Golden Cleanup Rule; §5 `WORKFLOW.md` schema; §6 5-state `static-check --json`, inline per-ID cardinality/uniqueness checklist, 5-point inline handoff checklist, English protocol lock). Prefix EVERY runnable `cli-usereq` command with `USEREQ_NO_UPDATE_CHECK=1`.
+- **Doc contract**: Required inputs: `REQUIREMENTS.md`, `WORKFLOW.md`, `REFERENCES.md`. Creatable targets: none. Treat `[User's Request]` as optional focus scope; ignore empty text or an unexpanded argument slot.
 - **Scope boundary**: never modify `REQUIREMENTS.md`; close focused uncovered IDs only (route full rebuilds to `req-implement`). Honor backward-compatibility rules in `REQUIREMENTS.md`; pause/ask on material behavioral ambiguity.
 - **Single `src/` layout rule**: ALL source code MUST reside ONLY inside `src/` (no other top-level source directories, no configurable or multi-folder sources) and MUST be organized optimally — or as requested by the user — within subfolders of `src/`; canonical docs live in `usereq/docs/` and tests in `tests/`.
 - **Unit-test permissions**: MUST add new unit tests covering every newly covered requirement ID (`{{TEMPLATE_PATH}}/HDT_Test_Authoring_Guide.md`, with `@satisfies`); MUST NOT weaken existing passing tests for unchanged requirements. Record `N/A` ONLY when no relevant test suite exists; record `FAIL` when a test runner is present/configured but unlaunchable.
@@ -30,7 +31,7 @@ metadata:
    - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} trace --json`.
    - Confirm uncovered IDs against source via `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{ORIG_PRJ_BASE}} find` (or textual/contract inspection when `{{SOURCE_FILE_COUNT}} == 0`).
    - If ALL targeted/existing requirements are already covered (`OK`), do NOT create a worktree; emit a **full §6 report** with `All requirements are already covered. No changes needed.` in `## **Outcome**`, an empty `~~~NEXT_WORKFLOW` block, and `STATUS_OK` alone on the final line.
-2. **Isolate in stateless worktree** (`Execution_Protocol_Common.md` §4; skip creation if `host_lifecycle.worktree_owned_by_host == true`, binding host-supplied `wt_git_base`/`wt_prj_base` instead)
+2. **Isolate in stateless worktree** (the embedded execution protocol §4; skip creation if `host_lifecycle.worktree_owned_by_host == true`, binding host-supplied `wt_git_base`/`wt_prj_base` instead)
    - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} git-wt-name` and retain literal `{{WORKTREE_NAME}}`.
    - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --git-base={{ORIG_GIT_BASE}} --prj-base={{ORIG_PRJ_BASE}} git-wt-create {{WORKTREE_NAME}} --json` (on error emit `ERROR: Worktree generation failed!` and stop with `STATUS_ERROR`).
    - Bind `{{WT_GIT_BASE}}` from `wt_git_base` and `{{WT_PRJ_BASE}}` from `wt_prj_base`, set `created_worktree_here = true`, and pass the 4 elementary pre-write consistency checks (§4) without cross-call `cd`.
@@ -51,7 +52,7 @@ metadata:
    - Guard: when `{{SOURCE_FILE_COUNT}} == 0`, preserve existing `no-source-code-detected` `WORKFLOW.md` stub untouched and skip fabricating processes or `REFERENCES.md` entries.
    - When source files exist, apply targeted edits to `{{WT_PRJ_BASE}}/usereq/docs/WORKFLOW.md` from `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} workflow-state --json` changed paths (§5 schema, declaration paths only).
    - When source files exist, run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} references --trace-index` and verify exit `0` and explicit `success`.
-6. **Stage, commit, merge & cleanup** (`Execution_Protocol_Common.md` §4; honor 5-flag `host_lifecycle`)
+6. **Stage, commit, merge & cleanup** (the embedded execution protocol §4; honor 5-flag `host_lifecycle`)
    - Guard: NEVER stage `REQUIREMENTS.md`.
    - Run `USEREQ_NO_UPDATE_CHECK=1 cli-usereq --prj-base={{WT_PRJ_BASE}} workflow-state --json` to verify `content_hash` matches Step 4 (allowing only Step 5 `WORKFLOW.md`/`REFERENCES.md` deltas when `{{SOURCE_FILE_COUNT}} > 0`) and inspect all `staged`/`unstaged`/`untracked`/`deleted`/`renamed` paths.
    - Run explicit `git -C {{WT_GIT_BASE}} add` for modified/created source files, new tests, `{{WT_PRJ_BASE}}/usereq/docs/WORKFLOW.md` (if changed), and `{{WT_PRJ_BASE}}/usereq/docs/REFERENCES.md` (if created/modified).

@@ -25,10 +25,10 @@ TEMPLATES_DIR: Path = REPO_ROOT / "src" / "usereq" / "resources" / "templates"
 GUIDELINES_DIR: Path = REPO_ROOT / "src" / "usereq" / "resources" / "guidelines"
 TESTS_DIR: Path = REPO_ROOT / "tests"
 
+PROTOCOL = TEMPLATES_DIR.parent / "protocols" / "Execution_Protocol_Common.md"
 CANONICAL_TEMPLATES: tuple[str, ...] = (
     "Agentic_Text_Authoring_Guidance.md",
     "Document_Source_Code_in_Doxygen_Style.md",
-    "Execution_Protocol_Common.md",
     "HDT_Test_Authoring_Guide.md",
     "Requirements_Template.md",
 )
@@ -92,7 +92,7 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
 
     def test_template_inventory_zero_tokens_and_no_doxygen_annotations(self) -> None:
         """!
-        @brief Verify 5 non-symlink templates with zero `%%...%%` and zero Doxygen tags.
+        @brief Verify 4 templates plus one protocol with zero `%%...%%` and zero Doxygen tags.
         @satisfies PRM-167, PRM-168, PRM-169
         """
         self.assertTrue(TEMPLATES_DIR.is_dir())
@@ -100,8 +100,11 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
         present = sorted(p.name for p in TEMPLATES_DIR.iterdir())
         self.assertEqual(present, list(CANONICAL_TEMPLATES))
 
-        for name in CANONICAL_TEMPLATES:
-            path = TEMPLATES_DIR / name
+        self.assertFalse(PROTOCOL.parent.is_symlink())
+        self.assertEqual(list(PROTOCOL.parent.iterdir()), [PROTOCOL])
+        paths = [TEMPLATES_DIR / name for name in CANONICAL_TEMPLATES]
+        for path in [*paths, PROTOCOL]:
+            name = path.name
             self.assertFalse(path.is_symlink(), f"{name} must not be a symlink")
             self.assertTrue(path.is_file(), f"{name} must be a regular file")
             text = path.read_text(encoding="utf-8")
@@ -131,9 +134,11 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
         @brief Verify `Execution_Protocol_Common.md` preserves §1-§6 and adds live §7.
         @satisfies PRM-155, PRM-166
         """
-        text = (TEMPLATES_DIR / "Execution_Protocol_Common.md").read_text(
+        text = PROTOCOL.read_text(
             encoding="utf-8"
         )
+        self.assertNotIn("**Version:**", text)
+        self.assertIn('**Workflow Protocol:** "1"', text)
         headings = _H2_RE.findall(text)
         expected_prefixes = (
             "## 1. Pre-Flight Context Resolution",
@@ -498,7 +503,7 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
 
     def test_hardcoded_single_src_contract_and_no_legacy_dir_tokens(self) -> None:
         """!
-        @brief Enforce direct hardcoded `usereq/docs`, `src`, and `tests` contract across all 5 templates.
+        @brief Enforce direct hardcoded `usereq/docs`, `src`, and `tests` contract across all 4 templates.
         @satisfies PRM-009, PRM-026, PRM-042, PRM-044, PRM-045, PRM-046, PRM-068, PRM-073
         """
         forbidden_tokens = (
@@ -530,7 +535,7 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
                     f"{name} must not contain legacy directory token {forbidden!r}",
                 )
 
-        common = (TEMPLATES_DIR / "Execution_Protocol_Common.md").read_text(
+        common = PROTOCOL.read_text(
             encoding="utf-8"
         )
         for term in (
@@ -553,7 +558,7 @@ class TestTemplatesAndAcceptanceDocsContract(unittest.TestCase):
 
     def test_hdt_guide_version_matches_canonical_project_version(self) -> None:
         """!
-        @brief Verify all 5 templates and 9 style guides match canonical README version via `.usereq.conf` `ver_rules` and remain Doxygen-compatible.
+        @brief Verify all 4 templates and 9 style guides match canonical README version via `.usereq.conf` `ver_rules` and remain Doxygen-compatible.
         @satisfies PRM-164, PRM-413, SRS-835, SRS-855
         """
         usereq_conf = json.loads((REPO_ROOT / ".usereq.conf").read_text(encoding="utf-8"))

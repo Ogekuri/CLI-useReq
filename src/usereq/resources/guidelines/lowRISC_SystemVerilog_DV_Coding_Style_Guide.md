@@ -1,6 +1,6 @@
 # lowRISC SystemVerilog Design Verification (DV) Coding Style Guide (LLM-Native)
 
-**Version:** 0.86.0
+**Version:** 0.86.1
 
 ## 1. Scope & Precedence
 - Supplemental SystemVerilog DV/UVM style guide extending `lowRISC_Verilog_Coding_Style_Guide.md` for LLM coding agents authoring verification components, testbenches, and SVA checkers (derived from lowRISC SystemVerilog DV Coding Style Guide).

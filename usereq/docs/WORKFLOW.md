@@ -23,7 +23,7 @@
 - `PROC:archive-check`
   - `type`: `Process`
   - `parent_process`: `-`
-  - `role`: `Stdlib-only distribution archive inventory and bundled-resource byte-parity verifier validating exact versioned wheel/sdist counts and SHA-256 parity of all 18 canonical prompts, 5 templates, and prompts-version.txt against src/usereq/resources/ via both module and bare-script execution`
+  - `role`: `Stdlib-only distribution archive inventory and bundled-resource byte-parity verifier validating exact versioned wheel/sdist counts and SHA-256 parity of all 18 canonical prompts, 4 authoring templates, one common protocol, and prompts-version.txt against src/usereq/resources/ via both module and bare-script execution`
   - `entrypoints`: `main(argv: list[str] | None = None) -> int`
   - `defining_files`: `src/usereq/archive_check.py`
   - `threads`: `no explicit threads detected`
@@ -258,8 +258,12 @@
       - `load_package_version(...)`: resolve the running cli-usereq version as the expected `compatibility.cli-usereq` value [`src/usereq/cli.py`]
       - `collect_skill_check_anomalies(...)`: resolve expected prompt versions, referenced templates, and expected rendered `SKILL.md` SHA-256 digests, then probe each installed skill under `$HOME` with strict precedence `MISSING` -> `VERSION MISMATCH` -> `MISSING TEMPLATE` -> `CONTENT MISMATCH` (SRS-758, SRS-759, SRS-761, SRS-825) [`src/usereq/cli.py`]
         - `_build_skill_replacements(...)`: compute install-time token substitution map for expected rendering [`src/usereq/cli.py`]
-        - `_extract_referenced_templates(...)`: extract packaged template filenames referenced by prompt `%%TEMPLATE_PATH%%` tokens (SRS-825) [`src/usereq/cli.py`]
+        - `_packaged_protocol(...)`: require all 18 canonical prompts and read the shared rules once before rendering (SRS-857) [`src/usereq/cli.py`]
+          - `load_protocol(...)`: validate the single protocol resource, workflow version, framing, sections and lifecycle safeguards, then nest headings under Role Invariants & Policies [`src/usereq/skill_render.py`]
+        - `_read_packaged_prompt(...)`: read a regular, non-symlink prompt as UTF-8 [`src/usereq/cli.py`]
+        - `referenced_templates(...)`: collect authoring templates referenced by the prompt (SRS-824, SRS-825) [`src/usereq/skill_render.py`]
         - `_render_skill_document(...)`: render expected `SKILL.md` bytes in memory for SHA-256 content parity checks (SRS-825) [`src/usereq/cli.py`]
+          - `render_skill(...)`: validate metadata and insert the full protocol exactly once at the end of the role section, preserving one final argument slot (SRS-857) [`src/usereq/skill_render.py`]
         - `extract_frontmatter(...)`: split the packaged prompt and the installed skill into front matter and body [`src/usereq/cli.py`]
         - `read_skill_version_pair(...)`: parse the `version` and `compatibility.cli-usereq` string values of one front matter through `yaml.safe_load` (SRS-759) [`src/usereq/cli.py`]
         - `provider_skills_root(...)`: resolve the user-level skills root of each enabled provider under `$HOME` (SRS-381..SRS-386, SRS-354, SRS-486, SRS-493, SRS-837) [`src/usereq/cli.py`]
@@ -382,11 +386,12 @@
           - `_parse_porcelain_z(...)`: parse NUL-delimited porcelain entries including 2-token `R`/`C` renames filtered to `--prj-base` (SRS-817) [`src/usereq/workflow_state.py`]
           - `_compute_content_hash(...)`: hash sorted contained non-ignored working-tree files via `git ls-files -z --cached --others --exclude-standard -- .` using length/NUL framing (SRS-818) [`src/usereq/workflow_state.py`]
         - `format_workflow_state_text(...)`: format plain-text workflow-state report (SRS-817, SRS-818) [`src/usereq/workflow_state.py`]
-      - `run_catalog_check(...)`: validate a prompt and template catalog directory offline without writes or `--prj-base`, exiting 0 when valid and 1 on errors (SRS-820, SRS-821) [`src/usereq/cli.py`]
-        - `validate_catalog(...)`: verify 18 canonical prompts and 5 canonical templates as non-symlink regular UTF-8 files, validate YAML frontmatter, uniform version matching optional `--tag`, single trailing `%%ARGS%%`, canonical install tokens only, zero `%%...%%` in templates, dry-render every prompt in memory across all supported providers, and build a sorted SHA-256 `manifest` (SRS-820, SRS-821) [`src/usereq/catalog_check.py`]
+      - `run_catalog_check(...)`: validate a prompt, protocol and template catalog directory offline without writes or `--prj-base`, exiting 0 when valid and 1 on errors (SRS-820, SRS-821) [`src/usereq/cli.py`]
+        - `validate_catalog(...)`: verify 18 canonical prompts, 4 authoring templates and one common protocol as non-symlink regular UTF-8 files, validate YAML frontmatter, uniform prompt and template version matching optional `--tag`, single trailing `%%ARGS%%`, canonical install tokens only, zero `%%...%%` in templates, dry-render every prompt in memory across all supported providers, and build a sorted SHA-256 `manifest` (SRS-820, SRS-821) [`src/usereq/catalog_check.py`]
+          - `load_protocol(...)`: validate and nest the same protocol used by install and check, retaining its original bytes for the manifest (SRS-857) [`src/usereq/skill_render.py`]
           - `_validate_directory_entries(...)`: enforce exact non-symlink regular file inventory in `prompts/` and `templates/` (SRS-820) [`src/usereq/catalog_check.py`]
           - `_validate_prompt_source_and_render(...)`: validate prompt YAML frontmatter, tokens, trailing `%%ARGS%%`, and dry-renders for every supported provider verifying `name == req-<stem>`, zero leftover `%%...%%`, and preserved `$ARGUMENTS` and `{{...}}` (SRS-820, SRS-821) [`src/usereq/catalog_check.py`]
-            - `_dry_render_skill_for_provider(...)`: render one `SKILL.md` document strictly in memory for one provider (SRS-821) [`src/usereq/catalog_check.py`]
+            - `render_skill(...)`: validate metadata and insert the full protocol exactly once at the end of the role section, preserving one final argument slot (SRS-857) [`src/usereq/skill_render.py`]
         - `format_catalog_check_text(...)`: format plain-text catalog-check summary (SRS-820, SRS-821) [`src/usereq/catalog_check.py`]
       - `run_init(...)`: bootstrap sparse `<prj-base>/.usereq.conf`, docs directory, and `REQUIREMENTS.md` template with SRS-392 containment validation (SRS-392, SRS-804) [`src/usereq/cli.py`]
         - `init_project(...)`: validate hardcoded `usereq/docs`, `src`, and `tests` roots and write targets via `resolve_contained_path(..., reject_target_symlink=True)`, create minimal `{}` `.usereq.conf` when absent (or with `--force`), reject invalid/non-object `.usereq.conf` or removed directory keys when `force=False`, return only `prj_base`, `created`, and `skipped`, and seed `REQUIREMENTS.md` from installed read-only templates (SRS-392, SRS-396, SRS-788, SRS-799, SRS-804) [`src/usereq/srs_tools.py`]
@@ -418,12 +423,22 @@
         - `run_release(...)`: execute optional `pre_release_check` first, verify local/remote branch and cleanliness prerequisites, bump version, regenerate `CHANGELOG.md` via temporary tag, run optional `build_script` before final amend, fast-forward integrate `work` -> `develop` (-> `master`), create annotated tag `v<version>`, push (or skip cleanly when remote-less), return to `work`, and emit `cli-usereq release ... --resume` guidance on push failure (SRS-844..SRS-849, SRS-851) [`src/usereq/release.py`]
           - `generate_changelog_document(...)`: generate grouped conventional-commit changelog markdown with minor-version range boundaries, optional `--include-patch`, multiline bullet flattening, and history links (SRS-847) [`src/usereq/release.py`]
         - `resume_release_flow(...)`: resume branch pushes, annotated tag push, and final checkout onto `work` after an interrupted push (SRS-848) [`src/usereq/release.py`]
-    - `run(...)`: initialization command path installing user-level managed skills for persisted providers under `$HOME` without requiring `--prj-base`; pre-renders and validates all discovered prompts and referenced templates strictly in memory via `_render_skill_document(...)` and `_extract_referenced_templates(...)` before touching disk, refuses symlink write targets and pre-existing unmanaged colliding directories, atomically writes each `SKILL.md` via `_write_text_atomic(...)`, prunes only obsolete managed skills via `_is_managed_skill_dir(...)` (never touching user-owned `req-local`), atomically persists ownership in sibling `installed-skills.json` via `_write_installed_skills_manifest(...)` without mutating `config.json` or `.usereq.conf`, and prints the compact packaged-resource report and installation summary table (SRS-418, SRS-464, SRS-809, SRS-822, SRS-823, SRS-824) [`src/usereq/cli.py`]
+    - `run(...)`: initialization command path installing user-level managed skills for persisted providers under `$HOME` without requiring `--prj-base`; pre-renders and validates the full canonical prompt inventory, shared protocol and referenced authoring templates strictly in memory via `_render_skill_document(...)` and `referenced_templates(...)` before touching disk, refuses symlink write targets and pre-existing unmanaged colliding directories, atomically writes each `SKILL.md` via `_write_text_atomic(...)`, prunes only obsolete managed skills via `_is_managed_skill_dir(...)` (never touching user-owned `req-local`), atomically persists ownership in sibling `installed-skills.json` via `_write_installed_skills_manifest(...)` without mutating `config.json` or `.usereq.conf`, and prints the compact packaged-resource report and installation summary table (SRS-418, SRS-464, SRS-809, SRS-822, SRS-823, SRS-824) [`src/usereq/cli.py`]
       - `get_installed_skills_manifest_path(...)`: resolve sibling `~/.config/cli-usereq/installed-skills.json` path (SRS-822) [`src/usereq/cli.py`]
       - `_read_installed_skills_manifest(...)`: load managed skill names per provider from `installed-skills.json` refusing symlinks (SRS-822) [`src/usereq/cli.py`]
       - `_build_skill_replacements(...)`: resolve lexical home-relative guidelines/templates paths and `%%ARGS%%` without substituting removed project directory tokens (SRS-095, SRS-360, SRS-402, SRS-403, SRS-498, SRS-504, SRS-505, SRS-809) [`src/usereq/cli.py`]
-      - `_extract_referenced_templates(...)`: list packaged template filenames referenced by prompt `%%TEMPLATE_PATH%%` tokens (SRS-824) [`src/usereq/cli.py`]
+      - `_packaged_protocol(...)`: require all 18 canonical prompts and read the shared rules once before rendering (SRS-857) [`src/usereq/cli.py`]
+        - `load_protocol(...)`: validate the single protocol resource, workflow version, framing, sections and lifecycle safeguards, then nest headings under Role Invariants & Policies [`src/usereq/skill_render.py`]
+      - `_read_packaged_prompt(...)`: read a regular, non-symlink prompt as UTF-8 [`src/usereq/cli.py`]
+      - `referenced_templates(...)`: collect authoring templates referenced by the prompt (SRS-824, SRS-825) [`src/usereq/skill_render.py`]
       - `_render_skill_document(...)`: pre-render one `SKILL.md` document strictly in memory validating YAML frontmatter and copying `version`/`compatibility`/`metadata` verbatim (SRS-464, SRS-752..SRS-754, SRS-809, SRS-824) [`src/usereq/cli.py`]
+        - `render_skill(...)`: validate metadata and insert the full protocol exactly once at the end of the role section, preserving one final argument slot (SRS-857) [`src/usereq/skill_render.py`]
+          - `construct_mapping(...)`: reject duplicate or non-string prompt YAML keys [`src/usereq/skill_render.py`]
+          - `extract_skill_description(...)`: read the skill description from frontmatter [`src/usereq/skill_render.py`]
+          - `yaml_double_quote_escape(...)`: escape the description for the generated YAML header [`src/usereq/skill_render.py`]
+          - `_check_prompt_structure(...)`: validate ordered sections, numbered steps and the trailing user request, then return the insertion offset [`src/usereq/skill_render.py`]
+          - `apply_replacements(...)`: substitute installation tokens in the composed body [`src/usereq/skill_render.py`]
+          - `extract_frontmatter_entry(...)`: preserve version, compatibility and metadata blocks [`src/usereq/skill_render.py`]
       - `_is_managed_skill_dir(...)`: classify manifest-tracked or legacy canonical cli-usereq-managed skill directories (SRS-823) [`src/usereq/cli.py`]
       - `_write_text_atomic(...)`: write UTF-8 text atomically via same-dir temp file, `os.fsync`, and `os.replace`, refusing symlinks (SRS-464, SRS-822) [`src/usereq/cli.py`]
       - `_write_installed_skills_manifest(...)`: atomically persist per-provider managed skills in `installed-skills.json` (SRS-822) [`src/usereq/cli.py`]
@@ -442,8 +457,6 @@
         - `templates_dir(...)`: resolve the packaged templates directory path lexically without resolving symbolic links (SRS-498, SRS-505) [`src/usereq/cli.py`]
         - `format_home_relative_path(...)`: render the reported directory paths in `~/` home-relative form [`src/usereq/cli.py`]
       - `templates_dir(...)`: resolve the packaged templates directory of the running installation feeding the `%%TEMPLATE_PATH%%` substitution, lexically without resolving symbolic links (SRS-498, SRS-505) [`src/usereq/cli.py`]
-      - `apply_replacements(...)`: substitute body tokens (`%%TEMPLATE_PATH%%`, `%%GUIDELINES_FILES%%`, `%%GUIDELINES_PATH%%`, `%%ARGS%%`) in each packaged prompt body [`src/usereq/cli.py`]
-      - `extract_frontmatter_entry(...)`: extract the verbatim top-level `version` entry line and `compatibility` entry block copied into the generated front matter (SRS-752..SRS-754) [`src/usereq/cli.py`]
       - `_format_install_table(...)`: render Unicode box-drawing installation summary table with exactly `Provider` and `Skills Installed` columns, alphabetical provider rows, rounded corner borders with the double-line header separator and single-line inter-row separators, and 50-character wrapping of the skills column (SRS-036, SRS-049, SRS-290, SRS-291, SRS-636, SRS-637, SRS-638) [`src/usereq/cli.py`]
       - `_colorize_table_border(...)`: apply bright-red ANSI styling to Unicode border glyphs, including the rounded corner and double-line separator glyphs, before stdout emission (SRS-049, SRS-636, SRS-637) [`src/usereq/cli.py`]
 - **External Boundaries**
@@ -473,12 +486,12 @@
 - **Type**: Process
 - **Parent Process**: `-`
 - **Entrypoint(s)**: `main(argv: list[str] | None = None) -> int` [`src/usereq/archive_check.py`]
-- **Lifecycle/Trigger**: invoked via `python3 -m usereq.archive_check` (from `scripts/pre-release-check.sh` and `scripts/build.sh`) or standalone bare `python3 src/usereq/archive_check.py` (from `.github/workflows/release-pypi.yml`) with zero third-party or relative imports; validates exact 1 `*.whl` + 1 `*.tar.gz` matching expected version and byte-for-byte SHA-256 parity of all 18 canonical prompts, 5 templates, and `prompts-version.txt` inside both archives against `<source-root>/src/usereq/resources/`, exiting 0 on pass and 1 on failure (SRS-274, SRS-477, SRS-550, SRS-572, SRS-828, SRS-829).
+- **Lifecycle/Trigger**: invoked via `python3 -m usereq.archive_check` (from `scripts/pre-release-check.sh` and `scripts/build.sh`) or standalone bare `python3 src/usereq/archive_check.py` (from `.github/workflows/release-pypi.yml`) with zero third-party or relative imports; validates exact 1 `*.whl` + 1 `*.tar.gz` matching expected version and byte-for-byte SHA-256 parity of all 18 canonical prompts, 4 authoring templates, one common protocol, and `prompts-version.txt` inside both archives against `<source-root>/src/usereq/resources/`, exiting 0 on pass and 1 on failure (SRS-274, SRS-477, SRS-550, SRS-572, SRS-828, SRS-829).
 - **Internal Call-Trace Tree**
   - `main(...)`: parse `--dist-dir`, `--source-root`, `--version`, `--json` and emit text or schema-v1 JSON report [`src/usereq/archive_check.py`]
     - `verify_distribution_archives(...)`: orchestrate version resolution, source resource hashing, archive inventory/version checks, and wheel/sdist parity verification [`src/usereq/archive_check.py`]
       - `_read_pyproject_metadata(...)`: parse `[project].name` and `[project].version` via stdlib `tomllib` [`src/usereq/archive_check.py`]
-      - `_collect_source_resources(...)`: validate exact non-symlink regular inventory and compute SHA-256 digests of the 18 canonical prompts, 5 templates, and `prompts-version.txt` [`src/usereq/archive_check.py`]
+      - `_collect_source_resources(...)`: validate exact non-symlink regular inventory and compute SHA-256 digests of the 18 canonical prompts, 4 authoring templates, one common protocol, and `prompts-version.txt` [`src/usereq/archive_check.py`]
       - `_verify_wheel(...)`: inspect wheel zip entries strictly in memory rejecting symlinks, duplicates, missing/extra resources, and SHA-256 mismatches [`src/usereq/archive_check.py`]
       - `_verify_sdist(...)`: inspect sdist tar entries strictly in memory via `extractfile` rejecting non-regular members, duplicates, missing/extra resources, and SHA-256 mismatches [`src/usereq/archive_check.py`]
         - `_verify_archive_resource_map(...)`: compare archive resource digest map against expected source digests [`src/usereq/archive_check.py`]
